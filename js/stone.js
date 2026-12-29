@@ -4,7 +4,8 @@ import * as T from '../lib/three.js';
 export const KINDS = ['pawn', 'knight', 'bishop', 'rook', 'queen', 'king'];
 export const LETTER = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 
-// Формат .bin описан в tools/models/build.py: длина заголовка, JSON, дальше куски — места, развёртка, номера вершин
+// Формат .bin описан в tools/models/build.py и tools/statues/common.py: длина заголовка, JSON, дальше куски — места, развёртка, номера вершин.
+// look в заголовке — вид камня: нет — прежний (формулы), 2 — резной (статуи из tools/statues)
 function parse(buf) {
   const n = new DataView(buf).getUint32(0, true);
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
@@ -21,7 +22,7 @@ function parse(buf) {
     return g;
   };
   return {
-    height: head.height, radius: head.radius, body: geo(head.body, head.body.c),
+    height: head.height, radius: head.radius, look: head.look || 1, body: geo(head.body, head.body.c),
     parts: head.parts.map((p) => ({ geo: geo(p), c: new T.Vector3(...p.c), r: p.r, h: p.h, vol: p.vol })),
   };
 }
@@ -79,6 +80,54 @@ function stone(side, normal, data) {
   return m;
 }
 
+// Резной камень: серо-синий без металла у тёмных, тёплый известняк у светлых. Шероховатость неровная, в углублениях пыль,
+// рёбра светлые, потёртые; бронза приглушённая и только там, где её оставила карта (выступы узора)
+const SIDES2 = {
+  w: { stone: 0xc8ad84, deep: 0x4d371f, dust: 0xe9dcc2, edge: 0xf6e8cb, gild: 0xb27a30, metal: 0, rough: .80, rim: 0xff9a45, rimK: .22, env: .55 },
+  b: { stone: 0x65758c, deep: 0x0b101a, dust: 0x8f9aab, edge: 0xc0cddd, gild: 0x9a652c, metal: .05, rough: .64, rim: 0xff7a2c, rimK: .42, env: .85 },
+};
+
+function stone2(side, normal, data) {
+  const c = SIDES2[side];
+  const m = new T.MeshStandardMaterial({ color: 0xffffff, normalMap: normal, normalMapType: T.ObjectSpaceNormalMap, roughness: c.rough, metalness: c.metal, envMapIntensity: c.env });
+  const u = {
+    tData: { value: data }, cStone: { value: new T.Color(c.stone) }, cDeep: { value: new T.Color(c.deep) }, cDust: { value: new T.Color(c.dust) }, cEdge: { value: new T.Color(c.edge) },
+    cGild: { value: new T.Color(c.gild) }, cRim: { value: new T.Color(c.rim) }, uRim: { value: c.rimK }, uFire: shared.fire, uFireDir: shared.fireDir, uGlow: { value: 0 },
+  };
+  m.userData.u = u;
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, u);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vObj; uniform sampler2D tData; uniform vec3 cStone, cDeep, cDust, cEdge, cGild, cRim, uFireDir; uniform float uRim, uFire, uGlow;\n${NOISE}`)
+      .replace('#include <color_fragment>', `
+        vec3 dm = texture2D(tData, vNormalMapUv).rgb;
+        float cav = dm.r, bronze = smoothstep(.16, .7, dm.g), edge = smoothstep(.57, .88, dm.b), pit = 1. - smoothstep(.18, .46, dm.b);
+        float n1 = vn(vObj * 9.), n2 = vn(vObj * 43.), n3 = vn(vObj * 2.3);
+        vec3 st = cStone * (.80 + .24 * n1 + .10 * n2) * (.88 + .24 * n3);
+        st = mix(cDeep, st, smoothstep(0., .78, cav));
+        st = mix(st, cDeep, pit * .35);`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness + (n2 - .5) * .22 + (n3 - .5) * .14;')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(metalness, .62, bronze);')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        vec3 wn = inverseTransformDirection(normal, viewMatrix);
+        float dust = saturate(pit * .7 + saturate(wn.y) * .42 * (1. - edge) + (1. - cav) * .25) * (.55 + .45 * n2);
+        st = mix(st, cDust * (.6 + .4 * cav), dust * .42);
+        st = mix(st, cEdge, edge * .42);
+        vec3 gd = cGild * (.6 + .5 * n1) * mix(.3, 1., cav);
+        diffuseColor.rgb = mix(st, gd, bronze * .9);
+        roughnessFactor = clamp(mix(roughnessFactor + dust * .2 - edge * .16, .46 + n2 * .16, bronze), .2, 1.);`)
+      .replace('#include <aomap_fragment>', `
+        reflectedLight.indirectDiffuse *= cav; reflectedLight.indirectSpecular *= cav * cav;
+        reflectedLight.directDiffuse *= mix(.4, 1., cav); reflectedLight.directSpecular *= cav;
+        float fr = pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.6);
+        totalEmissiveRadiance += cRim * uRim * uFire * fr * saturate(dot(wn, uFireDir) * 1.3 + .12) * cav;
+        totalEmissiveRadiance += vec3(1., .72, .32) * uGlow * (.10 + .8 * fr);`);
+  };
+  m.customProgramCacheKey = () => 'stone2';
+  return m;
+}
+
 function raw(side) {
   const c = SIDES[side];
   const m = new T.MeshStandardMaterial({ color: c.raw, roughness: .95, metalness: 0, flatShading: true, envMapIntensity: .5 });
@@ -104,7 +153,7 @@ export async function loadPieces(renderer, tick) {
       fetch(`models/${k}.bin`).then((r) => { if (!r.ok) throw new Error(k); return r.arrayBuffer(); }), tex(`models/${k}-n.webp`), tex(`models/${k}-d.webp`)]);
     tick();
     const p = parse(buf);
-    p.make = (side) => stone(side, n, d);
+    p.make = (side) => (p.look === 2 ? stone2 : stone)(side, n, d);
     p.mat = { w: p.make('w'), b: p.make('b') };
     p.cut = cut;
     out[k] = p;
