@@ -42,6 +42,7 @@ const FILES = [
   'img/board-n.webp',
   'img/floor-c.webp',
   'img/wall-c.webp',
+  'img/grain.webp',
   'img/icon.png',
   'licenses/stockfish-GPL-3.0.txt',
   'licenses/three-MIT.txt',

@@ -57,7 +57,7 @@ export class Stage {
 
   async load(progress) {
     const tl = new T.TextureLoader();
-    let done = 0; const all = 24, tick = () => progress && progress(Math.min(1, ++done / all));
+    let done = 0; const all = 25, tick = () => progress && progress(Math.min(1, ++done / all));
     const tex = async (u, srgb, rep) => { const t = await tl.loadAsync(u); if (srgb) t.colorSpace = T.SRGBColorSpace; if (rep) t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; tick(); return t; };
     const [kinds, board, boardN, floor, wall] = await Promise.all([loadPieces(this.renderer, tick), tex('img/board-c.webp', 1), tex('img/board-n.webp'), tex('img/floor-c.webp', 1, 1), tex('img/wall-c.webp', 1, 1)]);
     this.kinds = kinds; for (const k in kinds) lighter(kinds[k]);
