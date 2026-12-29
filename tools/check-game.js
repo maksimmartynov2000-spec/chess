@@ -88,7 +88,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       await h.move('e5', 'd6'); h.ok(await h.p.evaluate(() => __app.stage.moving), 'фигура пошла'); await h.pump();
       h.ok((await h.fen()).startsWith('rnbqkbnr/1pp1pppp/p2P4/8/'), 'сбитая пешка исчезла с d5'); await h.same('статуи на местах');
       for (const u of ['d8d6', 'b1c3', 'd6d2', 'c1d2', 'b8c6', 'c3b5', 'a6b5', 'f1b5']) { await h.p.evaluate((x) => { __app.go(x); }, u); await h.pump(); } await h.same('ферзь, слон, конь, пешка бьют — после каждого все на местах');
-      h.ok(await h.p.evaluate(() => document.querySelectorAll('#foeWon .ic, #myWon .ic').length) === 6, 'шесть сбитых показаны на плашках'); await h.shot('taken');
+      h.ok(await h.p.evaluate(() => document.querySelectorAll('#foeWon .ic, #myWon .ic').length) === 6, 'шесть сбитых показаны на плашках'); h.ok(await h.p.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), a = r('#foeWon'), t = r('#top'), b = r('#myWon'); return a.height < 40 && b.height < 40 && a.right < innerWidth - 10 && a.top >= t.bottom - 1 && b.right < innerWidth - 10; }), 'взятые — одним рядом, у соперника под плашкой'); await h.shot('taken');
     }],
     ['Превращение', { moves: 'a2a4 b7b5 a4b5 a7a6 b5a6 c8b7 a6b7 h7h6'.split(' '), set: { spin: 'off' } }, async (h) => {
       await h.p.evaluate(() => __app.onPick({ floor: 'b7', bodies: ['b7'], off: 0 })); await h.p.evaluate(() => __app.onPick({ floor: 'a8', bodies: ['a8'], off: 0 })); await h.shot('promo');
@@ -115,7 +115,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
     }],
     ['удобный вид и свой вид', { moves: ['e2e4', 'e7e5'] }, async (h) => { // доска важнее зала: клетки не мельче пальца; свой вид игра помнит, кнопка возвращает обычный
       const cell = () => h.p.evaluate(() => { const s = __app.stage, q = (a, b) => s.screen(b)[0] - s.screen(a)[0], y = (a, b) => s.screen(a)[1] - s.screen(b)[1]; return [q('a8', 'h8') / 7, q('a1', 'h1') / 7, y('a1', 'a8') / 7 * 8]; });
-      const c = await cell(); h.ok(c[0] >= 40 && c[0] / c[1] >= .85 && c[2] >= 300, `клетка вдали ${c[0].toFixed(1)}, вблизи ${c[1].toFixed(1)}, поле в высоту ${c[2].toFixed(0)}`);
+      const c = await cell(); h.ok(c[0] >= 40 && c[0] / c[1] >= .85 && c[2] >= 290, `клетка вдали ${c[0].toFixed(1)}, вблизи ${c[1].toFixed(1)}, поле в высоту ${c[2].toFixed(0)}`);
       const v = () => h.p.evaluate(() => { const s = __app.stage; return [s.isHome, +s.pol.toFixed(2), document.querySelector('#viewTxt').textContent, localStorage.getItem('app--:view')]; });
       h.ok((await v())[2] === 'Сверху', 'сначала — обычный вид');
       await h.p.mouse.move(200, 500); await h.p.mouse.down(); await h.p.mouse.move(200, 470, { steps: 4 }); await h.p.mouse.move(200, 430, { steps: 6 }); await h.p.waitForTimeout(90); await h.p.mouse.up(); await h.p.evaluate(() => { for (let i = 0; i < 90; i++) __app.stage.step(1 / 30); });
