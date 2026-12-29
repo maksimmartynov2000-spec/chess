@@ -5,7 +5,8 @@ export const KINDS = ['pawn', 'knight', 'bishop', 'rook', 'queen', 'king'];
 export const LETTER = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 
 // Формат .bin описан в tools/models/build.py и tools/statues/common.py: длина заголовка, JSON, дальше куски — места, развёртка, номера вершин.
-// look в заголовке — вид камня: нет — прежний (формулы), 2 — резной (статуи из tools/statues)
+// look в заголовке — вид камня: нет — прежний (формулы), 2 — резной (статуи из tools/statues).
+// shadow в заголовке (может не быть) — грубая сетка только для теней: места и номера вершин, без развёртки
 function parse(buf) {
   const n = new DataView(buf).getUint32(0, true);
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
@@ -21,8 +22,16 @@ function parse(buf) {
     if (p.outer < p.i) { g.addGroup(0, p.outer, 0); g.addGroup(p.outer, p.i - p.outer, 1); }
     return g;
   };
+  let shadow = null;
+  if (head.shadow) {
+    const p = head.shadow, q = new Uint16Array(buf, base + p.at, p.v * 3), pos = new Float32Array(p.v * 3);
+    for (let i = 0; i < pos.length; i++) pos[i] = (q[i] / 65535 - .5) * S + p.c[i % 3];
+    shadow = new T.BufferGeometry();
+    shadow.setAttribute('position', new T.BufferAttribute(pos, 3));
+    shadow.setIndex(new T.BufferAttribute(new Uint16Array(buf, base + p.at + p.v * 6, p.i), 1));
+  }
   return {
-    height: head.height, radius: head.radius, look: head.look || 1, body: geo(head.body, head.body.c),
+    height: head.height, radius: head.radius, look: head.look || 1, body: geo(head.body, head.body.c), shadow,
     parts: head.parts.map((p) => ({ geo: geo(p), c: new T.Vector3(...p.c), r: p.r, h: p.h, vol: p.vol })),
   };
 }
@@ -83,7 +92,7 @@ function stone(side, normal, data) {
 // Резной камень: серо-синий без металла у тёмных, тёплый известняк у светлых. Шероховатость неровная, в углублениях пыль,
 // рёбра светлые, потёртые; бронза приглушённая и только там, где её оставила карта (выступы узора)
 const SIDES2 = {
-  w: { stone: 0xc8ad84, deep: 0x6b5a45, dust: 0xe9dcc2, edge: 0xf6e8cb, gild: 0xb27a30, metal: 0, rough: .80, rim: 0xff9a45, rimK: .22, env: .55 },
+  w: { stone: 0xd2ab76, deep: 0x6a4f33, dust: 0xdcc096, edge: 0xf7e2b8, gild: 0xb27a30, metal: 0, rough: .80, rim: 0xff9a45, rimK: .22, env: .55 },
   b: { stone: 0x65758c, deep: 0x0b101a, dust: 0x8f9aab, edge: 0xc0cddd, gild: 0x9a652c, metal: .05, rough: .64, rim: 0xff7a2c, rimK: .42, env: .85 },
 };
 
