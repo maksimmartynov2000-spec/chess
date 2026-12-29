@@ -5,9 +5,48 @@
 //   несколько минут отдают то новые файлы, то прежние. Не сошлось — работает прежняя копия, попробуем в следующий раз.
 // - Копию на устройстве стёрли (целиком или частично) — при открытии с интернетом она докачивается сама (repair).
 // - Когда новая версия включена, страница узнаёт об этом по событию controllerchange (блок «обновление в фоне» в index.html).
-const BUILD = '2026-12-24·7e6514d5';
+const BUILD = '2026-12-29·6adbf2be';
 // Все файлы сайта, кроме самого sw.js. './' — это index.html. Добавили картинку — впишите: 'img/cat.png'.
-const FILES = ['./'];
+const FILES = [
+  './',
+  'lib/three.js',
+  'lib/chess.js',
+  'js/app.js',
+  'js/stage.js',
+  'js/hall.js',
+  'js/stone.js',
+  'js/bots.js',
+  'js/sound.js',
+  'js/icons.js',
+  'engine/stockfish-19-lite-single.js',
+  'engine/stockfish-19-lite-single.wasm',
+  'models/pawn.bin',
+  'models/pawn-n.webp',
+  'models/pawn-d.webp',
+  'models/knight.bin',
+  'models/knight-n.webp',
+  'models/knight-d.webp',
+  'models/bishop.bin',
+  'models/bishop-n.webp',
+  'models/bishop-d.webp',
+  'models/rook.bin',
+  'models/rook-n.webp',
+  'models/rook-d.webp',
+  'models/queen.bin',
+  'models/queen-n.webp',
+  'models/queen-d.webp',
+  'models/king.bin',
+  'models/king-n.webp',
+  'models/king-d.webp',
+  'img/board-c.webp',
+  'img/board-n.webp',
+  'img/floor-c.webp',
+  'img/wall-c.webp',
+  'img/icon.png',
+  'licenses/stockfish-GPL-3.0.txt',
+  'licenses/three-MIT.txt',
+  'licenses/chess.js-BSD-2.txt',
+];
 
 // Адрес github.io общий для всех приложений, поэтому имя копии берём из адреса приложения. Вручную не прописывать.
 const BASE = new URL(self.registration.scope).pathname; // например, /drobi/
