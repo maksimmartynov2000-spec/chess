@@ -191,9 +191,11 @@ export function buildHall(scene, tex, renderer) {
   key.position.set(-8, 12, 1.6); key.target.position.set(0, 0, 0);
   key.castShadow = true;
   Object.assign(key.shadow.camera, { left: -6.6, right: 6.6, top: 6.2, bottom: -6.2, near: 2, far: 24 });
-  key.shadow.bias = -.0006; key.shadow.normalBias = .02; key.shadow.radius = 2.5; key.shadow.intensity = .9;
+  key.shadow.bias = -.0006; key.shadow.normalBias = .045; key.shadow.radius = 2.5; key.shadow.intensity = .9;
   scene.add(key, key.target);
   const warm = new T.DirectionalLight(0xffb27a, .55); warm.position.set(8, 5, -5); scene.add(warm);
+  // Заполняющий свет от зрителя: ключевой скользит по спинам ближнего ряда, и складки гасли до бурых полос
+  const fill = new T.DirectionalLight(0xc9d6ea, 1.3); fill.position.set(-3, 7, 9); scene.add(fill);
 
   // Колонна между глазом и доской тает; своды и рёбра видны только снизу
   const fade = (m, k) => { m.visible = k > .01; const q = m.material; if (q.transparent !== (k < 1)) { q.transparent = k < 1; q.needsUpdate = true; } q.opacity = k; };
@@ -209,7 +211,7 @@ export function buildHall(scene, tex, renderer) {
   };
   // есть ли в кадре живой огонь
   const spot = new T.Vector3(), lit = (cam) => flames.some((m) => m.visible && (spot.copy(m.position).project(cam), Math.abs(spot.x) < 1.05 && Math.abs(spot.y) < 1.1 && spot.z < 1));
-  return { look, lit, flames, warm, update: (dt) => upd.forEach((f) => f(dt)), key, shafts: shm, board, stoneMat: dais.material };
+  return { look, lit, flames, warm, fill, update: (dt) => upd.forEach((f) => f(dt)), key, shafts: shm, board, stoneMat: dais.material };
 }
 
 // Маленький «зал» для отражений в камне: холодный верх, окна, тёплые огни

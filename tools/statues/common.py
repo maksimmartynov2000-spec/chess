@@ -312,7 +312,7 @@ def render(parts, path, views=((0, 8),), size=(700, 1400), center=(0, 0, .82), s
 class Grid:
     """Ровная решётка над статуей. Центры ячеек: lo + (i + ½)·h."""
 
-    def __init__(self, lo=(-.5, -.5, -.012), hi=(.5, .5, 1.66), h=.003):
+    def __init__(self, lo=(-.5, -.5, -.012), hi=(.5, .5, 1.80), h=.003):
         self.lo, self.h = np.array(lo, float), float(h)
         self.n = np.ceil((np.array(hi) - self.lo) / h).astype(int)
 
@@ -664,6 +664,63 @@ def hair_masses(grid, field, center, masses, off=.004, step=.005, seed=31):
     return np.concatenate(Vs), np.concatenate(Ts), np.concatenate(UV)
 
 
+def hair_flow(P, yb, r=.065, sway=.010):
+    """Координата поперёк прядей (в единицах статуи): от пробора волосы идут в стороны и вниз, от точки yb на темени — веером назад.
+    Борозды и волны — линии, где она постоянна."""
+    x, y, z = P[..., 0], P[..., 1], P[..., 2]
+    u = np.where(y > yb, y - yb, -np.arctan2(yb - y, np.abs(x) + 1e-9) * r)
+    return u + sway * np.sin(z * 16 + 1.1 * np.tanh(x / .02))
+
+
+def hair_shell(parts, top, eye, ear, neck, yc=.018, open_w=.052, peak=.035, skull=.009, mass=.028, over_ear=0, tip=.045,
+               band=None, lam=.052, wave=(.003, .0055), h=.0015):
+    """Волосы одной цельной оболочкой, как в камне: лежат на голове, от ушей вниз становятся толще и закрывают шею сзади и с боков,
+    ниже основания шеи сходят на нет (там их закрывает накидка). Лицо, шея и грудь спереди открыты; по краям лица — две широкие пряди до ключиц.
+    parts — замкнутые сетки (V, T), на которые ложатся волосы: тело и одежда. top — макушка, eye — высота глаз, ear — точка уха,
+    neck — высота основания шеи, yc — середина головы. open_w — полуширина открытого лица на уровне глаз, peak — на сколько ниже макушки
+    вершина пробора надо лбом, skull и mass — толщина на черепе и у шеи, tip — на сколько ниже основания шеи кончаются передние пряди,
+    band = (низ, верх, толщина) — под обручем короны оболочка не толще заданного. lam — шаг мягких волн, wave — их размах на черепе и у шеи.
+    Мелких борозд здесь нет: их даёт карта нормалей по hair_flow. Возвращает V, T."""
+    from scipy.ndimage import distance_transform_edt as edt, gaussian_filter
+    ex, ey, ez = abs(float(ear[0])), float(ear[1]), float(ear[2])
+    g = Grid(lo=(-ex - .10, yc - .17, neck - .16), hi=(ex + .10, yc + .15, top + .03), h=h)
+    V = np.concatenate([p[0] for p in parts]); n = np.cumsum([0] + [len(p[0]) for p in parts])
+    T = np.concatenate([p[1] + n[i] for i, p in enumerate(parts)])
+    occ = g.filled(g.solid(V, T))
+    X, Y, Z = [(g.lo[i] + (np.arange(g.n[i]) + .5) * h).astype(np.float32).reshape([-1 if j == i else 1 for j in range(3)]) for i in range(3)]
+    r = .007 / h                                                    # уши убрать: голова без тонких выступов
+    opened = edt(~(edt(occ) > r)) <= r
+    occ = np.where(Z > ez - .075, opened & occ, occ)
+    d = g.sdf(occ, blur=1.6)
+    ax = np.abs(X)
+    sn = smooth(ez + .03 - Z, 0, .10)                               # 0 на черепе, 1 у шеи: от висков вниз оболочка толще и висит ровно, без «наушников»
+    th = skull + (mass - skull) * sn
+    th = th + over_ear * np.exp(-((ax - ex + .012) ** 2 + (Y - ey) ** 2 + (Z - ez) ** 2) / .03 ** 2) * (1 - sn)
+    th = th * (1 - smooth(neck + .017 - Z, 0, .10))                 # под накидкой сходит на нет
+    front = smooth(Y - (ey + .02), -.004, .004)
+    th = th * (1 - front * (1 - smooth(Z - (neck - tip), 0, .05)))  # передние пряди сходят на нет у ключиц
+    amp = np.minimum(wave[0] + (wave[1] - wave[0]) * sn, th * .35) * smooth(Z, neck - .005, neck + .04)      # волны не выше самой оболочки; под накидкой их нет — она ляжет ровно
+    if band:
+        inb = smooth(Z, band[0] - .008, band[0]) * (1 - smooth(Z, band[1], band[1] + .008))
+        th = th - inb * np.maximum(th - band[2], 0); amp = amp * (1 - .7 * inb)
+    yb = yc - .03
+    P = np.stack(np.broadcast_arrays(X, Y, Z), -1)
+    u = hair_flow(P, yb)
+    del P
+    f = d - th - amp * np.cos(2 * np.pi * (u + np.pi / 2 * .065) / lam)
+    zb, zp = eye - .005, top - peak
+    tt = (Z - zb) / (zp - zb)
+    W = np.where(tt > 0, open_w * (1 - np.clip(tt, 0, 1) ** 1.6) - 2.0 * np.maximum(Z - zp, 0),
+                 np.interp(Z, [neck - .08, neck - .03, neck + .03, eye], [open_w + .004, open_w - .004, open_w - .006, open_w]))
+    m = np.maximum(ax - W, (ey + .02) - Y)                          # лицо, шея и грудь спереди открыты
+    m = np.minimum(m, np.interp(Z, [neck - .05, neck, neck + .035, neck + .07], [ex - .004, ex - .012, ex, ex + .03]) - ax)       # на плечи не расползаются
+    f = np.maximum(f, -m)
+    f = np.maximum(f, -(d + .005))                                  # в толщу головы не уходят
+    f = np.maximum(f, .002 - th)                                    # где оболочка сошла на нет, её нет вовсе
+    f = f + .003 * np.exp(-(X / .006) ** 2) * smooth(Z, zp - .015, zp) * smooth(Y, yb, yb + .02)      # пробор
+    return g.mesh(gaussian_filter(f.astype(np.float32), 1.3))
+
+
 # ---------- шум для камня ----------
 def _hash(ix, iy, iz, seed):
     h = (ix * 374761393 + iy * 668265263 + iz * 2147483647 + seed * 1274126177) & 0xffffffff
@@ -702,7 +759,7 @@ def worley(p, f, seed=0):
 
 
 def stone_relief(P, seed=0):
-    """Мелкий рельеф камня по точкам, по слоям: бугры со следами резца, поры, трещины. Высота в единицах статуи, минус — вглубь."""
+    """Мелкий рельеф камня по точкам, по слоям: бугры, следы резца, поры, трещины. Высота в единицах статуи, минус — вглубь."""
     rng = np.random.default_rng(seed)
     lump = (fbm(P, 12, 3, seed) - .5) * .0016
     chis = 0
@@ -716,7 +773,7 @@ def stone_relief(P, seed=0):
     w = P + (np.stack([fbm(P, 9, 2, seed + 4), fbm(P, 9, 2, seed + 5), fbm(P, 9, 2, seed + 6)], 1) - .5) * .05
     f1, f2 = worley(w, 5.5, seed + 7)
     crack = -smooth(.035 - (f2 - f1), 0, .035) * smooth(fbm(P, 2.5, 2, seed + 8), .52, .62) * .0026
-    return lump + chis, pore, crack
+    return lump, chis, pore, crack
 
 
 # ---------- узоры для резьбы: высота 0…1 ----------
@@ -764,7 +821,9 @@ def blur_map(A, mask, sigma):
 
 def ambient(grid, field, P, N, seed=1, radii=((.014, .3), (.04, .35), (.11, .35))):
     """Тень в складках: насколько свободно над точкой, по полю расстояний сплошного камня. 1 — открыто."""
-    dirs = unit(np.random.default_rng(seed).normal(size=(8, 3)))
+    from scipy.ndimage import gaussian_filter
+    dirs = unit(np.random.default_rng(seed).normal(size=(16, 3)))
+    field = gaussian_filter(field, 1.5)                             # вдали от поверхности поле ступенчатое (по ячейкам) — без сглаживания тень ложится сеткой
     ao = 0
     for r, w in radii:
         s = 0
@@ -832,6 +891,8 @@ def decimate_uv(V, T, tris, keep=None, dense=None, margin=.002, keep_factor=.35)
     """Упростить сетку до tris треугольников и развернуть лоскутами. keep — вес вершин 0…0,9: где больше, там треугольники берегутся;
     dense — во сколько раз плотнее карта в этом месте. Возвращает V, T и развёртку по углам треугольников (M × 3 × 2)."""
     from scipy.spatial import cKDTree
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
     bpy = bl_reset()
     o = bl_mesh('low', V, np.asarray(T))
     bl_active(o)
@@ -849,25 +910,59 @@ def decimate_uv(V, T, tris, keep=None, dense=None, margin=.002, keep_factor=.35)
     tv = np.empty(len(me.polygons) * 3, np.int32); me.polygons.foreach_get('vertices', tv); tv = tv.reshape(-1, 3)
     chart = charts_of(co, tv)
     ev = np.empty(len(me.edges) * 2, np.int32); me.edges.foreach_get('vertices', ev); ev = np.sort(ev.reshape(-1, 2), 1)
-    # шов — ребро между разными лоскутами
     E = np.sort(np.concatenate([tv[:, [0, 1]], tv[:, [1, 2]], tv[:, [2, 0]]]), 1)
     key = E[:, 0].astype(np.int64) * len(co) + E[:, 1]
-    ch = np.tile(chart, 3)
-    o_ = np.argsort(key, kind='stable'); ks = key[o_]
-    diff = (ks[1:] == ks[:-1]) & (ch[o_][1:] != ch[o_][:-1])
-    seam = np.isin(ev[:, 0].astype(np.int64) * len(co) + ev[:, 1], ks[1:][diff])
-    me.edges.foreach_set('use_seam', seam)
-    bpy.ops.object.mode_set(mode='EDIT')
-    bpy.ops.mesh.select_all(action='SELECT')
-    bpy.ops.uv.unwrap(method='ANGLE_BASED', margin=margin)
-    bpy.ops.object.mode_set(mode='OBJECT')
-    uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers[0].uv.foreach_get('vector', uv); uv = uv.reshape(-1, 2).astype(np.float64)
+    o_ = np.argsort(key, kind='stable'); ks = key[o_]; fo = o_ % len(tv)
+    same = ks[1:] == ks[:-1]
+    PA, PB = fo[:-1][same], fo[1:][same]                            # пары соседних треугольников
+    a3 = np.linalg.norm(np.cross(co[tv[:, 1]] - co[tv[:, 0]], co[tv[:, 2]] - co[tv[:, 0]]), axis=1) / 2
+
+    def area2(U):
+        return np.abs((U[:, 1, 0] - U[:, 0, 0]) * (U[:, 2, 1] - U[:, 0, 1]) - (U[:, 2, 0] - U[:, 0, 0]) * (U[:, 1, 1] - U[:, 0, 1])) / 2
+
+    def unwrap(chart):
+        """Швы — рёбра между разными лоскутами; развернуть всё заново."""
+        ch = np.tile(chart, 3)[o_]
+        diff = same & (ch[1:] != ch[:-1])
+        me.edges.foreach_set('use_seam', np.isin(ev[:, 0].astype(np.int64) * len(co) + ev[:, 1], ks[1:][diff]))
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.select_all(action='SELECT')
+        bpy.ops.uv.unwrap(method='ANGLE_BASED', margin=margin)
+        bpy.ops.object.mode_set(mode='OBJECT')
+        uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers[0].uv.foreach_get('vector', uv)
+        return uv.reshape(-1, 3, 2).astype(np.float64)              # грани — треугольники, углы идут подряд
+
+    def squashed(U, chart):
+        """Треугольники, которым на карте досталось впятеро меньше места, чем лоскуту в среднем: на них рисунок был бы плоским пятном."""
+        a2 = area2(U); nc = chart.max() + 1
+        mean = np.bincount(chart, a2, nc) / np.maximum(np.bincount(chart, a3, nc), 1e-30)
+        return (a2 < .2 * mean[chart] * a3) & (a3 > 1e-12)
+    U = unwrap(chart)
+    for _ in range(3):                                              # сплющенные места вырезать в свои лоскуты и развернуть снова
+        bad = squashed(U, chart)
+        if not bad.any():
+            break
+        log('  развёртка: сплющено', int(bad.sum()), 'треугольников — режу отдельно')
+        lab = np.where(bad, chart.max() + 1, chart)
+        ok = lab[PA] == lab[PB]
+        chart = connected_components(coo_matrix((np.ones(ok.sum()), (PA[ok], PB[ok])), shape=(len(tv), len(tv))), directed=False)[1]
+        U = unwrap(chart)
+    bad = squashed(U, chart)
+    if bad.any():                                                   # что осталось — каждый треугольник своим лоскутом, без искажений
+        t = np.nonzero(bad)[0]
+        A, B, C = co[tv[t, 0]], co[tv[t, 1]], co[tv[t, 2]]
+        ab = np.linalg.norm(B - A, axis=1); e = (B - A) / np.maximum(ab, 1e-12)[:, None]
+        x = ((C - A) * e).sum(1); y = np.linalg.norm((C - A) - e * x[:, None], axis=1)
+        good = ~bad & (a3 > 1e-12)
+        k = np.sqrt(np.median(area2(U)[good] / a3[good]))
+        U[t] = np.stack([np.zeros((len(t), 2)), np.stack([ab, np.zeros(len(t))], 1), np.stack([x, y], 1)], 1) * k
+        U[t] += np.stack([np.arange(len(t)) * .013, np.full(len(t), 3.7)], 1)[:, None]          # врозь: общих точек на карте у них быть не должно
+        chart = chart.copy(); chart[t] = chart.max() + 1 + np.arange(len(t))
+        log('  развёртка: отдельными треугольниками', len(t))
     lv = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', lv)
     # масштаб каждого лоскута: площадь на карте пропорциональна площади в пространстве, умноженной на плотность
     w = np.ones(len(co)) if dense is None else np.asarray(dense)[cKDTree(V).query(co, workers=3)[1]]
-    U = uv.reshape(-1, 3, 2)                                        # грани — треугольники, углы идут подряд
-    a3 = np.linalg.norm(np.cross(co[tv[:, 1]] - co[tv[:, 0]], co[tv[:, 2]] - co[tv[:, 0]]), axis=1) / 2
-    a2 = np.abs((U[:, 1, 0] - U[:, 0, 0]) * (U[:, 2, 1] - U[:, 0, 1]) - (U[:, 2, 0] - U[:, 0, 0]) * (U[:, 1, 1] - U[:, 0, 1])) / 2
+    a2 = area2(U)
     wf = w[tv].mean(1)
     nc = chart.max() + 1
     k = np.sqrt(np.bincount(chart, a3 * wf, nc) / np.maximum(np.bincount(chart, a2, nc), 1e-12))
@@ -881,8 +976,11 @@ def decimate_uv(V, T, tris, keep=None, dense=None, margin=.002, keep_factor=.35)
     bpy.ops.object.mode_set(mode='OBJECT')
     uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers[0].uv.foreach_get('vector', uv)
     U = np.clip(uv.reshape(-1, 3, 2), 0, 1)
-    a2 = np.abs((U[:, 1, 0] - U[:, 0, 0]) * (U[:, 2, 1] - U[:, 0, 1]) - (U[:, 2, 0] - U[:, 0, 0]) * (U[:, 1, 1] - U[:, 0, 1])) / 2
-    log('развёртка: лоскутов', nc, 'занято карты', round(float(a2.sum()), 3))
+    a2 = area2(U)
+    dens = a2 / np.maximum(a3 * wf, 1e-30)
+    thin = float(a3[dens < .2 * np.median(dens)].sum() / a3.sum())
+    log('развёртка: лоскутов', nc, 'занято карты', round(float(a2.sum()), 3), 'доля поверхности без места на карте', round(thin, 5))
+    assert thin < .004, 'развёртка: часть поверхности осталась без места на карте'
     return co, tv, U
 
 
@@ -914,6 +1012,7 @@ def raster(UV, size):
 
 def nearest_on(Vh, Th, P):
     """Ближайшая точка тяжёлой сетки для каждой точки P: место, номер треугольника, веса углов."""
+    import bpy                                                      # вместе с ним приходит mathutils
     from mathutils.bvhtree import BVHTree
     bvh = BVHTree.FromPolygons(Vh.tolist(), Th.tolist())
     loc = np.empty((len(P), 3)); idx = np.empty(len(P), np.int64)
@@ -928,6 +1027,50 @@ def nearest_on(Vh, Th, P):
     den = np.maximum(d00 * d11 - d01 * d01, 1e-30)
     v = (d11 * d20 - d01 * d21) / den; w = (d00 * d21 - d01 * d20) / den
     return loc, idx, np.clip(np.stack([1 - v - w, v, w], 1), 0, 1)
+
+
+def _bary(Vh, Th, idx, loc):
+    a, b, c = Vh[Th[idx, 0]], Vh[Th[idx, 1]], Vh[Th[idx, 2]]
+    v0, v1, v2 = b - a, c - a, loc - a
+    d00, d01, d11 = (v0 * v0).sum(1), (v0 * v1).sum(1), (v1 * v1).sum(1)
+    d20, d21 = (v2 * v0).sum(1), (v2 * v1).sum(1)
+    den = np.maximum(d00 * d11 - d01 * d01, 1e-30)
+    v = (d11 * d20 - d01 * d21) / den; w = (d00 * d21 - d01 * d20) / den
+    return np.clip(np.stack([1 - v - w, v, w], 1), 0, 1)
+
+
+def ray_bake(Vh, Th, P, N, out=.004, depth=.006, near=.003):
+    """Для каждой точки лёгкой модели P с нормалью N — место на тяжёлой: луч идёт снаружи (с отступа out) внутрь, не глубже depth,
+    и берёт первую поверхность, обращённую наружу, — то есть верхний слой, а не тот, что лежит под ним. Луч ничего не нашёл — ближайшая
+    точка не дальше near, если она обращена туда же. Иначе hit = False, место остаётся от лёгкой модели, а gap — расстояние до ближайшей
+    поверхности: больше near — тяжёлой модели здесь нет (залитая щель, выщербина), меньше — она есть, но не подошла (настоящий промах).
+    Возвращает место, номер треугольника (при промахе — ближайшего), веса углов, hit и gap."""
+    import bpy                                                      # вместе с ним приходит mathutils
+    from mathutils.bvhtree import BVHTree
+    bvh = BVHTree.FromPolygons(Vh.tolist(), Th.tolist())
+    nt = unit(tri_normals(Vh, Th)).tolist()
+    loc = np.array(P, float); idx = np.zeros(len(P), np.int64); hit = np.zeros(len(P), bool); gap = np.zeros(len(P))
+    ray, close = bvh.ray_cast, bvh.find_nearest
+    for i, (p, n) in enumerate(zip(P.tolist(), N.tolist())):
+        o = (p[0] + n[0] * out, p[1] + n[1] * out, p[2] + n[2] * out); d = (-n[0], -n[1], -n[2]); left = out + depth
+        for _ in range(3):
+            r = ray(o, d, left)
+            if r[0] is None:
+                break
+            m = nt[r[2]]
+            if m[0] * n[0] + m[1] * n[1] + m[2] * n[2] > .1:
+                loc[i] = r[0]; idx[i] = r[2]; hit[i] = True
+                break
+            t = r[3] + 2e-4; left -= t                              # изнанка: дальше сквозь неё
+            o = (o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t)
+        if not hit[i]:
+            r = close(p)
+            m = nt[r[2]]; idx[i] = r[2]
+            if r[3] <= near and m[0] * n[0] + m[1] * n[1] + m[2] * n[2] > .2:
+                loc[i] = r[0]; hit[i] = True
+            else:
+                gap[i] = r[3]
+    return loc, idx, _bary(Vh, Th, idx, loc), hit, gap
 
 
 def carve(P, N, h, mask, strength=1.0):

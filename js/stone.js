@@ -83,7 +83,7 @@ function stone(side, normal, data) {
 // Резной камень: серо-синий без металла у тёмных, тёплый известняк у светлых. Шероховатость неровная, в углублениях пыль,
 // рёбра светлые, потёртые; бронза приглушённая и только там, где её оставила карта (выступы узора)
 const SIDES2 = {
-  w: { stone: 0xc8ad84, deep: 0x4d371f, dust: 0xe9dcc2, edge: 0xf6e8cb, gild: 0xb27a30, metal: 0, rough: .80, rim: 0xff9a45, rimK: .22, env: .55 },
+  w: { stone: 0xc8ad84, deep: 0x6b5a45, dust: 0xe9dcc2, edge: 0xf6e8cb, gild: 0xb27a30, metal: 0, rough: .80, rim: 0xff9a45, rimK: .22, env: .55 },
   b: { stone: 0x65758c, deep: 0x0b101a, dust: 0x8f9aab, edge: 0xc0cddd, gild: 0x9a652c, metal: .05, rough: .64, rim: 0xff7a2c, rimK: .42, env: .85 },
 };
 
@@ -102,7 +102,7 @@ function stone2(side, normal, data) {
       .replace('#include <common>', `#include <common>\nvarying vec3 vObj; uniform sampler2D tData; uniform vec3 cStone, cDeep, cDust, cEdge, cGild, cRim, uFireDir; uniform float uRim, uFire, uGlow;\n${NOISE}`)
       .replace('#include <color_fragment>', `
         vec3 dm = texture2D(tData, vNormalMapUv).rgb;
-        float cav = dm.r, bronze = smoothstep(.16, .7, dm.g), edge = smoothstep(.57, .88, dm.b), pit = 1. - smoothstep(.18, .46, dm.b);
+        float cav = dm.r, bronze = smoothstep(.16, .7, dm.g), bright = smoothstep(.86, .97, dm.g), edge = smoothstep(.57, .88, dm.b), pit = 1. - smoothstep(.18, .46, dm.b);
         float n1 = vn(vObj * 9.), n2 = vn(vObj * 43.), n3 = vn(vObj * 2.3);
         vec3 st = cStone * (.80 + .24 * n1 + .10 * n2) * (.88 + .24 * n3);
         st = mix(cDeep, st, smoothstep(0., .78, cav));
@@ -114,14 +114,14 @@ function stone2(side, normal, data) {
         float dust = saturate(pit * .7 + saturate(wn.y) * .42 * (1. - edge) + (1. - cav) * .25) * (.55 + .45 * n2);
         st = mix(st, cDust * (.6 + .4 * cav), dust * .42);
         st = mix(st, cEdge, edge * .42);
-        vec3 gd = cGild * (.6 + .5 * n1) * mix(.3, 1., cav);
+        vec3 gd = cGild * (.6 + .5 * n1) * mix(.3 + .3 * bright, 1., cav) * (1. + .9 * bright);
         diffuseColor.rgb = mix(st, gd, bronze * .9);
         roughnessFactor = clamp(mix(roughnessFactor + dust * .2 - edge * .16, .46 + n2 * .16, bronze), .2, 1.);`)
       .replace('#include <aomap_fragment>', `
         reflectedLight.indirectDiffuse *= cav; reflectedLight.indirectSpecular *= cav * cav;
         reflectedLight.directDiffuse *= mix(.4, 1., cav); reflectedLight.directSpecular *= cav;
         float fr = pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.6);
-        totalEmissiveRadiance += cRim * uRim * uFire * fr * saturate(dot(wn, uFireDir) * 1.3 + .12) * cav;
+        totalEmissiveRadiance += cRim * uRim * uFire * fr * saturate(dot(wn, uFireDir) * 1.3 + .12) * cav * smoothstep(.3, .85, cav);   // в складках отсвет факела гаснет: иначе между ними рыжие полосы
         totalEmissiveRadiance += vec3(1., .72, .32) * uGlow * (.10 + .8 * fr);`);
   };
   m.customProgramCacheKey = () => 'stone2';
