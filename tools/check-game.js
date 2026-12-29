@@ -21,7 +21,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
   // Отдельная вкладка на каждый случай: moves — партия, с которой начинаем
   async function scene(title, o, fn) {
     const log = []; const ok = (c, t) => { log.push((c ? '  ✓ ' : '  ✗ ') + t); if (!c) fails++; };
-    const ctx = await browser.newContext({ viewport: { width: o.w || 393, height: o.h || 852 }, hasTouch: true, serviceWorkers: 'block', reducedMotion: 'reduce' });
+    const ctx = await browser.newContext({ viewport: { width: o.w || 393, height: o.h || 852 }, deviceScaleFactor: o.d || 1, hasTouch: true, serviceWorkers: 'block', reducedMotion: 'reduce' });
     const p = await ctx.newPage(); p.setDefaultTimeout(40000); const errs = [];
     p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
     try {
@@ -114,6 +114,12 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       await h.p.click('#game'); await h.p.click('#resign'); h.ok(await h.until("document.querySelector('#dlgEnd').open"), 'сдались'); h.ok(/Гарда побеждает/.test(await h.text('#hEnd')), await h.text('#hEnd'));
     }],
     ['iPad боком', { moves: 'd2d4 d7d5 c2c4 d5c4'.split(' '), w: 1133, h: 744 }, async (h) => { await h.shot('ipad'); const o = await h.p.evaluate(() => { const s = __app.stage, r = s.renderer.info.render; shot(); return [r.calls, r.triangles]; }); h.ok(o[0] < 160 && o[1] < 700000, `кадр: ${o[0]} вызовов, ${Math.round(o[1] / 1000)} тысяч треугольников вместе с тенями`); }],
+    ['чёткий кадр в покое', { moves: ['e2e4'], d: 3 }, async (h) => {
+      const at = (sharp) => h.p.waitForFunction((k) => __app.stage.sharp === k && (!k || !__app.stage.raf), sharp, { timeout: 20000 }).then(() => h.p.evaluate(() => __app.stage.canvas.width), () => 0);
+      await h.p.evaluate(() => { __app.stage.manual = false; __app.stage.wake(); }); h.ok(await at(true) === 1179, 'сцена замерла — рисует в полной плотности экрана и больше не тратит заряд');
+      await h.p.evaluate(() => { __app.stage.look({ az: 1, sec: 1.5 }); }); const w = await at(false); h.ok(w > 0 && w <= 786, `в движении точек меньше (${w})`);
+      h.ok(await at(true) === 1179, 'остановилась — снова чётко'); await h.p.evaluate(() => { __app.stage.manual = true; });
+    }],
   ].filter((s) => !only || s[0].includes(only));
   const run = async () => { for (let s; (s = S.shift());) await scene(...s); };
   await Promise.all([run(), run(), run()]);

@@ -205,7 +205,9 @@ export function buildHall(scene, tex, renderer) {
     }
     fade(rm, 1 - sm(y, 9, 13)); vm.visible = y < 24;
   };
-  return { look, warm, update: (dt) => upd.forEach((f) => f(dt)), key, shafts: shm, board, stoneMat: dais.material };
+  // есть ли в кадре живой огонь
+  const spot = new T.Vector3(), lit = (cam) => flames.some((m) => m.visible && (spot.copy(m.position).project(cam), Math.abs(spot.x) < 1.05 && Math.abs(spot.y) < 1.1 && spot.z < 1));
+  return { look, lit, warm, update: (dt) => upd.forEach((f) => f(dt)), key, shafts: shm, board, stoneMat: dais.material };
 }
 
 // Маленький «зал» для отражений в камне: холодный верх, окна, тёплые огни
