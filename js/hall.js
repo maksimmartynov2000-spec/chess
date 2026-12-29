@@ -90,18 +90,19 @@ class Shell {
 // Шейдер зала. Камень: три серые карты в каналах одного листа (кладка, гладкий камень, плиты), вес канала — в вершине.
 // PAINT — цветной лист (ткань, стекло). ADD — свечение: лучи и ореолы окон
 const HALL_V = `attribute vec3 aCol; attribute vec3 aux; uniform float uFade[9]; uniform float uFlick; uniform vec3 uWarm;
-  varying vec2 vUv; varying vec3 vCol; varying vec3 vK; varying float vA;
+  varying vec2 vUv; varying vec3 vCol; varying vec3 vK; varying float vA; varying vec3 vP;
   #include <fog_pars_vertex>
   void main(){ vUv = uv; vCol = aCol + uWarm * (aux.x * uFlick);
     vK = max(vec3(0.), 1. - abs(vec3(aux.y) - vec3(0., 1., 2.))); vA = uFade[int(aux.z + .5)];
-    vec4 mvPosition = modelViewMatrix * vec4(position, 1.); gl_Position = vA < .004 ? vec4(2., 2., 2., 1.) : projectionMatrix * mvPosition; // погашенная стена не рисуется и не заслоняет
+    vec4 mvPosition = modelViewMatrix * vec4(position, 1.); vP = mvPosition.xyz; gl_Position = vA < .004 ? vec4(2., 2., 2., 1.) : projectionMatrix * mvPosition; // погашенная стена не рисуется и не заслоняет
     #include <fog_vertex>
   }`;
-const HALL_F = `uniform sampler2D map; uniform sampler2D tGrain; varying vec2 vUv; varying vec3 vCol; varying vec3 vK; varying float vA;
+const HALL_F = `uniform sampler2D map; uniform sampler2D tGrain; varying vec2 vUv; varying vec3 vCol; varying vec3 vK; varying float vA; varying vec3 vP;
   #include <fog_pars_fragment>
   void main(){ vec3 t = texture2D(map, vUv).rgb;
     #if defined(ADD)
-      gl_FragColor = vec4(vCol * (t.r * vA), 1.);
+      float side = abs(dot(normalize(cross(dFdx(vP), dFdy(vP))), normalize(vP)));   // полотно луча ребром к глазу гаснет, иначе это яркая черта поперёк окна
+      gl_FragColor = vec4(vCol * (t.r * vA * smoothstep(.03, .35, side)), 1.);
     #elif defined(PAINT)
       gl_FragColor = vec4(t * vCol, vA);
     #else
