@@ -12,7 +12,7 @@ const FILES = [
   'lib/three.js',
   'lib/chess.js',
   'js/app.js',
-  'js/stage.js',
+  'js/film.js', 'js/stage.js',
   'js/hall.js',
   'js/stone.js',
   'js/bots.js',

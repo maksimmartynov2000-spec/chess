@@ -273,7 +273,8 @@ async function begin() {
   let s;
   try {
     s = new Stage($('#hall')); s.effects = set.effects; s.eco = set.eco === 'on';
-    s.sound = (w, k, a, v) => sound.play(w, k, a, v); s.onPick = onPick;
+    s.sound = (w, k, a, v) => sound.play(w, k, a, v); s.onPick = onPick; s.still = calm;
+    s.onFilm = (k) => { for (const q of ['#top', '#bottom', '#shade']) { const e = $(q).style, o = Math.max(0, 1 - 1.8 * k); e.opacity = o; e.visibility = o ? '' : 'hidden'; } }; // на время показа экран чистый
     await s.load((k) => { $('#load i').style.transform = `scaleX(${k})`; });
   } catch (e) {
     console.error(e); $('.intro').style.visibility = ''; $('#oops').textContent = navigator.onLine === false ? 'Нет интернета, а приложение ещё не скачалось целиком. Откройте его с интернетом один раз.' : 'Зал не открылся. Закройте приложение и откройте снова. Партия сохранена.';
