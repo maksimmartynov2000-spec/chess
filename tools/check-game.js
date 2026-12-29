@@ -113,7 +113,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       await h.p.click('#openSet'); await h.shot('settings'); await h.p.click('[data-set="effects"] [data-v="off"]'); await h.p.click('[data-set="eco"] [data-v="on"]'); h.ok(await h.p.evaluate(() => __app.stage.effects === 'off' && __app.stage.eco), 'настройки действуют сразу'); await h.p.click('#openAbout'); h.ok(/GPL/.test(await h.text('#dlgAbout')), 'лицензия движка указана'); await h.p.click('#dlgAbout [data-close]');
       await h.p.click('#game'); await h.p.click('#resign'); h.ok(await h.until("document.querySelector('#dlgEnd').open"), 'сдались'); h.ok(/Гарда побеждает/.test(await h.text('#hEnd')), await h.text('#hEnd'));
     }],
-    ['iPad боком', { moves: 'd2d4 d7d5 c2c4 d5c4'.split(' '), w: 1133, h: 744 }, async (h) => { await h.shot('ipad'); const o = await h.p.evaluate(() => { const s = __app.stage, r = s.renderer.info.render; shot(); return [r.calls, r.triangles]; }); h.ok(o[0] < 160 && o[1] < 700000, `кадр: ${o[0]} вызовов, ${Math.round(o[1] / 1000)} тысяч треугольников вместе с тенями`); }],
+    ['iPad боком', { moves: 'd2d4 d7d5 c2c4 d5c4'.split(' '), w: 1133, h: 744 }, async (h) => { await h.shot('ipad'); const o = await h.p.evaluate(() => { const s = __app.stage, r = s.renderer.info.render; shot(); return [r.calls, r.triangles]; }); h.ok(o[0] < 120 && o[1] < 520000, `кадр: ${o[0]} вызовов, ${Math.round(o[1] / 1000)} тысяч треугольников вместе с тенями`); }],
     ['факел крупно', { moves: ['e2e4'] }, async (h) => { // на общем плане брак в пламени легко не заметить
       const r = await h.p.evaluate(() => {
         const s = __app.stage, m = s.hall.flames.find((f) => f.position.x < 0 && f.position.z === 0), g = s.renderer.getContext(), f = s.place;
@@ -138,6 +138,15 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       await h.p.evaluate(() => { __app.stage.manual = false; __app.stage.wake(); }); h.ok(await at(true) === 1179, 'сцена замерла — рисует в полной плотности экрана и больше не тратит заряд');
       await h.p.evaluate(() => { __app.stage.look({ az: 1, sec: 1.5 }); }); const w = await at(false); h.ok(w > 0 && w <= 786, `в движении точек меньше (${w})`);
       h.ok(await at(true) === 1179, 'остановилась — снова чётко'); await h.p.evaluate(() => { __app.stage.manual = true; });
+    }],
+    ['плавность', { moves: ['e2e4'] }, async (h) => {
+      const o = await h.p.evaluate(() => { const s = __app.stage, seen = [], see = () => { const v = `${s.scale < 1 ? 'мельче точки' : 'всё полное'}${s.lean ? ', проще тени' : ''}`; if (seen.at(-1) !== v) seen.push(v); };
+        see(); for (let i = 0; i < 90; i++) s.tune(16.7); const calm = s.scale === 1 && !s.lean; for (let i = 0; i < 500; i++) { s.tune(30); see(); } const low = [s.scale, s.hall.key.shadow.mapSize.x];
+        s.pacing = [...Array(100).fill(20), ...Array(20).fill(40)]; document.querySelector('#openSet').click(); const text = document.querySelector('#pace').textContent; document.querySelector('#dlgSet').close(); s.setEco(false);
+        const cast = Object.values(s.kinds).filter((k) => k.cast); s.shadows = true; s.step(0); return { seen, calm, low, text, back: s.scale === 1 && !s.lean && s.hall.key.shadow.mapSize.x === 2048, n: cast.length, whole: cast.every((k) => k.body.drawRange.start === 0 && k.body.drawRange.count === k.cast[0]), tri: s.renderer.info.render.triangles }; });
+      h.ok(o.calm && o.seen.join(' → ') === 'всё полное → мельче точки → мельче точки, проще тени' && o.low[0] >= .55 && o.low[1] === 1024, `не успевает — ${o.seen.join(' → ')}`);
+      h.ok(o.back, 'настройка возвращает полную картинку'); h.ok(/50 кадров.*моменты 25/.test(o.text), `в настройках: «${o.text}»`);
+      h.ok(o.n > 0 && o.whole, `модель для тени есть у ${o.n} фигур из 6, на экране рисуется основная`); h.ok(o.tri < 520000, `в движении ${Math.round(o.tri / 1000)} тысяч треугольников вместе с тенями`);
     }],
   ].filter((s) => !only || s[0].includes(only));
   const run = async () => { for (let s; (s = S.shift());) await scene(...s); };
