@@ -113,6 +113,16 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       await h.p.click('#openSet'); await h.shot('settings'); await h.p.click('[data-set="effects"] [data-v="off"]'); await h.p.click('[data-set="eco"] [data-v="on"]'); h.ok(await h.p.evaluate(() => __app.stage.effects === 'off' && __app.stage.eco), 'настройки действуют сразу'); await h.p.click('#openAbout'); h.ok(/GPL/.test(await h.text('#dlgAbout')), 'лицензия движка указана'); await h.p.click('#dlgAbout [data-close]');
       await h.p.click('#game'); await h.p.click('#resign'); h.ok(await h.until("document.querySelector('#dlgEnd').open"), 'сдались'); h.ok(/Гарда побеждает/.test(await h.text('#hEnd')), await h.text('#hEnd'));
     }],
+    ['удобный вид и свой вид', { moves: ['e2e4', 'e7e5'] }, async (h) => { // доска важнее зала: клетки не мельче пальца; свой вид игра помнит, кнопка возвращает обычный
+      const cell = () => h.p.evaluate(() => { const s = __app.stage, q = (a, b) => s.screen(b)[0] - s.screen(a)[0], y = (a, b) => s.screen(a)[1] - s.screen(b)[1]; return [q('a8', 'h8') / 7, q('a1', 'h1') / 7, y('a1', 'a8') / 7 * 8]; });
+      const c = await cell(); h.ok(c[0] >= 40 && c[0] / c[1] >= .85 && c[2] >= 300, `клетка вдали ${c[0].toFixed(1)}, вблизи ${c[1].toFixed(1)}, поле в высоту ${c[2].toFixed(0)}`);
+      const v = () => h.p.evaluate(() => { const s = __app.stage; return [s.isHome, +s.pol.toFixed(2), document.querySelector('#viewTxt').textContent, localStorage.getItem('app--:view')]; });
+      h.ok((await v())[2] === 'Сверху', 'сначала — обычный вид');
+      await h.p.mouse.move(200, 500); await h.p.mouse.down(); await h.p.mouse.move(200, 470, { steps: 4 }); await h.p.mouse.move(200, 430, { steps: 6 }); await h.p.waitForTimeout(90); await h.p.mouse.up(); await h.p.evaluate(() => { for (let i = 0; i < 90; i++) __app.stage.step(1 / 30); });
+      const a = await v(); h.ok(!a[0] && a[1] > .7 && a[2] === 'Обычный' && a[3] !== 'null', 'наклонили пальцем: ' + a.join(', '));
+      await h.p.reload(); await h.boot(); const b = await v(); h.ok(Math.abs(b[1] - a[1]) < .02 && b[2] === 'Обычный', 'после перезапуска вид тот же: ' + b[1]);
+      await h.p.click('#view'); h.ok(await h.until('__app.stage.isHome'), 'кнопка вернула обычный вид'); const e = await v(); h.ok(e[2] === 'Сверху' && e[3] === 'null', 'кнопка снова «Сверху»');
+    }],
     ['iPad боком', { moves: 'd2d4 d7d5 c2c4 d5c4'.split(' '), w: 1133, h: 744 }, async (h) => { await h.shot('ipad'); const o = await h.p.evaluate(() => { const s = __app.stage, r = s.renderer.info.render; s.shadows = true; shot(); return [r.calls, r.triangles]; }); h.ok(o[0] < 120 && o[1] < 520000, `кадр: ${o[0]} вызовов, ${Math.round(o[1] / 1000)} тысяч треугольников вместе с тенями`); }],
     ['факел крупно', { moves: ['e2e4'] }, async (h) => { // на общем плане брак в пламени легко не заметить
       const r = await h.p.evaluate(() => {
