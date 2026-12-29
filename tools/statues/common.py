@@ -1588,10 +1588,12 @@ def stone_marks(P, N, cur, part, seed, cracks=3, chips=3):
             got.append(i)
     for k, i in enumerate(got):
         c, n = Q[i], unit(unit(N[idx[i]]) + rng.normal(size=3) * .25)
-        r = rng.uniform(.011, .018); deep = rng.uniform(.0022, .0036)
+        r = rng.uniform(.009, .014); deep = rng.uniform(.0016, .0028)
         d = Q - c
-        cut = (d @ n + deep * (.6 + .8 * fbm(Q, 70, 2, seed + 50 + k))) * smooth(r - np.linalg.norm(d, axis=1), 0, r * .35)
-        out -= np.clip(cut, 0, .005)
+        u = unit(np.cross(n, unit(rng.normal(size=3)))); a = d @ u                                 # скол вытянут и с рваным краем: круглый похож на дырку
+        far = np.sqrt(np.maximum((d * d).sum(1) - a * a, 0) + (a / rng.uniform(1.6, 2.4)) ** 2) * (.55 + .95 * fbm(Q, 75, 3, seed + 90 + k))
+        cut = (d @ n + deep * (.5 + 1.0 * fbm(Q, 70, 2, seed + 50 + k))) * smooth(r - far, 0, r * .6)
+        out -= np.clip(cut, 0, .0036)
     h[idx] = out
     return h
 
