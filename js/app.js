@@ -232,7 +232,11 @@ $('#other').onclick = () => { $('#dlgEnd').close(); openNew(); };
 $('#undo').onclick = () => { sound.unlock(); undo(); };
 $('#view').onclick = () => { if (!stage) return; const top = !stage.isTop; stage.look({ top, zoom: 1, sec: .9 }).then(render); $('#viewTxt').textContent = top ? 'В зал' : 'Сверху'; store.set('top', top); };
 $('#turn').onclick = () => { if (stage) stage.look({ az: Math.round(stage.az / Math.PI) * Math.PI + Math.PI, sec: 1.0 }); };
-$('#openSet').onclick = () => open_('#dlgSet');
+$('#openSet').onclick = () => {
+  const p = stage && stage.pace(); // чтобы можно было назвать число: как быстро идёт движение на этом устройстве
+  $('#pace').textContent = p ? `Плавность: ${p.fps} кадров в секунду, в тяжёлые моменты ${p.low}` + (p.lean ? '. Чёткость и тени снижены' : p.scale < 1 ? '. Чёткость в движении снижена' : '') : 'Плавность: сделайте ход, и здесь будет число';
+  open_('#dlgSet');
+};
 $('#openAbout').onclick = () => { $('#dlgSet').close(); open_('#dlgAbout'); };
 document.querySelectorAll('[data-set]').forEach((b) => seg(b, set[b.dataset.set], (v) => { set[b.dataset.set] = v; store.set('settings', set); apply(); }));
 function apply() {

@@ -44,12 +44,15 @@ const SIDES = {
 };
 
 const NOISE = `
+#define GRAIN 3.2
+#define GRAIN_TONE .55
+#define GRAIN_BUMP 1.2
 float h31(vec3 p){ p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float vn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
   return mix(mix(mix(h31(i), h31(i + vec3(1,0,0)), f.x), mix(h31(i + vec3(0,1,0)), h31(i + vec3(1,1,0)), f.x), f.y),
              mix(mix(h31(i + vec3(0,0,1)), h31(i + vec3(1,0,1)), f.x), mix(h31(i + vec3(0,1,1)), h31(i + vec3(1,1,1)), f.x), f.y), f.z); }`;
 
-export const shared = { fire: { value: 1 }, fireDir: { value: new T.Vector3(.85, .25, -.45).normalize() } };
+export const shared = { fire: { value: 1 }, fireDir: { value: new T.Vector3(.85, .25, -.45).normalize() }, grain: { value: null } };
 
 function stone(side, normal, data) {
   const c = SIDES[side];
@@ -101,24 +104,32 @@ function stone2(side, normal, data) {
   const m = new T.MeshStandardMaterial({ color: 0xffffff, normalMap: normal, normalMapType: T.ObjectSpaceNormalMap, roughness: c.rough, metalness: c.metal, envMapIntensity: c.env });
   const u = {
     tData: { value: data }, cStone: { value: new T.Color(c.stone) }, cDeep: { value: new T.Color(c.deep) }, cDust: { value: new T.Color(c.dust) }, cEdge: { value: new T.Color(c.edge) },
-    cGild: { value: new T.Color(c.gild) }, cRim: { value: new T.Color(c.rim) }, uRim: { value: c.rimK }, uFire: shared.fire, uFireDir: shared.fireDir, uGlow: { value: 0 },
+    cGild: { value: new T.Color(c.gild) }, cRim: { value: new T.Color(c.rim) }, uRim: { value: c.rimK }, uFire: shared.fire, uFireDir: shared.fireDir, uGlow: { value: 0 }, tGrain: shared.grain,
   };
   m.userData.u = u;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vObj; uniform sampler2D tData; uniform vec3 cStone, cDeep, cDust, cEdge, cGild, cRim, uFireDir; uniform float uRim, uFire, uGlow;\n${NOISE}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vObj; uniform sampler2D tData, tGrain; uniform vec3 cStone, cDeep, cDust, cEdge, cGild, cRim, uFireDir; uniform float uRim, uFire, uGlow;\n${NOISE}`)
       .replace('#include <color_fragment>', `
         vec3 dm = texture2D(tData, vNormalMapUv).rgb;
         float cav = dm.r, bronze = smoothstep(.16, .7, dm.g), bright = smoothstep(.86, .97, dm.g), edge = smoothstep(.57, .88, dm.b), pit = 1. - smoothstep(.18, .46, dm.b);
-        float n1 = vn(vObj * 9.), n2 = vn(vObj * 43.), n3 = vn(vObj * 2.3);
+        // зерно: одна мелкая карта, наложенная с трёх сторон, — вблизи камень резкий при любой развёртке; на коже (метка .10 в зелёном) вдвое слабее
+        vec3 on = texture2D(normalMap, vNormalMapUv).xyz * 2. - 1., gw = pow(abs(on), vec3(4.)) + 1e-4; gw /= gw.x + gw.y + gw.z;
+        vec3 gx = texture2D(tGrain, vObj.zy * GRAIN).rgb - .5, gy = texture2D(tGrain, vObj.xz * GRAIN).rgb - .5, gz = texture2D(tGrain, vObj.xy * GRAIN).rgb - .5;
+        float ga = (1. - .5 * smoothstep(.03, .07, dm.g) * (1. - smoothstep(.12, .15, dm.g))) * (1. - .7 * bronze);
+        float gt = (gw.x * gx.b + gw.y * gy.b + gw.z * gz.b) * ga;
+        vec3 gn = (gw.x * vec3(0., gx.g, gx.r) + gw.y * vec3(gy.r, 0., gy.g) + gw.z * vec3(gz.r, gz.g, 0.)) * ga;
+        float n1 = vn(vObj * 9.), n2 = saturate(.5 + gt), n3 = vn(vObj * 2.3);
         vec3 st = cStone * (.80 + .24 * n1 + .10 * n2) * (.88 + .24 * n3);
         st = mix(cDeep, st, smoothstep(0., .78, cav));
-        st = mix(st, cDeep, pit * .35);`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness + (n2 - .5) * .22 + (n3 - .5) * .14;')
+        st = mix(st, cDeep, pit * .35);
+        st *= 1. + gt * GRAIN_TONE;`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness - gt * .5 + (n3 - .5) * .14;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(metalness, .62, bronze);')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        normal = normalize(normal + normalMatrix * gn * GRAIN_BUMP);
         vec3 wn = inverseTransformDirection(normal, viewMatrix);
         float dust = saturate(pit * .7 + saturate(wn.y) * .42 * (1. - edge) + (1. - cav) * .25) * (.55 + .45 * n2);
         st = mix(st, cDust * (.6 + .4 * cav), dust * .42);
@@ -157,7 +168,8 @@ export async function loadPieces(renderer, tick) {
     tick(); return t;
   });
   const cut = { w: raw('w'), b: raw('b') };
-  await Promise.all(KINDS.map(async (k) => {
+  const grain = tex('img/grain.webp').then((t) => { t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4; t.needsUpdate = true; shared.grain.value = t; });
+  await Promise.all([grain, ...KINDS.map(async (k) => {
     const [buf, n, d] = await Promise.all([
       fetch(`models/${k}.bin`).then((r) => { if (!r.ok) throw new Error(k); return r.arrayBuffer(); }), tex(`models/${k}-n.webp`), tex(`models/${k}-d.webp`)]);
     tick();
@@ -166,6 +178,6 @@ export async function loadPieces(renderer, tick) {
     p.mat = { w: p.make('w'), b: p.make('b') };
     p.cut = cut;
     out[k] = p;
-  }));
+  })]);
   return out;
 }
