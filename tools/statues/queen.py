@@ -9,12 +9,16 @@ from common import *
 
 NAME = 'queen'
 HEIGHT = 1.60
-TRIS = 14000                       # треугольников в лёгкой модели
+TRIS = 22000                       # треугольников в лёгкой модели
+NMAP, DMAP = 1536, 960             # стороны карт: нормали; тень, бронза и рёбра
+SHARDS = 20
+SLEEVE_SIM = False                 # рукава укладывать симуляцией (нет — оставить заданную форму)
+CLOAK_SIM = False                  # накидку укладывать симуляцией (нет — оставить заданные складки)
 ARGS = [a for a in sys.argv[1:] if not a.startswith('--')]
 MPFB = sys.argv[sys.argv.index('--mpfb') + 1] if '--mpfb' in sys.argv else None
 if MPFB in ARGS:
     ARGS.remove(MPFB)
-FORCE = set(ARGS)
+FORCE = set() if '--look' in sys.argv else set(ARGS)      # --look: только показать готовое
 FINE = '--draft' not in sys.argv          # --draft: грубая ткань для примерки, втрое быстрее
 
 
@@ -74,24 +78,38 @@ def body():
     for side, sx in (('L', -1), ('R', 1)):
         top = side == 'R'
         Ra, n0, d0 = solve_arm(h, J, side,
-                               wrist=np.array([sx * .78, 1.56 + .30 * top, 1.66 + .22 * top]),
-                               palm=[sx * .12, -1, -.25], fingers=[-sx * .86, .05 - .1 * top, -.5],
-                               elbow=np.array([sx * 2.5, -.15, 2.6]))
+                               wrist=np.array([sx * .80, 1.52 + .26 * top, 1.26 + .20 * top]),
+                               palm=[sx * .12, -1, -.22], fingers=[-sx * .9, .04 - .08 * top, -.38],
+                               elbow=np.array([sx * 2.15, -.25, 2.5]))
         R.update(Ra)
         s = '.' + side
         ax = unit(np.cross(n0, d0))        # ось сгиба пальцев
+        d3 = unit(J['finger3-1' + s][1] - J['finger3-1' + s][0])
+
+        def close(f, part=1.0):
+            """Поворот вокруг нормали ладони, который кладёт палец рядом со средним."""
+            df = unit(J[f'finger{f}-1' + s][1] - J[f'finger{f}-1' + s][0])
+            a, b = df - n0 * (df @ n0), d3 - n0 * (d3 @ n0)
+            return rot(n0, np.degrees(np.arctan2(n0 @ np.cross(a, b), a @ b)) * part)
         for f in '2345':
-            for i, a in enumerate((16, 18, 12)):
-                R[f'finger{f}-{i + 1}{s}'] = rot(ax, a * (1 + .12 * (int(f) - 2)))
-        R['finger1-1' + s] = rot(d0, -sx * 0) @ rot(n0, sx * 14)
-        R['finger1-2' + s] = rot(ax, 8)
+            for i, a in enumerate((20, 20, 14)):
+                R[f'finger{f}-{i + 1}{s}'] = rot(ax, a * (1 + .1 * (int(f) - 2))) @ (close(f) if i == 0 and f != '3' else np.eye(3))
+        d1 = unit(J['finger1-3' + s][1] - J['finger1-1' + s][0]); d2 = unit(J['finger2-1' + s][1] - J['finger2-1' + s][0])
+        R['finger1-1' + s] = rot(unit(np.cross(d1, d2)), np.degrees(np.arccos(np.clip(d1 @ d2, -1, 1))) * .62)      # большой палец прижат
+        R['finger1-2' + s] = rot(ax, 6)
     V = h.pose(R, S)
     F, idx = h.part('body', 'helper-l-eye', 'helper-r-eye')
     Fb, idb = h.part('body')
     foot = h.v[idb][:, 2].min()
     top = V[idb][:, 2].max()
-    k = (HEIGHT - .078 - TOP) / (top - foot)          # корона поднимется над макушкой на 0,078
-    to = lambda p: (np.asarray(p) - [0, .25, foot]) * k + [0, 0, TOP]
+    k = (HEIGHT - .052 - TOP) / (top - foot)          # корона поднимется над макушкой на 0,052
+    zn = (h.moved('neck01', J['neck01'][0])[2] - foot) * k + TOP
+
+    def to(p):
+        """В размеры статуи; ниже шеи фигура немного уже — плечи у каменной королевы узкие."""
+        q = (np.asarray(p, float) - [0, .25, foot]) * k + [0, 0, TOP]
+        q[..., 0] *= 1 - .07 * smooth(zn + .02 - q[..., 2], 0, .08)
+        return q
     out = {'V': to(V[idx]), 'k': np.array(k)}
     # грани: четырёхугольники
     out['F'] = np.array(F, np.int32)
@@ -147,9 +165,9 @@ def dress():
     from scipy.ndimage import gaussian_filter
     r = np.maximum(r, gaussian_filter(r, (1.5, 1.5), mode=('nearest', 'wrap'))) + .007
     # юбка-клин: у бёдер гладкая, книзу ткани по кругу всё больше — она сама соберётся в длинные складки. Низ длиннее, чем до пола, и лежит на постаменте
-    ds, L, Rhem = dz, (z_hip - TOP) * 1.04, .33
+    ds, L, Rhem = dz, (z_hip - TOP) * 1.035, .268
     m = int(L / ds)
-    nl = 11
+    nl = 9
     w = rng.uniform(.6, 1.5, nl); edges = np.concatenate([[0], np.cumsum(w)]) / w.sum() * 2 * np.pi
     amp = rng.uniform(.6, 1.2, nl); ph = (th - np.pi / 2 + .25) % (2 * np.pi)
     i = np.clip(np.searchsorted(edges, ph) - 1, 0, nl - 1)
@@ -164,7 +182,7 @@ def dress():
             c = 1 / np.hypot(1, slope); z -= ds * c; rr = rr + ds * slope * c
         else:
             rr = rr + ds                                   # остаток длины лежит на полу
-        rk.append(rr + .05 * t ** 1.4 * flute * front); zk.append(z)
+        rk.append(rr + .055 * t ** 1.3 * flute * front); zk.append(z)
     rk, zk = np.array(rk), np.array(zk)
     R = np.concatenate([r, rk]); Z = np.concatenate([zs, zk]); CY = np.concatenate([cy, np.full(len(zk), cy[-1])])
     rings = np.stack([R * np.cos(th)[None], CY[:, None] + R * np.sin(th)[None], np.broadcast_to(Z[:, None], R.shape)], -1)
@@ -209,19 +227,22 @@ def sleeves():
         S, E, W = B['j_upperarm01.' + side], B['j_lowerarm01.' + side], B['j_wrist.' + side]
         P, L = bezier_corner(S, E, W, .06)
         Le = np.linalg.norm(E - S); end = L[-1] - np.linalg.norm(W - E) * .33
-        s = np.arange(Le * .04, end, ds)
+        s = np.arange(-Le * .02, end, ds)
         c, t = along(P, L, s)
         hang = unit(np.array([0, 0, -1.]) - t * -t[:, 2:3])       # вниз, поперёк руки
         sidev = np.cross(t, hang)
         k = smooth(s, Le * .8, end)                               # 0 на плече, 1 у раскрытия
-        r0 = .050 + .004 * smooth(s, Le * .4, Le)                 # выше локтя рукав по руке
+        r0 = .047 + .004 * smooth(s, Le * .4, Le) + .006 * (1 - smooth(s, 0, Le * .2))      # у плеча шире: рукав растёт из лифа
         a = r0 + .118 * k ** 1.25                                 # полуось вниз
-        b = r0 + .004 * k                                         # полуось вбок
+        b = r0 + .026 * k                                         # полуось вбок: раструб раскрыт
         ph = np.linspace(0, 2 * np.pi, n, endpoint=False)
         rings = (c + hang * (a - r0)[:, None])[:, None] + hang[:, None] * (a[:, None] * np.cos(ph)[None])[..., None] + sidev[:, None] * (b[:, None] * np.sin(ph)[None])[..., None]
         rings = rings + t[:, None] * (.35 * k[:, None] * a[:, None] * (1 + np.cos(ph)[None]))[..., None]     # низ петли тянется к кисти
         # петля не должна входить в тело: вдоль луча от руки останавливаемся перед камнем
         dirs = rings - c[:, None]; rho = np.linalg.norm(dirs, axis=2); dirs /= rho[..., None]
+        bend = unit(np.gradient(t, axis=0) + 1e-9)                    # к середине сгиба: там ткань собирается складками
+        fold = np.sin(2 * np.pi * (s - Le) / .026) * np.exp(-((s - Le) / .042) ** 2)
+        rho = rho * (1 + .13 * fold[:, None] * (.35 + .65 * np.clip((dirs * bend[:, None]).sum(2), 0, 1)))
         ts = np.arange(.012, .34, .002)
         f = g.at(d, (c[:, None, None] + dirs[:, :, None] * ts[None, None, :, None]).reshape(-1, 3)).reshape(len(s), n, -1)
         out_ = f >= .0125
@@ -247,7 +268,8 @@ def sleeves():
     V, F, pin = np.concatenate(Vs), np.concatenate(Fs), np.concatenate(pins)
     log('рукава: вершин', len(V))
     T = tris_of(B['F'])
-    out = cloth_sim(V, F, pin, [(B['V'], T), (D['V'], tris_of(D['F']))], frames=45, bending=4, tension=40, mass=.5, dist=.005, self_col=False, quality=10, air=3)
+    # Симуляция между рукой и телом даёт выбросы (ткани там тесно), а к заданной форме добавляет мало — по умолчанию без неё
+    out = V if not SLEEVE_SIM else cloth_sim(V, F, pin, [(B['V'], T), (D['V'], tris_of(D['F']))], frames=45, bending=4, tension=40, mass=.5, dist=.005, self_col=False, quality=10, air=3)
     return {'V': out, 'F': F, 'u': np.concatenate(us), 'v': np.concatenate(vs), 'V0': V, 'side': np.concatenate([np.full(len(x), i) for i, x in enumerate(Vs)])}
 
 
@@ -261,14 +283,40 @@ def g2():
     return {'d': solid_grid(P)}
 
 
+def hair():
+    """Волосы: пробор посередине, по четыре крупные массы с каждой стороны; передние идут вдоль лица к застёжкам, остальные за плечи."""
+    B, d = need('body'), need('g2')['d']
+    top = float(B['j_headtop'][2]); zn = float(B['j_neck01'][2])
+    hc = np.array([0, .018, top - .09])
+    M = []
+    for sx in (-1, 1):
+        M.append(dict(az=42, side=sx, length=.40, width=.022, thick=.011, back=.15, to=(sx * .084, .050, zn - .035), wave=.004))
+        M.append(dict(az=84, side=sx, length=.42, width=.036, thick=.014, back=.9, wave=.005))                         # за плечо, под накидку
+        M.append(dict(az=128, side=sx, length=.44, width=.040, thick=.014, back=.7, spread=.9, wave=.005, low=zn - .03))    # задние кончаются под воротом накидки
+        M.append(dict(az=162, side=sx, length=.44, width=.034, thick=.013, back=.5, spread=.3, wave=.004, low=zn - .03))
+    V, T, uv = hair_masses(Grid(), d, hc, M)
+    return {'V': V, 'F': T, 'u': uv[:, 0], 'v': uv[:, 1]}
+
+
+def g3():
+    """Поле расстояний: тело, платье, рукава и волосы — на всё это ляжет накидка."""
+    BG, D, Sl, Hr = need('bodygrid'), need('dress'), need('sleeves'), need('hair')
+    P = [(BG['V'], tris_of(BG['F'])), (Hr['V'], Hr['F'])]
+    for C, t in ((D, .008), (Sl, .008)):
+        v, tr, _ = thicken(C['V'], C['F'], t, levels=0)
+        P.append((v, tr))
+    return {'d': solid_grid(P)}
+
+
 def cloak():
-    """Плащ: полотно от ворота через плечи до пола, спереди раскрыт; закреплён по вороту, остальное укладывает симуляция."""
-    B, BG, D, Sl, d = need('body'), need('bodygrid'), need('dress'), need('sleeves'), need('g2')['d']
+    """Накидка: от двух застёжек край идёт наискось по плечу к локтю и уходит за руку; дальше полотно висит только сзади, крупными складками."""
+    B, BG, D, Sl, Hr, d = need('body'), need('bodygrid'), need('dress'), need('sleeves'), need('hair'), need('g3')['d']
     rng = np.random.default_rng(23)
     g = Grid()
+    z_neck = float(B['j_neck01'][2])
     pts = np.concatenate([BG['V'], D['V'], Sl['V']])
     c0 = np.array([0, -.012])
-    zs = np.arange(1.33, TOP + .02, -.006)
+    zs = np.arange(z_neck + .04, TOP + .02, -.006)
     ph = np.radians(np.arange(-180, 181, 3.0))                      # 0 — сзади, ±90 — бока, 180 — спереди
     dirs = np.arctan2(-np.cos(ph), np.sin(ph))                      # угол в плоскости xy
     H = np.zeros((len(zs), len(ph)))
@@ -276,116 +324,61 @@ def cloak():
         P = pts[np.abs(pts[:, 2] - z) < .012][:, :2]
         if len(P) > 8:
             H[i] = hull_radius(P, c0, dirs)
-    H[zs > float(B['j_neck01'][2]) + .03] = 0
-    H = np.maximum.accumulate(H, 0) + .013                          # ниже плеч плащ висит свободно, не затекая под выступы
+    H = np.maximum.accumulate(H, 0) + .014                          # ниже плеч накидка висит свободно, не затекая под выступы
     from scipy.interpolate import RegularGridInterpolator
     Rf = RegularGridInterpolator((-zs, ph), H, bounds_error=False, fill_value=None)
-    cols, dl = (200, .0062) if FINE else (96, .0125)
+    cols, dl = (112, .0062) if FINE else (60, .0115)
     q = np.linspace(-1, 1, cols)
-    z_neck = float(B['j_neck01'][2])
-    P0, P1 = np.radians(126), np.radians(101)
-    nl = 9
-    w = rng.uniform(.6, 1.5, nl); edges = np.concatenate([[0], np.cumsum(w)]) / w.sum() * 2
-    amp = rng.uniform(.5, 1.2, nl)
+    nl = 6
+    w = rng.uniform(.7, 1.4, nl); edges = np.concatenate([[0], np.cumsum(w)]) / w.sum() * 2
+    amp = rng.uniform(.6, 1.15, nl)
     i = np.clip(np.searchsorted(edges, q + 1) - 1, 0, nl - 1)
     flute = amp[i] * -np.cos(2 * np.pi * (q + 1 - edges[i]) / (edges[i + 1] - edges[i]))
     z = z_neck + .022 - .052 * smooth(np.abs(q), .62, 1.0)          # ворот: сзади у шеи, спереди опускается к застёжкам
     rows, L = [], 0.0
-    floor = TOP + .02
+    floor = TOP + .018
+    extra = 0
     while True:
-        Phi = P0 + (P1 - P0) * smooth(L, .02, .24)
+        Phi = np.radians(126 - 50 * smooth(L, .02, .21) - 14 * smooth(L, .21, .65))        # край уходит за руку
         f = q * Phi
-        depth = smooth(z_neck - .07 - z, 0, .5)
-        r = Rf(np.stack([-z, f], 1)) + .030 * depth * flute + .05 * depth
-        r2 = Rf(np.stack([-(z - .004), f], 1)) + .030 * depth * flute + .05 * depth
+        depth = smooth(z_neck - .13 - z, 0, .3)
+        sway = np.interp(q + .05 * np.sin(z * 9 + 1.3) * depth, q, flute)                 # складки слегка гуляют по высоте
+        add = .042 * depth * (sway + .3 * np.sin(sway * 2.2)) + .022 * depth + .02 * smooth(TOP + .14 - z, 0, .12)
+        r = np.minimum(Rf(np.stack([-z, f], 1)) + add, .30)
+        r2 = np.minimum(Rf(np.stack([-(z - .004), f], 1)) + add, .30)
         on = z <= floor + 1e-6
-        r = np.where(on & (len(rows) > 0), rows[-1][3] + dl if rows else r, r)
+        if rows:
+            r = np.where(on, np.maximum(rows[-1][3] + dl * .6, r), r)                       # дошедшее до пола ложится наружу
         rows.append((r * np.sin(f), c0[1] - r * np.cos(f), z.copy(), r))
-        if z[cols // 2] <= floor + 1e-6 and L > .5:
-            break
+        if on.all():
+            extra += 1
+            if extra > 2:
+                break
         slope = (r2 - r) / .004
         z = np.maximum(z - dl / np.hypot(1, slope), floor)
         L += dl
     G = np.stack([np.stack(r_[:3], -1) for r_ in rows])
-    for _ in range(2):                                              # столбцы у плеч сходятся — чуть разровнять
+    for _ in range(2):
         G[1:-1, 1:-1] = .5 * G[1:-1, 1:-1] + .125 * (G[:-2, 1:-1] + G[2:, 1:-1] + G[1:-1, :-2] + G[1:-1, 2:])
     V, F = sheet(G)
     nrm = vert_normals(V, tris_of(F))
     if (nrm[:, :2] * (V[:, :2] - c0)).sum() < 0:
         F = F[:, ::-1].copy()
-    V = g.push_out(d, V, .008)
+    V = g.push_out(d, V, .0125, rounds=12)
     V[:, 2] = np.maximum(V[:, 2], TOP + .014)
-    pin = np.zeros(len(V)); pin[:cols] = 1; pin[cols:2 * cols] = .5
-    u = np.broadcast_to((q * 1.0)[None], G.shape[:2]).reshape(-1)
-    v = np.broadcast_to((np.arange(len(rows)) * dl)[:, None], G.shape[:2]).reshape(-1)
-    log('плащ: вершин', len(V), 'рядов', len(rows))
+    Lr = np.broadcast_to((np.arange(len(rows)) * dl)[:, None], G.shape[:2])
+    qq = np.broadcast_to(np.abs(q)[None], G.shape[:2])
+    pin = np.maximum(1.0 * (Lr < dl * 1.5), .5 * (1 - smooth(Lr, .03, .09)))              # ворот пришит, на плечах держится
+    pin = np.maximum(pin, 1.0 * (qq > .96) * (Lr < .06)).reshape(-1)                       # у застёжек
+    log('накидка: вершин', len(V), 'рядов', len(rows))
     T = tris_of(B['F'])
     a = np.linspace(0, 2 * np.pi, 48, endpoint=False)
     disc = np.concatenate([[[0, 0, TOP]], np.stack([.7 * np.cos(a), .7 * np.sin(a), np.full(48, TOP)], 1)])
     dF = np.array([[0, 1 + i, 1 + (i + 1) % 48] for i in range(48)])
-    out = cloth_sim(V, F, pin, [(B['V'], T), (D['V'], tris_of(D['F'])), (Sl['V'], tris_of(Sl['F'])), (disc, dF)], frames=60, bending=5, tension=40, mass=.6, dist=.006, self_dist=dl * .3, quality=8, air=3)
-    return {'V': out, 'F': F, 'u': u, 'v': v, 'V0': V, 'cols': np.array(cols)}
-
-
-def g3():
-    """Поле расстояний: тело и вся одежда."""
-    BG, D, Sl, Ck = need('bodygrid'), need('dress'), need('sleeves'), need('cloak')
-    P = [(BG['V'], tris_of(BG['F']))]
-    for C, t in ((D, .008), (Sl, .008), (Ck, .012)):
-        v, tr, _ = thicken(C['V'], C['F'], t, levels=0)
-        P.append((v, tr))
-    return {'d': solid_grid(P)}
-
-
-def hair():
-    """Волосы: пряди стекают по голове и спине, как под собственным весом; передние уходят за плечи."""
-    B, d = need('body'), need('g3')['d']
-    g = Grid()
-    rng = np.random.default_rng(31)
-    top = float(B['j_headtop'][2]); chin = top - .185
-    hc = np.array([0, .022, top - .085])
-    Vs, Ts, UV, lock = [], [], [], 0
-    step = .005
-    for layer, (n, off, w0) in enumerate(((14, .0065, .0175), (12, .0115, .0150))):
-        for sx in (-1, 1):
-            for i in range(n):
-                az = np.radians(14 + (174 - 14) * (i + .5 * layer + rng.uniform(-.2, .2)) / (n - .5))          # 0 — середина лба, 180 — затылок
-                p = hc + np.array([sx * np.sin(az) * .07, np.cos(az) * .085, .052 - .012 * np.cos(az)])
-                p = g.push_out(d, p[None], off)[0]
-                length = rng.uniform(.34, .47) * (1 - .25 * layer) * (.85 + .15 * np.sin(az))
-                lam, ph0, amp = rng.uniform(.066, .074), 1.3 * layer + sx * az * 1.5 + rng.uniform(-.5, .5), rng.uniform(.004, .007)
-                path, nrm = [p.copy()], []
-                for k_ in range(int(length / step)):
-                    s_ = k_ * step
-                    dd = g.at(d, p[None])[0]; nn = g.grad(d, p[None], .004)[0]
-                    front = np.cos(az) > .2
-                    side = 1.7 * np.exp(-s_ / .05) * (np.cos(az) * .5 + .5)                                  # от пробора в стороны
-                    back = (.38 if p[2] > chin + .045 else 1.25) * (1 if p[1] > -.06 else .25)                 # ниже подбородка — за плечи
-                    v = np.array([sx * side, -back, -1.0])
-                    if dd < off + .004:
-                        v = v - nn * min(v @ nn, 0)                                                          # вдоль поверхности
-                    b_ = unit(np.cross(v, nn))
-                    v = unit(v) + b_ * (amp / lam * 6.28 * np.cos(6.28 * s_ / lam + ph0)) * smooth(s_, .03, .1)   # волна
-                    p = p + unit(v) * step
-                    dd = g.at(d, p[None])[0]
-                    if dd < off:
-                        p = p + g.grad(d, p[None], .004)[0] * (off - dd)
-                    path.append(p.copy()); nrm.append(nn)
-                nrm.append(nrm[-1])
-                path, nrm = np.array(path), np.array(nrm)
-                for _ in range(3):
-                    path[1:-1] = .25 * path[:-2] + .5 * path[1:-1] + .25 * path[2:]
-                    nrm[1:-1] = unit(.25 * nrm[:-2] + .5 * nrm[1:-1] + .25 * nrm[2:])
-                m = len(path); S = np.arange(m) / (m - 1)
-                tap = np.minimum(smooth(S, 0, .06) * .7 + .3, 1 - smooth(S, .72, 1.0) * .82) * (1 + .15 * np.sin(S * 9 + ph0))
-                al = np.linspace(0, np.pi, 9)
-
-                def sec(j, w0=w0, tap=tap, al=al):
-                    w, h = w0 * tap[j], .0105 * (tap[j] * .6 + .4)
-                    return np.concatenate([np.stack([w * np.cos(al), h * np.sin(al) ** .8 - .005], 1), [[0, -.008]]])
-                V, T, uv = sweep(path, nrm, sec)
-                Ts.append(T + sum(len(x) for x in Vs)); Vs.append(V); UV.append(uv + [lock * .37, 0]); lock += 1
-    return {'V': np.concatenate(Vs), 'F': np.concatenate(Ts), 'u': np.concatenate(UV)[:, 0], 'v': np.concatenate(UV)[:, 1]}
+    # Симуляция здесь портит: на мелкой сетке полотно собирается в частую гармошку с щелями. Крупные складки заданы формой — её и оставляем
+    out = V if not CLOAK_SIM else cloth_sim(V, F, pin, [(B['V'], T), (D['V'], tris_of(D['F'])), (Sl['V'], tris_of(Sl['F'])), (Hr['V'], Hr['F']), (disc, dF)],
+                                            frames=50, bending=6, tension=40, mass=.6, dist=.006, self_dist=dl * .3, quality=8, air=3)
+    return {'V': out, 'F': F, 'V0': V, 'cols': np.array(cols)}
 
 
 def crown():
@@ -397,6 +390,7 @@ def crown():
 
     def fn(p):
         x, y, z = p[:, 0] / ax, (p[:, 1] - cy) / ay, p[:, 2]
+        z = np.where(z > z0 + hb, z0 + hb + (z - z0 - hb) / .75, z)        # зубцы ниже, обод прежний
         rho = np.hypot(x, y) * Rm
         th = np.arctan2(x, y)                                   # 0 — спереди
         R = Rm + .20 * (z - z0) + .02 * np.maximum(z - z0 - hb, 0) ** 1.0
@@ -441,7 +435,7 @@ def crown():
     return {'V': V, 'F': F}
 
 
-PID = {'skin': 0, 'dress': 1, 'sleeve': 2, 'cloak': 3, 'hair': 4, 'crown': 5, 'brooch': 6, 'collar': 7, 'cuff': 8, 'ped': 9, 'inner': 10}
+PID = {'skin': 0, 'dress': 1, 'sleeve': 2, 'cloak': 3, 'hair': 4, 'crown': 5, 'brooch': 6, 'collar': 7, 'cuff': 8, 'ped': 9, 'inner': 10, 'under': 11, 'cap': 12}
 
 
 def brooch(c, n):
@@ -465,6 +459,7 @@ def high():
     """Тяжёлая модель: все части с нормалями, номером части и развёрткой для узора."""
     B, D, Sl, Ck, Hr, C = need('body'), need('dress'), need('sleeves'), need('cloak'), need('hair'), need('crown')
     g = Grid(); d3 = need('g3')['d']
+    top = float(B['j_headtop'][2])
     Vs, Ts, Ns, Ps, Is = [], [], [], [], []
 
     def add(V, T, pid, par=None):
@@ -488,16 +483,31 @@ def high():
         rim = np.maximum(smooth(.66 + .035 - t, 0, .012), smooth(t - (.985 - .035), 0, .012))
         V[m & ~cuff] += N0[m & ~cuff] * .004
         V[cuff] += unit(rad[cuff]) * (.0085 + .0035 * rim[cuff])[:, None]
-        pid[m] = PID['dress']; pid[cuff] = PID['cuff']
+        pid[m] = PID['under']; pid[cuff] = PID['cuff']
         e1 = unit(np.cross(ax, [0, 0, 1.])); e2 = np.cross(ax, e1)
         par[cuff] = np.stack([np.arctan2(rad[cuff] @ e2, rad[cuff] @ e1) * .034, t[cuff] * L], 1)
-    add(V, T, pid[T[:, 0]], par)
-    body_v, body_t = V, T
+    # волосы у корней: кожа головы выше линии роста приподнята и несёт бороздки — между массами и под короной не видно голой макушки
+    y, z = V[:, 1], V[:, 2]
+    scalp = smooth(z, top - .058 - .10 * smooth(.050 - y, 0, .035) - .004, top - .058 - .10 * smooth(.050 - y, 0, .035) + .004)
+    V += N0 * (.0065 * scalp)[:, None]
+    hairy = scalp > .5
+    par[hairy] = np.stack([np.arctan2(V[hairy, 0], -(V[hairy, 1] - .018)) * .07, z[hairy]], 1)
+    pid[hairy] = PID['cap']
+    add(V, T, pid[T].max(1), par)
 
     # ткань: наружная сторона несёт узор, внутренняя гладкая
     def cloth(Cx, thick, pid, par):
-        v, t, u, w, inner = thicken(Cx['V'], Cx['F'], thick, par)
-        r = np.hypot(v[:, 0], v[:, 1]); k = np.where(r > .318, (.318 + (r - .318) * .25) / np.maximum(r, 1e-9), 1)     # подол не шире постамента
+        V0 = np.array(Cx['V'], float)
+        # низ, лежащий на постаменте, разровнять: после симуляции там мелкие заломы
+        Tq = tris_of(Cx['F']); low_ = smooth(TOP + .05 - V0[:, 2], 0, .03)
+        for _ in range(6):
+            A = np.zeros_like(V0); cnt = np.zeros(len(V0))
+            for i, j in ((0, 1), (1, 2), (2, 0)):
+                np.add.at(A, Tq[:, i], V0[Tq[:, j]]); np.add.at(A, Tq[:, j], V0[Tq[:, i]]); np.add.at(cnt, Tq[:, i], 1); np.add.at(cnt, Tq[:, j], 1)
+            V0 += (A / np.maximum(cnt, 1)[:, None] - V0) * (.6 * low_)[:, None]
+        V0[:, 2] = np.maximum(V0[:, 2], TOP + .006)
+        v, t, u, w, inner = thicken(V0, Cx['F'], thick, par)
+        r = np.hypot(v[:, 0], v[:, 1]); k = np.where(r > .30, (.30 + (r - .30) * .25) / np.maximum(r, 1e-9), 1)     # подол не шире постамента
         v[:, :2] *= k[:, None]
         add(v, t, np.where(inner[t].all(1), PID['inner'], pid), np.stack([u, w], 1))
     cloth(D, .010, PID['dress'], (D['u'], D['v']))
@@ -524,14 +534,17 @@ def high():
     for c, n in zip(cs, ns):
         bv, bt = brooch(c, n)
         add(bv, bt, PID['brooch'])
-    tt = np.linspace(.04, .96, 40)[:, None]
-    path = cs[0] * (1 - tt) + cs[1] * tt + np.array([0, 0, -.030]) * 4 * tt * (1 - tt)
-    for _ in range(3):
-        path = g.push_out(d3, path, .0015, rounds=12)
-        dd = g.at(d3, path); path -= g.grad(d3, path, .005) * np.maximum(dd - .0015, 0)[:, None]
+    tt = np.linspace(.03, .97, 56)[:, None]
+    path = cs[0] * (1 - tt) + cs[1] * tt + np.array([0, 0, -.042]) * 4 * tt * (1 - tt)
+    ys = np.arange(.25, -.05, -.0015)
+    f = g.at(d3, np.stack([np.repeat(path[:, 0], len(ys)), np.tile(ys, len(path)), np.repeat(path[:, 2], len(ys))], 1)).reshape(len(path), -1)
+    path[:, 1] = ys[np.maximum((f < .002).argmax(1) - 1, 0)]         # спереди до первой встречи с камнем
+    for _ in range(6):
         path[1:-1] = .25 * path[:-2] + .5 * path[1:-1] + .25 * path[2:]
-    nrm = g.grad(d3, path, .006)
-    w, hh = .0105, .0055
+    nrm = g.grad(d3, path, .012)
+    for _ in range(6):
+        nrm[1:-1] = unit(.25 * nrm[:-2] + .5 * nrm[1:-1] + .25 * nrm[2:])
+    w, hh = .0150, .0055
     sec = lambda i: np.array([(-w, -.006), (-w, hh - .0012), (-w + .0012, hh), (w - .0012, hh), (w, hh - .0012), (w, -.006)])
     cv, ct, cuv = sweep(path, nrm, sec)
     add(cv, ct, PID['collar'], cuv)
@@ -545,7 +558,13 @@ def solid():
     H = need('high')
     g = Grid()
     occ = g.filled(g.solid(H['V'], H['T']), close=.006)
-    return {'d': g.sdf(occ, H['V'], H['T'])}
+    for k, (a, r) in enumerate(((205, .034), (318, .026), (95, .020))):      # выщербины на кромке постамента
+        a = np.radians(a)
+        occ = g.chip(occ, np.array([.372 * np.cos(a), .372 * np.sin(a), TOP - .012 - .05 * (k == 2)]), r, seed=40 + k)
+    d = g.sdf(occ)
+    exact = g.sdf(occ, H['V'], H['T'])
+    far = np.abs(d - exact) > .004                                  # у выщербин и залитых щелей поверхность уже не та, что у тяжёлой модели
+    return {'d': np.where(far, d, exact)}
 
 
 def low():
@@ -558,16 +577,146 @@ def low():
     face = np.exp(-(np.linalg.norm((V - [0, .09, top - .10]) / [.075, .06, .085], axis=1)) ** 2 * .9)
     hand = np.exp(-(np.linalg.norm((V - hands) / [.11, .06, .075], axis=1)) ** 2)
     crown_ = smooth(V[:, 2], top - .07, top - .04)
-    keep = np.clip(.15 + .75 * np.maximum(face, hand) + .65 * crown_ + .25 * smooth(V[:, 2], top - .22, top - .1), 0, 1)
-    frontish = smooth(V[:, 1], -.05, .05)
-    dense = 1 + 1.6 * face + 1.0 * hand + .35 * crown_ + .35 * frontish * smooth(V[:, 2], .9, 1.1) - .3 * (V[:, 2] < TOP - .004) - .25 * (1 - frontish)
+    keep = np.clip(.10 + .45 * face + .8 * hand + .45 * crown_, 0, .9)
+    front = smooth(V[:, 1], -.05, .05)
+    dense = 1 + 1.6 * face + 1.0 * hand + .3 * crown_ + .9 * front * smooth(V[:, 2], .93, 1.0) * smooth(1.32 - V[:, 2], 0, .04) - .35 * (V[:, 2] < TOP - .004) - .3 * (1 - front) * (V[:, 2] < 1.2)
     log('поверхность камня: треугольников', len(T))
-    v, t, uv = decimate_uv(V, T, TRIS, keep, dense)
+    v, t, uv = decimate_uv(V, T, TRIS, keep, dense, keep_factor=.35)
     return {'V': v, 'T': t, 'UV': uv}
 
 
-MAKE = {'body': body, 'bodygrid': bodygrid, 'dress': dress, 'g1': g1, 'sleeves': sleeves, 'g2': g2, 'cloak': cloak, 'g3': g3, 'hair': hair, 'crown': crown, 'high': high, 'solid': solid, 'low': low}
-DEPS = {'bodygrid': ['body'], 'dress': ['bodygrid'], 'g1': ['dress'], 'sleeves': ['g1'], 'g2': ['sleeves'], 'cloak': ['g2'], 'g3': ['cloak'], 'hair': ['g3'], 'crown': ['body'], 'high': ['hair', 'crown'], 'solid': ['high'], 'low': ['solid']}
+def gbuf():
+    """Для каждой точки карты — место на тяжёлой модели: нормаль, часть и развёртка узора."""
+    L, H, S = need('low'), need('high'), need('solid')['d']
+    g = Grid()
+    tri, bar = raster(L['UV'], NMAP)
+    mask = tri >= 0
+    P = np.einsum('nk,nkj->nj', bar[mask], L['V'][L['T'][tri[mask]]])
+    vis = g.at(S, H['V'][H['T']].mean(1)) > -.0045                  # спрятанное в толще камня не нужно
+    Th = H['T'][vis]
+    log('точек карты', len(P), 'видимых треугольников', len(Th))
+    loc, idx, w = nearest_on(H['V'], Th, P)
+    N = unit(np.einsum('nk,nkj->nj', w, H['N'][Th[idx]]))
+    par = np.einsum('nk,nkj->nj', w, H['par'][Th[idx]])
+    far = np.linalg.norm(loc - P, axis=1) > .006                    # тяжёлой модели рядом нет (выщербина, залитая щель): нормаль — по сплошному камню
+    N[far] = g.grad(S, P[far], .004); loc[far] = P[far]
+    log('без тяжёлой модели рядом', int(far.sum()))
+    return {'mask': mask, 'P': loc.astype(np.float32), 'N': N.astype(np.float32), 'par': par.astype(np.float32), 'pid': H['pid'][vis][idx], 'gap': np.linalg.norm(loc - P, axis=1).astype(np.float32)}
+
+
+def relief(P, pid, par, D, B):
+    """Резьба по частям: высота (в единицах статуи), доля бронзы и гладкость (кожа) по точкам карты."""
+    n = len(P)
+    h, br, soft = np.zeros(n), np.zeros(n), np.zeros(n)
+    u, v = par[:, 0].astype(float), par[:, 1].astype(float)
+    RAIL, PAT = .0024, .0016
+
+    def band(m, t, s, half, fill):
+        """Кайма: два валика по краям и узор между ними. t — поперёк от середины, s — вдоль."""
+        rails = np.maximum(bump(t[m] - half, .0034), bump(t[m] + half, .0034))
+        inside = np.abs(t[m]) < half - .002
+        hh = np.maximum(rails * RAIL, np.where(inside, fill(s[m], t[m]), 0) * PAT)
+        h[m] = np.maximum(h[m], hh); br[m] = np.maximum(br[m], np.clip(hh / PAT, 0, 1))
+
+    # платье: на лифе узор щитком и швы; пояс низкий, на бёдрах, мысом вниз; от мыса до подола две каймы
+    m = pid == PID['dress']
+    zt = float(D['z_top'])
+    vmax = float(D['v'].max())
+    au = np.abs(u)
+    vb = (zt - .925) + .075 * np.clip(1 - au / .13, 0, 1) ** 1.3      # ось пояса: по бокам на бёдрах, спереди мыс
+    vp = zt - .925 + .075                                            # остриё мыса
+    hw = .058 * np.where(v < .13, 1, np.sqrt(np.clip(1 - ((v - .13) / .115) ** 2, 0, 1)))      # полуширина щитка
+    sh = m & (v > .022) & (v < .25)
+    tt = au - hw
+    hh = np.maximum(bump(tt, .0036) * RAIL * (hw > .004), bump(v - .026, .0036) * RAIL * (au < .058))[sh]
+    h[sh] = np.maximum(h[sh], hh); br[sh] = np.maximum(br[sh], hh / RAIL)
+    ins = sh & (tt < -.0045) & (v > .031)
+    fill = np.maximum(scroll(v[ins], u[ins], .046, .013, .003) * (au[ins] < .02), lozenges(u[ins], v[ins], .023, .0023) * (au[ins] > .024) * .85)
+    h[ins] = np.maximum(h[ins], fill * PAT); br[ins] = np.maximum(br[ins], fill * .8)
+    seam = m & (v > .06) & (v < vb - .02)                            # швы лифа: от проймы к поясу
+    us = .074 + .02 * smooth(v, .06, .16) - .012 * smooth(v, .2, .32)
+    h[seam] -= bump(au[seam] - us[seam], .003) * .0012
+    belt = m & (np.abs(v - vb) < .03)
+    band(belt, v - vb, u, .0125, lambda s_, t: roundels(s_, t, .026, .0066))
+    skirt = m & (v >= vb + .012)
+    uc = .016 + .058 * smooth(v, vp, vmax) ** .8                     # каймы от мыса расходятся к подолу
+    for sg in (-1, 1):
+        band(skirt & (np.abs(u - sg * uc) < .03), u - sg * uc, v, .0155, lambda s_, t: braid(s_, t, .034, .0074, .0033))
+    hem = m & (v > vmax - .075) & (v < vmax - .012)
+    band(hem, v - (vmax - .043), u, .017, lambda s_, t: lozenges(s_, t, .026, .0026))
+    # рукава: кайма по раскрытию
+    m = pid == PID['sleeve']
+    band(m & (v < .05), v - .024, u, .0165, lambda s_, t: lozenges(s_, t, .026, .0026))
+    # плащ: широкая кайма по кромкам и подолу
+    m = pid == PID['cloak']
+    band(m & (u < .058), u - .028, v, .019, lambda s_, t: roundels(s_, t, .040, .0112))
+    # волосы: мелкие бороздки вдоль прядей
+    m = (pid == PID['hair']) | (pid == PID['cap'])
+    uu = (u[m] + .185) % .37 - .185
+    lk = np.floor((u[m] + .185) / .37)
+    wob = .0014 * np.sin(v[m] * 48 + lk * 2.4)
+    h[m] = .0014 * np.cos(2 * np.pi * (uu + wob) / .0075) + .0010 * np.cos(2 * np.pi * (uu + wob * .5) / .021 + lk)      # тонкие борозды и редкие глубокие
+    # манжеты и ворот: сетка и ряд точек
+    m = pid == PID['cuff']
+    h[m] = lozenges(u[m], v[m], .020, .0024) * .0012; br[m] = .75
+    m = pid == PID['collar']
+    h[m] = np.maximum(bump(np.abs(u[m]) - .0115, .003) * .0012, roundels(v[m], u[m], .021, .0056) * .0014); br[m] = .8
+    br[pid == PID['crown']] = .85; br[pid == PID['brooch']] = .85
+    soft[pid == PID['skin']] = 1
+    return h, br, soft
+
+
+def bake():
+    """Карты: нормали с резьбой и следами камня; тень в складках, бронза, рёбра и ямки."""
+    G, D, B, S = need('gbuf'), need('dress'), need('body'), need('solid')['d']
+    g = Grid()
+    mask, pid = G['mask'], G['pid']
+    P, N = G['P'].astype(np.float64), G['N'].astype(np.float64)
+    h, br, soft = relief(P, pid, G['par'], D, B)
+    st, pore, crack = stone_relief(P, seed=7)
+    cur = curvature(g, S, P)
+    hard = (pid != PID['skin']) & (pid != PID['crown']) & (pid != PID['brooch']) & (pid != PID['cap']) & (pid != PID['hair'])
+    chip = -smooth(cur, .55, 1.1) * smooth(fbm(P, 38, 2, 11), .56, .7) * .004 * hard          # сколы на рёбрах
+    ped = pid == PID['ped']
+    hairy = (pid == PID['hair']) | (pid == PID['cap'])
+    h = h + st * (1 - .8 * soft) * (1 + .8 * ped) + pore * (.4 + .9 * ped) * (1 - soft) * ~hairy + crack * (.55 + .45 * ped) * (1 - soft) * ~hairy + chip
+
+    def full(a):
+        A = np.zeros(mask.shape + a.shape[1:], np.float32); A[mask] = a
+        return A
+    hm = full(h)
+    Nc = carve(full(P), full(N), hm, mask)
+    ao = ambient(g, S, P, N)
+    fine = (hm - blur_map(hm, mask, 2.5))[mask]                    # мелкий рельеф: выступ — плюс
+    wide = (hm - blur_map(hm, mask, 9.0))[mask]
+    cav = np.clip(1 - .55 * smooth(-wide, .0002, .0018), 0, 1)
+    ao = np.clip(ao, 0, 1) ** 1.1 * cav
+    edge = np.clip(.5 + .30 * np.clip(cur, -1.6, 1.6) + fine / .0022 * .5, 0, 1)
+    wear = .55 + .45 * smooth(fbm(P, 22, 3, 13), .3, .7)            # бронза стёрта пятнами, держится на выступах
+    bronze = np.clip(br * wear * (.55 + .45 * smooth(edge, .4, .7)), 0, 1) * smooth(ao, .15, .5)
+    A = full(Nc[mask][:, [0, 2, 1]] * [1, 1, -1]) * .5 + .5         # оси игры: y вверх
+    A = spread(A, mask)
+    Dm = spread(full(np.stack([ao, bronze, edge], 1)), mask)
+    return {'n': np.round(A * 255).astype(np.uint8), 'd': np.round(np.clip(Dm, 0, 1) * 255).astype(np.uint8)}
+
+
+def pack_():
+    """Файлы для сайта: models/queen.bin с обломками и две карты."""
+    from PIL import Image
+    L, M, S = need('low'), need('bake'), need('solid')['d']
+    g = Grid()
+    Image.fromarray(M['n'][::-1]).save(OUT / f'{NAME}-n.webp', quality=92, method=6)
+    Image.fromarray(M['d'][::-1]).resize((DMAP, DMAP), Image.LANCZOS).save(OUT / f'{NAME}-d.webp', quality=86, method=6)
+    V, T, UV = L['V'], L['T'], L['UV']
+    parts = shatter(V, T, UV, g, S, SHARDS)
+    head = pack(NAME, (V[T], UV, np.zeros(len(T), int)), parts, {'look': 2})
+    nt = sum(len(p[0]) for p in parts)
+    log('тело', len(T), 'треугольников; обломков', len(parts), 'в них', nt, f'(×{nt / len(T):.2f})', 'высота', head['height'], 'радиус', head['radius'])
+    return {'ok': np.array(1)}
+
+
+MAKE = {'body': body, 'bodygrid': bodygrid, 'dress': dress, 'g1': g1, 'sleeves': sleeves, 'g2': g2, 'cloak': cloak, 'g3': g3, 'hair': hair, 'crown': crown, 'high': high, 'solid': solid, 'low': low, 'gbuf': gbuf, 'bake': bake, 'pack': pack_}
+DEPS = {'bodygrid': ['body'], 'dress': ['bodygrid'], 'g1': ['dress'], 'sleeves': ['g1'], 'g2': ['sleeves'], 'hair': ['g2'], 'g3': ['hair'], 'cloak': ['g3'], 'crown': ['body'], 'high': ['cloak', 'crown'], 'solid': ['high'], 'low': ['solid'], 'gbuf': ['low'], 'bake': ['gbuf'], 'pack': ['bake']}
 _memo = {}
 
 
@@ -596,22 +745,23 @@ def show(what):
         P = [(BG['V'], BG['F'], skin), (D['V'], D['F']), (Sl['V'], Sl['F'], (.45, .5, .6))]
         render(P, WORK / 't/sleeves.png', views=((0, 5), (60, 5), (180, 5), (-90, 5)), size=(600, 1200))
         render([P[0], P[1], (Sl['V0'], Sl['F'], (.45, .5, .6))], WORK / 't/sleeves0.png', views=((0, 5), (60, 5)), size=(600, 1200))
-    if what == 'cloak':
-        BG, D, Sl, Ck = need('bodygrid'), need('dress'), need('sleeves'), need('cloak')
-        P = [(BG['V'], BG['F'], skin), (D['V'], D['F']), (Sl['V'], Sl['F'], (.45, .5, .6)), (Ck['V'], Ck['F'], (.5, .45, .55))]
-        render(P, WORK / 't/cloak.png', views=((0, 5), (60, 5), (180, 5), (-90, 5)), size=(600, 1200))
-        render(P[:3] + [(Ck['V0'], Ck['F'], (.5, .45, .55))], WORK / 't/cloak0.png', views=((0, 5), (60, 5), (180, 5)), size=(600, 1200))
     if what == 'hair':
-        B, BG, D, Sl, Ck, Hr, C = need('body'), need('bodygrid'), need('dress'), need('sleeves'), need('cloak'), need('hair'), need('crown')
-        P = [(BG['V'], BG['F'], skin), (D['V'], D['F']), (Sl['V'], Sl['F'], (.45, .5, .6)), (Ck['V'], Ck['F'], (.5, .45, .55)), (Hr['V'], Hr['F'], (.5, .4, .3)), (C['V'], C['F'], (.6, .5, .3))]
+        B, BG, D, Sl, Hr = need('body'), need('bodygrid'), need('dress'), need('sleeves'), need('hair')
+        P = [(BG['V'], BG['F'], skin), (D['V'], D['F']), (Sl['V'], Sl['F'], (.45, .5, .6)), (Hr['V'], Hr['F'], (.5, .4, .3))]
         hd = (0, 0, float(B['j_headtop'][2]) - .13)
         render(P, WORK / 't/hair.png', views=((0, 5), (50, 10), (110, 5), (180, 5)), size=(700, 800), center=hd, span=.62)
+    if what == 'cloak':
+        BG, D, Sl, Hr, Ck = need('bodygrid'), need('dress'), need('sleeves'), need('hair'), need('cloak')
+        P = [(BG['V'], BG['F'], skin), (D['V'], D['F']), (Sl['V'], Sl['F'], (.45, .5, .6)), (Hr['V'], Hr['F'], (.5, .4, .3)), (Ck['V'], Ck['F'], (.5, .45, .55))]
+        render(P, WORK / 't/cloak.png', views=((0, 5), (60, 5), (180, 5), (-90, 5)), size=(600, 1200))
+        render(P[:4] + [(Ck['V0'], Ck['F'], (.5, .45, .55))], WORK / 't/cloak0.png', views=((0, 5), (60, 5), (180, 5)), size=(600, 1200))
     if what == 'high':
         H = need('high')
-        col = np.array([(.62, .6, .58), (.45, .5, .58), (.42, .47, .56), (.5, .46, .55), (.5, .42, .32), (.6, .5, .3), (.6, .5, .3), (.6, .5, .3), (.55, .5, .35), (.4, .42, .46), (.3, .3, .34)])
-        P = [(H['V'], H['T'][H['pid'] == i], tuple(col[i])) for i in range(11) if (H['pid'] == i).any()]
+        col = np.array([(.62, .6, .58), (.45, .5, .58), (.42, .47, .56), (.5, .46, .55), (.5, .42, .32), (.6, .5, .3), (.6, .5, .3), (.6, .5, .3), (.55, .5, .35), (.4, .42, .46), (.3, .3, .34), (.45, .5, .58), (.5, .42, .32)])
+        P = [(H['V'], H['T'][H['pid'] == i], tuple(col[i])) for i in range(13) if (H['pid'] == i).any()]
         render(P, WORK / 't/high.png', views=((0, 5), (40, 8), (180, 5)), size=(800, 1600), samples=32)
-        render(P, WORK / 't/high-top.png', views=((0, 0), (35, 5)), size=(900, 900), center=(0, 0, 1.3), span=.62, samples=32)
+        render(P, WORK / 't/high-top.png', views=((0, 0), (35, 5), (180, 5)), size=(900, 900), center=(0, 0, 1.3), span=.62, samples=32)
+        render(P, WORK / 't/high-hands.png', views=((0, 0), (0, 50), (60, 10)), size=(700, 700), center=(0, .1, .97), span=.4, samples=32)
     if what == 'low':
         L = need('low')
         render([(L['V'], L['T'])], WORK / 't/low.png', views=((0, 5), (40, 8), (180, 5)), size=(800, 1600), flat=True)

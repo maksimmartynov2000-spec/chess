@@ -399,6 +399,17 @@ class Grid:
             p[m] += self.grad(field, p[m]) * (margin - d[m])[:, None] * .9
         return p
 
+    def chip(self, occ, center, radius, seed=0):
+        """Выщербина: вынуть из камня неровный кусок вокруг точки center."""
+        lo = np.maximum(((np.asarray(center) - radius * 1.5 - self.lo) / self.h).astype(int), 0)
+        hi = np.minimum(((np.asarray(center) + radius * 1.5 - self.lo) / self.h).astype(int) + 1, self.n)
+        I = np.stack(np.meshgrid(*[np.arange(a, b) for a, b in zip(lo, hi)], indexing='ij'), -1).reshape(-1, 3)
+        p = self.lo + (I + .5) * self.h
+        d = np.linalg.norm((p - center) * [1, 1, 1.25], axis=1) - radius * (.55 + .9 * fbm(p, 1 / radius * 1.3, 3, seed))
+        I = I[d < 0]
+        occ[I[:, 0], I[:, 1], I[:, 2]] = False
+        return occ
+
     def mesh(self, field, level=0.0):
         """Поверхность уровня (марширующие кубы)."""
         from skimage.measure import marching_cubes
@@ -522,7 +533,29 @@ def cloth_sim(V, F, pin, colliders, frames=60, rest=None, self_col=True, keep=()
                 mv = np.linalg.norm(now - last, axis=1)                # насколько ткань ещё движется
                 log('  кадр', f, round(time.time() - t), 'с, сдвиг за 5 кадров: средний', round(float(mv.mean()), 4), 'наибольший', round(float(mv.max()), 4))
                 last = now
+    out[frames] = despike(out[frames], F, np.asarray(V, float) if rest is None else np.asarray(rest, float), pin)
     return out if keep else out[frames]
+
+
+def despike(V, F, rest, pin=None, limit=1.7, rounds=12):
+    """Убрать выбросы симуляции: вершина, у которой нить растянулась больше чем в limit раз, встаёт в середину соседей."""
+    V = np.array(V, float); F = np.asarray(F)
+    E = np.unique(np.sort(np.concatenate([F[:, [i, (i + 1) % F.shape[1]]] for i in range(F.shape[1])]), 1), axis=0)
+    L0 = np.linalg.norm(rest[E[:, 0]] - rest[E[:, 1]], axis=1)
+    free = np.ones(len(V), bool) if pin is None else np.asarray(pin) < .99
+    total = 0
+    for _ in range(rounds):
+        bad = np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1) > limit * L0
+        m = np.zeros(len(V), bool); m[E[bad].ravel()] = True; m &= free
+        if not m.any():
+            break
+        total = max(total, int(m.sum()))
+        A = np.zeros_like(V); n = np.zeros(len(V))
+        np.add.at(A, E[:, 0], V[E[:, 1]]); np.add.at(A, E[:, 1], V[E[:, 0]]); np.add.at(n, E[:, 0], 1); np.add.at(n, E[:, 1], 1)
+        V[m] = (A[m] / n[m, None])
+    if total:
+        log('  выбросов убрано', total)
+    return V
 
 
 def thicken(V, F, t, attrs=(), levels=1):
@@ -578,6 +611,59 @@ def pedestal(R=.37, top=TOP):
     return lathe([(r, z * k) for r, z in pr])
 
 
+# ---------- волосы ----------
+def hair_masses(grid, field, center, masses, off=.004, step=.005, seed=31):
+    """Волосы крупными массами, как в камне. Каждая начинается на проборе (дуга над center спереди назад) и стекает по полю field.
+    masses — словари: az — место на проборе в градусах (0 — лоб, 180 — затылок), side ±1, length, width (полуширина), thick,
+    back — тяга назад, spread — тяга в сторону от пробора, to — точка, куда приходит конец (или None), low — высота, ниже которой масса не идёт, wave — размах волны.
+    Возвращает V, T и развёртку: поперёк пряди (плюс 0,37 на номер пряди) и вдоль."""
+    rng = np.random.default_rng(seed)
+    Vs, Ts, UV = [], [], []
+    for lock, m in enumerate(masses):
+        az, sx = np.radians(m['az']), m['side']
+        p = center + np.array([sx * .008, .12 * np.cos(az), .12 * np.sin(az)])
+        while grid.at(field, p[None])[0] > off and np.linalg.norm(p - center) > .02:      # опуститься на голову
+            p = p - unit(p - center) * .002
+        lam, ph0, amp = m.get('lam', .11), rng.uniform(0, 6.28), m.get('wave', .004)
+        to = m.get('to')
+        path, nrm = [p.copy()], []
+        for k in range(int(m['length'] / step)):
+            s_ = k * step
+            dd = grid.at(field, p[None])[0]; nn = grid.grad(field, p[None], .005)[0]
+            near = dd < off + .008
+            v = np.array([sx * m.get('spread', 2.2) * np.exp(-s_ / .045), -m.get('back', .5) * smooth(s_, .03, .1) * near, -1.0])      # назад тянет, только пока лежит на голове или плечах
+            if to is not None:
+                k_ = smooth(s_, .10, .22)
+                v = unit(v) * (1 - k_) + unit(np.asarray(to) - p) * k_
+            if dd < off + .004:
+                v = v - nn * min(v @ nn, 0)                                                  # вдоль поверхности
+            v = unit(v) - nn * np.clip((dd - off - .014) / .02, 0, 1)                        # далеко отошла — вернуть: свободно висит, но не улетает
+            b_ = unit(np.cross(v, nn))
+            v = unit(v) + b_ * (amp / lam * 6.28 * np.cos(6.28 * s_ / lam + ph0)) * smooth(s_, .04, .12)
+            p = p + unit(v) * step
+            dd = grid.at(field, p[None])[0]
+            if dd < off:
+                p = p + grid.grad(field, p[None], .005)[0] * (off - dd)
+            path.append(p.copy()); nrm.append(nn)
+            if (to is not None and np.linalg.norm(p - to) < step * 1.5) or p[2] < m.get('low', -1):
+                break
+        nrm.append(nrm[-1])
+        path, nrm = np.array(path), np.array(nrm)
+        for _ in range(4):
+            path[1:-1] = .25 * path[:-2] + .5 * path[1:-1] + .25 * path[2:]
+            nrm[1:-1] = unit(.25 * nrm[:-2] + .5 * nrm[1:-1] + .25 * nrm[2:])
+        n = len(path); S = np.arange(n) / (n - 1)
+        tap = np.minimum(smooth(S, 0, .05) * .5 + .5, 1 - smooth(S, .8, 1.0) * .7)
+        al = np.linspace(0, np.pi, 11)
+
+        def sec(j, m=m, tap=tap, al=al):
+            w, h = m['width'] * tap[j], m['thick'] * (tap[j] * .5 + .5)
+            return np.concatenate([np.stack([w * np.cos(al), h * np.sin(al) ** .7 - .004], 1), [[0, -.009]]])
+        V, T, uv = sweep(path, nrm, sec)
+        Ts.append(T + sum(len(x) for x in Vs)); Vs.append(V); UV.append(uv + [lock * .37, 0])
+    return np.concatenate(Vs), np.concatenate(Ts), np.concatenate(UV)
+
+
 # ---------- шум для камня ----------
 def _hash(ix, iy, iz, seed):
     h = (ix * 374761393 + iy * 668265263 + iz * 2147483647 + seed * 1274126177) & 0xffffffff
@@ -615,9 +701,135 @@ def worley(p, f, seed=0):
     return d[:, 0] * f, d[:, 1] * f
 
 
+def stone_relief(P, seed=0):
+    """Мелкий рельеф камня по точкам, по слоям: бугры со следами резца, поры, трещины. Высота в единицах статуи, минус — вглубь."""
+    rng = np.random.default_rng(seed)
+    lump = (fbm(P, 12, 3, seed) - .5) * .0016
+    chis = 0
+    mix = smooth(vnoise(P, 4, seed + 9), .35, .65)
+    for k, w in ((0, mix), (1, 1 - mix)):                           # два направления резца, сменяют друг друга пятнами
+        A = unit(rng.normal(size=3) + [0, 0, 1.2]); B = unit(np.cross(A, rng.normal(size=3))); C = np.cross(A, B)
+        q = np.stack([P @ A * 24, P @ B * 150, P @ C * 150], 1)
+        chis = chis + w * (vnoise(q, 1, seed + 1 + k) - .5) * .0010
+    f1, _ = worley(P, 95, seed + 2)
+    pore = -smooth(.30 - f1, 0, .2) * smooth(vnoise(P, 9, seed + 3), .45, .7) * .0016
+    w = P + (np.stack([fbm(P, 9, 2, seed + 4), fbm(P, 9, 2, seed + 5), fbm(P, 9, 2, seed + 6)], 1) - .5) * .05
+    f1, f2 = worley(w, 5.5, seed + 7)
+    crack = -smooth(.035 - (f2 - f1), 0, .035) * smooth(fbm(P, 2.5, 2, seed + 8), .52, .62) * .0026
+    return lump + chis, pore, crack
+
+
+# ---------- узоры для резьбы: высота 0…1 ----------
+def bump(x, w):
+    """Валик с круглым верхом: 1 на оси, 0 дальше w."""
+    return np.sqrt(np.clip(1 - (np.asarray(x) / w) ** 2, 0, 1))
+
+
+def braid(s, t, period, amp, w):
+    """Плетёнка из двух прядей вдоль s (t — поперёк): в перекрестьях пряди по очереди уходят вниз."""
+    a = amp * np.sin(2 * np.pi * s / period); c = np.cos(2 * np.pi * s / period)
+    return np.maximum(bump(t - a, w) * (.72 + .28 * c), bump(t + a, w) * (.72 - .28 * c))
+
+
+def lozenges(s, t, period, w):
+    """Сетка ромбов с точкой в середине каждого."""
+    a, b = (s + t) / period, (s - t) / period
+    line = np.maximum(bump((a - np.round(a)) * period * .7071, w), bump((b - np.round(b)) * period * .7071, w))
+    ca, cb = np.floor(a) + .5, np.floor(b) + .5
+    dot = bump(np.hypot(s - (ca + cb) / 2 * period, t - (ca - cb) / 2 * period), period * .17)
+    return np.maximum(line, dot * .9)
+
+
+def roundels(s, t, period, r):
+    """Ряд колец с выпуклой серединой, между ними малые точки."""
+    k = np.round(s / period); rho = np.hypot(s - k * period, t)
+    k2 = np.floor(s / period) + .5
+    return np.maximum(np.maximum(bump(rho - r, r * .26), bump(rho, r * .46) * .9), bump(np.hypot(s - k2 * period, t), r * .3) * .8)
+
+
+def scroll(s, t, period, amp, w):
+    """Вьющийся стебель с завитком под каждой дугой."""
+    stem = bump(t - amp * np.sin(2 * np.pi * s / period), w)
+    k = np.floor(s / (period / 2)); sc = (k + .5) * period / 2; sg = np.where(k % 2 == 0, 1, -1)
+    rho = np.hypot(s - sc, t - sg * amp * .12)
+    return np.maximum(stem, np.maximum(bump(rho - amp * .46, w * .85) * .85, bump(rho, w * 1.25)))
+
+
+def blur_map(A, mask, sigma):
+    """Размыть карту, не затягивая пустоту."""
+    from scipy.ndimage import gaussian_filter
+    w = gaussian_filter(mask.astype(np.float32), sigma); a = gaussian_filter(np.where(mask, A, 0).astype(np.float32), sigma)
+    return np.where(mask, a / np.maximum(w, 1e-6), 0)
+
+
+def ambient(grid, field, P, N, seed=1, radii=((.014, .3), (.04, .35), (.11, .35))):
+    """Тень в складках: насколько свободно над точкой, по полю расстояний сплошного камня. 1 — открыто."""
+    dirs = unit(np.random.default_rng(seed).normal(size=(8, 3)))
+    ao = 0
+    for r, w in radii:
+        s = 0
+        for k in dirs:
+            v = unit(N + k * .85)
+            s = s + np.clip(grid.at(field, P + v * r) / (r * np.maximum((v * N).sum(1), .15)), 0, 1)
+        ao = ao + w * s / len(dirs)
+    return ao
+
+
+def curvature(grid, field, P, e=.008):
+    """Выпуклость по полю расстояний: плюс — ребро, минус — ложбина."""
+    c = grid.at(field, P)
+    return (sum(grid.at(field, P + e * np.eye(3)[i] * s) for i in range(3) for s in (1, -1)) - 6 * c) / e
+
+
 # ---------- лёгкая модель: упростить и развернуть ----------
-def decimate_uv(V, T, tris, keep=None, dense=None, angle=62, margin=.003, keep_factor=1e-4):
-    """Упростить сетку до tris треугольников и развернуть. keep — вес вершин 0…1: где больше, там треугольники берегутся;
+def charts_of(V, T, rounds=8, small=24, band=.45):
+    """Разбить сетку на лоскуты для развёртки: по сглаженным нормалям к 14 направлениям и по поясам высотой band, мелкие лоскуты приклеиваются к соседям.
+    Возвращает номер лоскута для каждого треугольника."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    m = len(T)
+    E = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1)
+    key = E[:, 0].astype(np.int64) * len(V) + E[:, 1]
+    o = np.argsort(key, kind='stable'); ks = key[o]; f = (o % m)
+    same = ks[1:] == ks[:-1]
+    A, B = f[:-1][same], f[1:][same]                                # пары соседних треугольников
+    cr = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]])
+    N = cr.copy()
+    for _ in range(rounds):
+        S = np.zeros_like(N); np.add.at(S, A, N[B]); np.add.at(S, B, N[A])
+        N = unit(N) * np.linalg.norm(cr, axis=1)[:, None] + .8 * S / 3
+    N = unit(N); nf = unit(cr)
+    D = np.concatenate([np.eye(3), -np.eye(3), unit(np.array([[i, j, k] for i in (-1, 1) for j in (-1, 1) for k in (-1, 1)], float))])
+    lab = (N @ D.T).argmax(1)
+    bad = (nf * D[lab]).sum(1) < .12                                # отвернувшийся от стороны лоскута — к своей
+    lab[bad] = (nf[bad] @ D.T).argmax(1)
+    lab = lab + 14 * np.floor(V[T].mean(1)[:, 2] / band).astype(int)
+    nl = lab.max() + 1
+    for _ in range(6):
+        ok = lab[A] == lab[B]
+        nc, comp = connected_components(coo_matrix((np.ones(ok.sum()), (A[ok], B[ok])), shape=(m, m)), directed=False)
+        size = np.bincount(comp, minlength=nc)
+        tiny = size[comp] < small
+        if not tiny.any():
+            break
+        # мелкий лоскут берёт сторону соседа, с которым у него самая длинная граница
+        x = (comp[A] != comp[B])
+        pa, pb = np.concatenate([A[x], B[x]]), np.concatenate([B[x], A[x]])
+        sel = tiny[pa] & (size[comp[pb]] > size[comp[pa]])
+        pa, pb = pa[sel], pb[sel]
+        if not len(pa):
+            break
+        votes = coo_matrix((np.ones(len(pa)), (comp[pa], lab[pb])), shape=(nc, nl)).tocsr()
+        has = np.asarray(votes.sum(1)).ravel() > 0
+        new = np.asarray(votes.argmax(1)).ravel()
+        ch = has[comp] & tiny
+        lab[ch] = new[comp[ch]]
+    ok = lab[A] == lab[B]
+    return connected_components(coo_matrix((np.ones(ok.sum()), (A[ok], B[ok])), shape=(m, m)), directed=False)[1]
+
+
+def decimate_uv(V, T, tris, keep=None, dense=None, margin=.002, keep_factor=.35):
+    """Упростить сетку до tris треугольников и развернуть лоскутами. keep — вес вершин 0…0,9: где больше, там треугольники берегутся;
     dense — во сколько раз плотнее карта в этом месте. Возвращает V, T и развёртку по углам треугольников (M × 3 × 2)."""
     from scipy.spatial import cKDTree
     bpy = bl_reset()
@@ -627,39 +839,51 @@ def decimate_uv(V, T, tris, keep=None, dense=None, angle=62, margin=.003, keep_f
     d.ratio = tris / len(T); d.use_collapse_triangulate = True
     if keep is not None:
         g = o.vertex_groups.new(name='keep')
-        for w in np.unique(np.round(keep, 2)):
-            g.add(np.nonzero(np.round(keep, 2) == w)[0].tolist(), float(w), 'REPLACE')
+        kq = np.round(np.clip(keep, 0, .9), 2)                     # вес 1 запретил бы упрощение вовсе
+        for w in np.unique(kq):
+            g.add(np.nonzero(kq == w)[0].tolist(), float(w), 'REPLACE')
         d.vertex_group = 'keep'; d.invert_vertex_group = True; d.vertex_group_factor = keep_factor
     bpy.ops.object.modifier_apply(modifier='d')
     me = o.data
+    co = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', co); co = co.reshape(-1, 3).astype(np.float64)
+    tv = np.empty(len(me.polygons) * 3, np.int32); me.polygons.foreach_get('vertices', tv); tv = tv.reshape(-1, 3)
+    chart = charts_of(co, tv)
+    ev = np.empty(len(me.edges) * 2, np.int32); me.edges.foreach_get('vertices', ev); ev = np.sort(ev.reshape(-1, 2), 1)
+    # шов — ребро между разными лоскутами
+    E = np.sort(np.concatenate([tv[:, [0, 1]], tv[:, [1, 2]], tv[:, [2, 0]]]), 1)
+    key = E[:, 0].astype(np.int64) * len(co) + E[:, 1]
+    ch = np.tile(chart, 3)
+    o_ = np.argsort(key, kind='stable'); ks = key[o_]
+    diff = (ks[1:] == ks[:-1]) & (ch[o_][1:] != ch[o_][:-1])
+    seam = np.isin(ev[:, 0].astype(np.int64) * len(co) + ev[:, 1], ks[1:][diff])
+    me.edges.foreach_set('use_seam', seam)
     bpy.ops.object.mode_set(mode='EDIT')
     bpy.ops.mesh.select_all(action='SELECT')
-    bpy.ops.uv.smart_project(angle_limit=np.radians(angle), island_margin=margin, area_weight=.3)
+    bpy.ops.uv.unwrap(method='ANGLE_BASED', margin=margin)
     bpy.ops.object.mode_set(mode='OBJECT')
-    if dense is not None:
-        from bpy_extras import mesh_utils
-        co = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', co); co = co.reshape(-1, 3)
-        w = np.asarray(dense)[cKDTree(V).query(co, workers=3)[1]]
-        uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers[0].uv.foreach_get('vector', uv); uv = uv.reshape(-1, 2)
-        lv = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', lv)
-        for isl in mesh_utils.mesh_linked_uv_islands(me):
-            li = np.array([l for p in isl for l in me.polygons[p].loop_indices])
-            k = float(np.sqrt(w[lv[li]].mean()))
-            c = uv[li].mean(0)
-            uv[li] = c + (uv[li] - c) * k
-        me.uv_layers[0].uv.foreach_set('vector', uv.ravel())
+    uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers[0].uv.foreach_get('vector', uv); uv = uv.reshape(-1, 2).astype(np.float64)
+    lv = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', lv)
+    # масштаб каждого лоскута: площадь на карте пропорциональна площади в пространстве, умноженной на плотность
+    w = np.ones(len(co)) if dense is None else np.asarray(dense)[cKDTree(V).query(co, workers=3)[1]]
+    U = uv.reshape(-1, 3, 2)                                        # грани — треугольники, углы идут подряд
+    a3 = np.linalg.norm(np.cross(co[tv[:, 1]] - co[tv[:, 0]], co[tv[:, 2]] - co[tv[:, 0]]), axis=1) / 2
+    a2 = np.abs((U[:, 1, 0] - U[:, 0, 0]) * (U[:, 2, 1] - U[:, 0, 1]) - (U[:, 2, 0] - U[:, 0, 0]) * (U[:, 1, 1] - U[:, 0, 1])) / 2
+    wf = w[tv].mean(1)
+    nc = chart.max() + 1
+    k = np.sqrt(np.bincount(chart, a3 * wf, nc) / np.maximum(np.bincount(chart, a2, nc), 1e-12))
+    c = np.stack([np.bincount(chart, U[:, :, i].mean(1), nc) / np.bincount(chart, minlength=nc) for i in (0, 1)], 1)
+    U = c[chart][:, None] + (U - c[chart][:, None]) * k[chart][:, None, None]
+    me.uv_layers[0].uv.foreach_set('vector', U.reshape(-1).astype(np.float32))
     bpy.ops.object.mode_set(mode='EDIT')
     bpy.ops.mesh.select_all(action='SELECT')
     bpy.ops.uv.select_all(action='SELECT')
-    bpy.ops.uv.pack_islands(margin=margin * 1.3, rotate=True, scale=True)
+    bpy.ops.uv.pack_islands(margin=margin, rotate=True, scale=True, margin_method='FRACTION', shape_method='CONCAVE')
     bpy.ops.object.mode_set(mode='OBJECT')
-    me.calc_loop_triangles()
-    nt = len(me.loop_triangles)
-    vi, li = np.empty(nt * 3, np.int32), np.empty(nt * 3, np.int32)
-    me.loop_triangles.foreach_get('vertices', vi); me.loop_triangles.foreach_get('loops', li)
-    co = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', co); co = co.reshape(-1, 3).astype(np.float64)
-    uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers[0].uv.foreach_get('vector', uv); uv = uv.reshape(-1, 2)
-    return co, vi.reshape(-1, 3), np.clip(uv[li].reshape(-1, 3, 2), 0, 1)
+    uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers[0].uv.foreach_get('vector', uv)
+    U = np.clip(uv.reshape(-1, 3, 2), 0, 1)
+    a2 = np.abs((U[:, 1, 0] - U[:, 0, 0]) * (U[:, 2, 1] - U[:, 0, 1]) - (U[:, 2, 0] - U[:, 0, 0]) * (U[:, 1, 1] - U[:, 0, 1])) / 2
+    log('развёртка: лоскутов', nc, 'занято карты', round(float(a2.sum()), 3))
+    return co, tv, U
 
 
 # ---------- запекание ----------
