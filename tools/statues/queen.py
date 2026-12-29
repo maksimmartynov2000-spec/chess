@@ -147,7 +147,7 @@ def dress():
     from scipy.ndimage import gaussian_filter
     r = np.maximum(r, gaussian_filter(r, (1.5, 1.5), mode=('nearest', 'wrap'))) + .007
     # юбка-клин: у бёдер гладкая, книзу ткани по кругу всё больше — она сама соберётся в длинные складки. Низ длиннее, чем до пола, и лежит на постаменте
-    ds, L, Rhem = dz, (z_hip - TOP) * 1.075, .33
+    ds, L, Rhem = dz, (z_hip - TOP) * 1.04, .33
     m = int(L / ds)
     nl = 11
     w = rng.uniform(.6, 1.5, nl); edges = np.concatenate([[0], np.cumsum(w)]) / w.sum() * 2 * np.pi
@@ -208,29 +208,46 @@ def sleeves():
     for side in 'LR':
         S, E, W = B['j_upperarm01.' + side], B['j_lowerarm01.' + side], B['j_wrist.' + side]
         P, L = bezier_corner(S, E, W, .06)
-        Le = np.linalg.norm(E - S); end = L[-1] - np.linalg.norm(W - E) * .22
-        s = np.arange(Le * .12, end, ds)
+        Le = np.linalg.norm(E - S); end = L[-1] - np.linalg.norm(W - E) * .33
+        s = np.arange(Le * .04, end, ds)
         c, t = along(P, L, s)
         hang = unit(np.array([0, 0, -1.]) - t * -t[:, 2:3])       # вниз, поперёк руки
         sidev = np.cross(t, hang)
         k = smooth(s, Le * .8, end)                               # 0 на плече, 1 у раскрытия
         r0 = .050 + .004 * smooth(s, Le * .4, Le)                 # выше локтя рукав по руке
-        a = r0 + .105 * k ** 1.25                                 # полуось вниз
+        a = r0 + .118 * k ** 1.25                                 # полуось вниз
         b = r0 + .004 * k                                         # полуось вбок
         ph = np.linspace(0, 2 * np.pi, n, endpoint=False)
         rings = (c + hang * (a - r0)[:, None])[:, None] + hang[:, None] * (a[:, None] * np.cos(ph)[None])[..., None] + sidev[:, None] * (b[:, None] * np.sin(ph)[None])[..., None]
         rings = rings + t[:, None] * (.35 * k[:, None] * a[:, None] * (1 + np.cos(ph)[None]))[..., None]     # низ петли тянется к кисти
+        # петля не должна входить в тело: вдоль луча от руки останавливаемся перед камнем
+        dirs = rings - c[:, None]; rho = np.linalg.norm(dirs, axis=2); dirs /= rho[..., None]
+        ts = np.arange(.012, .34, .002)
+        f = g.at(d, (c[:, None, None] + dirs[:, :, None] * ts[None, None, :, None]).reshape(-1, 3)).reshape(len(s), n, -1)
+        out_ = f >= .0125
+        first = out_.argmax(2)                                          # вышли из руки
+        after = out_ & (np.arange(len(ts))[None, None] >= first[..., None])
+        hit = (~out_ & (np.arange(len(ts))[None, None] > first[..., None])).argmax(2)
+        hit = np.where(hit == 0, len(ts), hit)                          # первое препятствие за рукой
+        lim = ts[np.clip(hit - 1, 0, len(ts) - 1)]
+        ok = out_.any(2) & (lim > ts[first] + .004)
+        mid = ts[f[:, :, :12].argmax(2)]                                # зажато между рукой и телом — в середину щели
+        rho2 = np.where(ok, np.minimum(rho, lim), mid)
+        for _ in range(4):                                              # сгладить, но не глубже найденного
+            sm = .5 * rho2 + .125 * (np.roll(rho2, 1, 1) + np.roll(rho2, -1, 1)) + .125 * (np.concatenate([rho2[:1], rho2[:-1]]) + np.concatenate([rho2[1:], rho2[-1:]]))
+            rho2 = np.where(ok, np.minimum(sm, lim), mid)
+        rings = c[:, None] + dirs * rho2[..., None]
         V, F = tube(rings)
         F = outward(V, F)
-        free = np.broadcast_to((s > Le * .45)[:, None], rings.shape[:2]).reshape(-1)
-        V[free] = g.push_out(d, V[free], .0125, rounds=20)
+        stuck = (~ok).reshape(-1)
         pin = 1 - np.broadcast_to(smooth(s, Le * .38, Le * .5)[:, None], rings.shape[:2]).reshape(-1)       # до середины плеча рукав пришит
+        pin = np.maximum(pin, stuck)                                    # зажатое между рукой и телом не двигается
         us.append(np.broadcast_to((ph * .09)[None], rings.shape[:2]).reshape(-1)); vs.append(np.broadcast_to((end - s)[:, None], rings.shape[:2]).reshape(-1))
         Fs.append(F + sum(len(x) for x in Vs)); Vs.append(V); pins.append(pin)
     V, F, pin = np.concatenate(Vs), np.concatenate(Fs), np.concatenate(pins)
     log('рукава: вершин', len(V))
     T = tris_of(B['F'])
-    out = cloth_sim(V, F, pin, [(B['V'], T), (D['V'], tris_of(D['F']))], frames=60, bending=3, tension=40, mass=.5, dist=.005, self_col=False, quality=10, air=3)
+    out = cloth_sim(V, F, pin, [(B['V'], T), (D['V'], tris_of(D['F']))], frames=45, bending=4, tension=40, mass=.5, dist=.005, self_col=False, quality=10, air=3)
     return {'V': out, 'F': F, 'u': np.concatenate(us), 'v': np.concatenate(vs), 'V0': V, 'side': np.concatenate([np.full(len(x), i) for i, x in enumerate(Vs)])}
 
 
