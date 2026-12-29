@@ -68,8 +68,16 @@ function render() {
   for (let i = 0; i < h.length; i += 2) s += `<span>${i / 2 + 1}.&nbsp;<b${i === h.length - 1 ? ' class="now"' : ''}>${ruSan(h[i])}</b>${h[i + 1] ? ` <b${i + 1 === h.length - 1 ? ' class="now"' : ''}>${ruSan(h[i + 1])}</b>` : ''}</span> `;
   $('#moves').innerHTML = s.trim(); $('#moves').scrollLeft = 1e6;
   $('#undo').disabled = !canUndo();
-  if (stage) { $('#viewTxt').textContent = stage.isTop ? 'В зал' : 'Сверху'; layout(); }
+  if (stage) { viewName(stage.isHome); layout(); }
   marks();
+}
+// Вид на доску: свой человек настраивает пальцами, игра его помнит (eye — поворот от своего места, наклон, приближение); кнопка возвращает обычный
+let eye = store.get('view', null); if (!eye || ![eye.az, eye.pol, eye.zoom].every(Number.isFinite)) eye = null;
+const seat = (white) => (white ? 0 : Math.PI) + (eye ? eye.az : 0);
+const viewName = (home) => { $('#viewTxt').textContent = home ? 'Сверху' : 'Обычный'; };
+function keepView() {
+  const v = stage.view(); eye = stage.isHome ? null : { az: v.az - Math.round(v.az / Math.PI) * Math.PI, pol: v.pol, zoom: v.zoom };
+  store.set('view', eye); store.set('top', false); viewName(stage.isHome);
 }
 function marks() {
   if (!stage) return;
@@ -140,7 +148,7 @@ async function go(uci) {
   if (over()) { if (next) next.catch(() => {}); finish(); return; }
   if (chess.isCheck()) { call('Шах'); sound.play('check'); if (byBot) say('check', .5); } else if (m.captured) say(byBot ? 'take' : 'lose', .4);
   render();
-  if (game.mode === 'friend' && set.spin === 'on' && stage) stage.look({ az: chess.turn() === 'w' ? 0 : Math.PI, sec: .9 });
+  if (game.mode === 'friend' && set.spin === 'on' && stage) stage.look({ az: seat(chess.turn() === 'w'), zoom: eye ? eye.zoom : 1, sec: .9 });
   if (next) answer(next, g);
 }
 function nextBot() {
@@ -171,7 +179,7 @@ function undo() {
   save(); sound.play('step', 'r');
   if (stage) stage.setPosition(boardMap(), set.effects === 'off');
   render();
-  if (game.mode === 'friend' && set.spin === 'on' && stage) stage.look({ az: chess.turn() === 'w' ? 0 : Math.PI, sec: .9 });
+  if (game.mode === 'friend' && set.spin === 'on' && stage) stage.look({ az: seat(chess.turn() === 'w'), zoom: eye ? eye.zoom : 1, sec: .9 });
 }
 
 function newGame(mode, id, side) {
@@ -179,7 +187,7 @@ function newGame(mode, id, side) {
   const me = side === 'r' ? (Math.random() < .5 ? 'w' : 'b') : side;
   chess = new Chess(); game = { v: 1, mode, bot: id, me: mode === 'friend' ? 'w' : me, moves: [], over: null, counted: false }; save();
   store.set('pick', { mode, bot: id, side });
-  if (stage) { stage.setPosition(boardMap(), set.effects === 'off'); stage.look({ az: game.me === 'w' ? 0 : Math.PI, zoom: 1, sec: 1.1 }); }
+  if (stage) { stage.setPosition(boardMap(), set.effects === 'off'); stage.look({ az: seat(game.me === 'w'), zoom: eye ? eye.zoom : 1, sec: 1.1 }); }
   render(); say('start');
   wakeBot();
 }
@@ -230,8 +238,11 @@ $('#resign').onclick = () => {
 $('#again').onclick = () => { $('#dlgEnd').close(); newGame(game.mode, game.bot, pick.side === 'r' ? 'r' : other(game.me)); };
 $('#other').onclick = () => { $('#dlgEnd').close(); openNew(); };
 $('#undo').onclick = () => { sound.unlock(); undo(); };
-$('#view').onclick = () => { if (!stage) return; const top = !stage.isTop; stage.look({ top, zoom: 1, sec: .9 }).then(render); $('#viewTxt').textContent = top ? 'В зал' : 'Сверху'; store.set('top', top); };
-$('#turn').onclick = () => { if (stage) stage.look({ az: Math.round(stage.az / Math.PI) * Math.PI + Math.PI, sec: 1.0 }); };
+$('#view').onclick = () => {
+  if (!stage) return; const top = stage.isHome; eye = null; store.set('view', null); store.set('top', top); viewName(!top);
+  stage.look({ top, az: Math.round(stage.az / Math.PI) * Math.PI, zoom: 1, sec: .9 }).then(render);
+};
+$('#turn').onclick = () => { if (stage) stage.look({ az: Math.round(stage.az / Math.PI) * Math.PI + Math.PI + (eye ? eye.az : 0), sec: 1.0 }); };
 $('#openSet').onclick = () => {
   const p = stage && stage.pace(); // чтобы можно было назвать число: как быстро идёт движение на этом устройстве
   $('#pace').textContent = p ? `Плавность: ${p.fps} кадров в секунду, в тяжёлые моменты ${p.low}` + (p.lean ? '. Чёткость и тени снижены' : p.scale < 1 ? '. Чёткость в движении снижена' : '') : 'Плавность: сделайте ход, и здесь будет число';
@@ -269,9 +280,9 @@ async function begin() {
     return;
   }
   stage = s; window.addEventListener('resize', () => { s.resize(); layout(); });
-  s.setPosition(boardMap(), true); s.az = game.me === 'w' || (game.mode === 'friend' && (chess.turn() === 'w' || set.spin !== 'on')) ? 0 : Math.PI;
+  s.setPosition(boardMap(), true); s.az = seat(game.me === 'w' && (game.mode !== 'friend' || chess.turn() === 'w' || set.spin !== 'on')); s.onView = keepView;
   if (over() && result().win && chess.isCheckmate()) { const k = chess.board().flat().find((p) => p && p.type === 'k' && p.color === chess.turn()); if (k) s.remove(k.square); }
-  render(); layout(); s.pol = store.get('top', false) ? .02 : s.home;
+  render(); layout(); s.pol = store.get('top', false) ? .02 : s.home; if (eye) s.setView({ az: s.az, pol: eye.pol, zoom: eye.zoom });
   if (pending) s.setView(pending);
   const fresh = splash; s.step(0); s.touch();
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));

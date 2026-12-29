@@ -1,7 +1,7 @@
 // Сцена: камера, фигуры на доске, движение и разрушение. О правилах шахмат ничего не знает.
 import * as T from '../lib/three.js';
 import { loadPieces, shared, LETTER } from './stone.js';
-import { buildHall, makeEnv, soft, FLOOR } from './hall.js';
+import { buildHall, makeEnv, soft, FLOOR, EDGE } from './hall.js';
 import { drawIcon } from './icons.js';
 
 const { Vector3: V3, Quaternion: Q4 } = T;
@@ -9,7 +9,7 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + 
 const ease = (t) => t * t * (3 - 2 * t), easeOut = (t) => 1 - (1 - t) ** 3, easeIn = (t) => t * t * t;
 export const at = (sq) => new V3(sq.charCodeAt(0) - 97 - 3.5, 0, 4.5 - Number(sq[1]));
 export const squareAt = (x, z) => { const f = Math.floor(x + 4), r = Math.floor(4 - z); return f < 0 || f > 7 || r < 0 || r > 7 ? null : 'abcdefgh'[f] + (r + 1); };
-const UP = new V3(0, 1, 0), FOV_HALL = 34, FOV_TOP = 11;
+const UP = new V3(0, 1, 0), FOV_HALL = 34, FOV_TOP = 11, FAR = 36; // FAR — откуда смотрим во время игры: издалека дальний ряд почти не меньше ближнего
 const POL_MIN = .02, POL_MAX = 1.47, POL_TOP = .02;
 
 function canvasTex(size, draw) {
@@ -317,7 +317,7 @@ export class Stage {
           if (!x.rest) {
             x.vel.y -= GR * dt; m.position.addScaledVector(x.vel, dt);
             const sp = x.spin.length(); if (sp > .001) { q.setFromAxisAngle(e.copy(x.spin).divideScalar(sp), sp * dt); m.quaternion.premultiply(q); }
-            const off = Math.max(Math.abs(m.position.x), Math.abs(m.position.z)), fl = off < 4.7 ? 0 : off < 5.7 ? FLOOR + .2 : FLOOR;
+            const off = Math.max(Math.abs(m.position.x), Math.abs(m.position.z)), fl = off < EDGE ? 0 : off < 5.7 ? FLOOR + .2 : FLOOR;
             if (m.position.y < fl + x.y && x.vel.y < 0) {
               if (x.vel.y < -1.2) { this.sound('clatter', v.kind, clamp(-x.vel.y * Math.cbrt(x.c.vol) * 1.6, 0, 1)); }
               m.position.y = fl + x.y; x.vel.y *= -.26; x.vel.x *= .55; x.vel.z *= .55; x.spin.multiplyScalar(.42);
@@ -430,18 +430,20 @@ export class Stage {
   // расстояние, с которого доска целиком помещается в свободную часть экрана
   fit(pol, az) {
     const c = this.camera, w = this.w, h = this.h, i = this.inset, topK = clamp((.42 - pol) / .30, 0, 1), tall = clamp((h / w - 1.2) / .7, 0, 1), hall = tall * (1 - topK);
-    const wide = clamp(2 * Math.atan(.27 * h / w) * 180 / Math.PI, FOV_HALL, 58), fov = lerp(wide, FOV_TOP, ease(topK)), tan = Math.tan(fov * Math.PI / 360);
-    const fw = Math.max(80, w - i.left - i.right - 12), fh = Math.max(80, h - i.top - i.bottom - 8);
+    const fw = Math.max(80, w - i.left - i.right - lerp(12, 2, tall)), fh = Math.max(80, h - i.top - i.bottom - 8);
     const s = Math.sin(pol), o = Math.cos(pol), ca = Math.cos(az), sa = Math.sin(az);
     // оси камеры
     const f = new V3(-s * sa, -o, -s * ca), r = new V3(ca, 0, -sa), u = new V3().crossVectors(r, f);
-    const E = lerp(4.72, 4.42, tall), pts = []; for (const x of [-E, E]) for (const z of [-E, E]) pts.push(new V3(x, 0, z));
+    const E = lerp(EDGE + .04, 4.3, tall), pts = []; for (const x of [-E, E]) for (const z of [-E, E]) pts.push(new V3(x, 0, z));
     for (const x of [-3.5, 3.5]) for (const z of [-3.5, 3.5]) pts.push(new V3(x, topK > .9 ? .3 : 1.85, z));
     const P = pts.map((p) => [p.dot(r), p.dot(u), p.dot(f)]);
+    const box = (d) => { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, y, z] of P) { const e = Math.max(.1, d + z), X = x / e, Y = y / e; x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y); } return [x0, x1, y0, y1]; };
+    // угол зрения: для игры — такой, чтобы с расстояния FAR доска заняла всё место; наклонили к залу — широкий; сверху — почти плоский
+    const wide = clamp(2 * Math.atan(.27 * h / w) * 180 / Math.PI, FOV_HALL, 58), b = box(FAR), need = Math.min(fw / (b[1] - b[0]), fh / (b[3] - b[2]));
+    const play = Math.min(wide, 2 * Math.atan(h / 2 / need) * 180 / Math.PI), fov = lerp(lerp(play, wide, ease(clamp((pol - .66) / .5, 0, 1))), FOV_TOP, ease(topK)), px = h / 2 / Math.tan(fov * Math.PI / 360);
     let lo = 4, hi = 160, best = null, high = 0;
     for (let k = 0; k < 30; k++) {
-      const d = (lo + hi) / 2, px = h / 2 / tan; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-      for (const [x, y, z] of P) { const e = Math.max(.1, d + z), X = x / e * px, Y = y / e * px; x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y); }
+      const d = (lo + hi) / 2, [x0, x1, y0, y1] = box(d).map((v) => v * px);
       if (x1 - x0 <= fw && y1 - y0 <= fh) { hi = d; best = [d, (x0 + x1) / 2, (y0 + y1) / 2]; high = y1 - y0; } else lo = d;
     }
     const [d, mx, my] = best || [hi, 0, 0];
@@ -468,7 +470,8 @@ export class Stage {
     turn(8, 5, -5, this.hall.warm.position); turn(-3, 7, 9, this.hall.fill.position); turn(.85, .25, -.45, shared.fireDir.value).normalize(); this.scene.environmentRotation.y = this.az;
   }
 
-  get home() { return this.w / this.h < .5 ? .87 : this.w < this.h ? .80 : .92; } // вертикальный экран — смотрим круче, чтобы ряды не заслоняли друг друга
+  get home() { return .46; }             // вид для игры: клетки крупные, а фигуры ещё узнаются не только по макушкам
+  get isHome() { return Math.abs(this.pol - this.home) < .03 && Math.abs(this.zoom - 1) < .04 && Math.abs(Math.sin(this.az)) < .04; }
   get isTop() { return this.pol < .3; }
   look({ top, az, zoom = 1, sec = .8 }) {
     const p0 = this.pol, a0 = this.az, z0 = this.zoom, p1 = top === undefined ? p0 : top ? POL_TOP : this.home;
@@ -491,7 +494,7 @@ export class Stage {
     const c = this.canvas, pts = new Map(); let start = null, moved = false, pinch = 0;
     c.addEventListener('pointerdown', (e) => {
       try { c.setPointerCapture(e.pointerId); } catch (x) { /* палец уже поднят */ }
-      pts.set(e.pointerId, [e.clientX, e.clientY]); this.touch();
+      pts.set(e.pointerId, [e.clientX, e.clientY]); this.fingers = pts.size; this.touch();
       if (pts.size === 1) { start = [e.clientX, e.clientY]; moved = false; this.vAz = this.vPol = 0; } else { moved = true; const [a, b] = [...pts.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); }
     });
     c.addEventListener('pointermove', (e) => {
@@ -499,23 +502,23 @@ export class Stage {
       const dx = e.clientX - p[0], dy = e.clientY - p[1];
       if (pts.size === 1) {
         if (!moved && Math.hypot(e.clientX - start[0], e.clientY - start[1]) < 9) return;
-        moved = true; this.lookId = null;
+        moved = true; this.lookId = null; this.moved = true;
         const k = 4.2 / Math.max(320, Math.min(this.w, this.h));
         this.az -= dx * k; this.pol = clamp(this.pol - dy * k, POL_MIN, POL_MAX); this.vAz = lerp(this.vAz, -dx * k * 60, .4); this.vPol = lerp(this.vPol, -dy * k * 60, .4); this.moveAt = this.turned = performance.now();
       }
       pts.set(e.pointerId, [e.clientX, e.clientY]);
-      if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch > 0) { this.lookId = null; this.turned = performance.now(); this.zoom = clamp(this.zoom * d / pinch, .75, 3); } pinch = d; }
+      if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch > 0) { this.lookId = null; this.moved = true; this.turned = performance.now(); this.zoom = clamp(this.zoom * d / pinch, .75, 3); } pinch = d; }
       this.touch();
     });
     const up = (e) => {
-      if (!pts.delete(e.pointerId)) return;
+      if (!pts.delete(e.pointerId)) return; this.fingers = pts.size;
       if (e.type === 'pointerup' && !moved && !pts.size) { const r = c.getBoundingClientRect(); this.pick(e.clientX - r.left, e.clientY - r.top); }
       if (performance.now() - (this.moveAt || 0) > 60) this.vAz = this.vPol = 0;
       if (pts.size === 1) start = [...pts.values()][0];
       this.touch();
     };
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
-    c.addEventListener('wheel', (e) => { e.preventDefault(); this.lookId = null; this.turned = performance.now(); this.zoom = clamp(this.zoom * Math.exp(-e.deltaY * .0012), .75, 3); this.touch(); }, { passive: false });
+    c.addEventListener('wheel', (e) => { e.preventDefault(); this.lookId = null; this.moved = true; this.turned = performance.now(); this.zoom = clamp(this.zoom * Math.exp(-e.deltaY * .0012), .75, 3); this.touch(); }, { passive: false });
     c.addEventListener('gesturestart', (e) => e.preventDefault());
   }
 
@@ -588,6 +591,7 @@ export class Stage {
     for (const a of [...this.anims]) { a.t = Math.min(1, a.t + dt * (this.hurry && !a.cam ? 5 : 1) / a.sec); a.fn(a.t); if (a.t >= 1) { this.anims.delete(a); a.res(); } if (!a.cam) this.shadows = true; }
     for (const d of [...this.debris]) d.step(dt);
     if (Math.abs(this.vAz) + Math.abs(this.vPol) > .01) { this.az += this.vAz * dt; this.pol = clamp(this.pol + this.vPol * dt, POL_MIN, POL_MAX); const k = Math.exp(-dt * 5.5); this.vAz *= k; this.vPol *= k; }
+    else if (this.moved && !this.fingers) { this.moved = false; if (this.onView) this.onView(); } // вид повернули пальцем, и он успокоился
     this.shake *= Math.exp(-dt * 9);
     for (const s of this.puffs) if (s.visible) { const u = s.userData; u.t += dt; const k = u.t / u.life; if (k >= 1) { s.visible = false; continue; } s.position.addScaledVector(u.v, dt); u.v.multiplyScalar(Math.exp(-dt * 2.6)); s.scale.setScalar(u.size * (.5 + 1.2 * easeOut(k))); s.material.opacity = u.o * Math.min(1, k * 8) * (1 - k) ** 1.3; s.material.rotation += dt * .3; }
     this.moveGrit(dt); this.hall.update(dt); this.place(); this.draw();
@@ -597,7 +601,7 @@ export class Stage {
     const m = new T.Matrix4(), q = new Q4(), ax = new V3(.6, .5, .62), s = new V3(), c = new T.Color();
     this.grits = this.grits.filter((g) => (g.t += dt) < g.life);
     this.grits.forEach((g, i) => {
-      g.v.y -= 7.2 * dt; g.p.addScaledVector(g.v, dt); const f = Math.max(Math.abs(g.p.x), Math.abs(g.p.z)) < 4.7 ? 0 : FLOOR + .1;
+      g.v.y -= 7.2 * dt; g.p.addScaledVector(g.v, dt); const f = Math.max(Math.abs(g.p.x), Math.abs(g.p.z)) < EDGE ? 0 : FLOOR + .1;
       if (g.p.y < f + g.s * .6 && g.v.y < 0) { g.p.y = f + g.s * .6; g.v.y *= -.35; g.v.x *= .6; g.v.z *= .6; g.w *= .5; }
       g.a += g.w * dt; q.setFromAxisAngle(ax, g.a); s.setScalar(g.s * Math.min(1, (g.life - g.t) * 4)); this.grit.setMatrixAt(i, m.compose(g.p, q, s)); this.grit.setColorAt(i, c.set(g.c));
     });

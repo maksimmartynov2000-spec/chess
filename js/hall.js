@@ -7,6 +7,7 @@ import { shared } from './stone.js';
 const { Vector3: V3 } = T;
 const POWER = 34;
 export const FLOOR = -.42; // пол зала; доска стоит на помосте, её верх — y = 0
+export const EDGE = 4.5;   // край каймы доски от середины; поле кончается на 4
 
 // ---- размеры (клетка — единица)
 const NAVE = 7, CROSS = 6.5;             // колонны средокрестия стоят на x = ±NAVE; стены с арками — на z = ±CROSS
@@ -368,11 +369,11 @@ export function buildHall(scene, tex, renderer) {
   // луна сквозь окна: плоскость окна, очертание, куда светит; gate — проём, через который свет идёт дальше
   const lanc = (u, y, hw, y0, ys, h, s) => sm(Math.min(hw - Math.abs(u), y - y0, ys + archH(u, hw, h) - y), -s, s);
   const grandMask = (u, y, s) => Math.max(lanc(u + 2, y, .85, 1.9, 4.4, 1.2, s), lanc(u, y, .85, 1.9, 5, 1.2, s), lanc(u - 2, y, .85, 1.9, 4.4, 1.2, s), sm(1.15 - Math.hypot(u, y - 7.55), -s, s));
-  const zw = [(zb[1] + zb[2]) / 2, (zb[2] + zb[3]) / 2], DW = [.78, -.626, 0];
+  const zw = [(zb[1] + zb[2]) / 2, (zb[2] + zb[3]) / 2], DW = [.78, -.626, 0], DN = [-.766, .643];   // луна из боковых окон и из торцового: круто вниз, чтобы пятна лежали в глубине хора, а не у доски
   const moons = [
-    { ax: 2, at: -ARM.end, D: [0, -.5, .866], I: 2.3, mask: grandMask },
-    { ax: 2, at: ARM.end, D: [0, -.5, -.866], I: 2.3, mask: grandMask },
-    { ax: 0, at: -ARM.aisle, D: DW, I: 1.8, mask: (u, y, s) => Math.max(...[zw[0], zw[1], -zw[0], -zw[1]].map((z) => lanc(u - z, y, .58, 2.05, 5.2, 1.25, s))), gate: { at: -ARM.face - .45, f: (u, y) => Math.max(...[zw[0], zw[1], -zw[0], -zw[1]].map((z) => lanc(u - z, y, ARM.a, -1, ARM.ys, ARM.h, .25))) } },
+    { ax: 2, at: -ARM.end, D: [0, DN[0], DN[1]], I: 2.3, mask: grandMask },
+    { ax: 2, at: ARM.end, D: [0, DN[0], -DN[1]], I: 2.3, mask: grandMask },
+    { ax: 0, at: -ARM.aisle, D: DW, I: 1.8, mask: (u, y, s) => Math.max(...[zw[1], -zw[1]].map((z) => lanc(u - z, y, .58, 2.05, 5.2, 1.25, s))), gate: { at: -ARM.face - .45, f: (u, y) => Math.max(...[zw[1], -zw[1]].map((z) => lanc(u - z, y, ARM.a, -1, ARM.ys, ARM.h, .25))) } },   // только дальние окна: у доски пол ровный
   ];
   const glows = [[0, 6, -ARM.end - 1.1, 1.5, 7], [0, 6, ARM.end + 1.1, 1.5, 7]];
   for (const z of [-CROSS / 2, CROSS / 2]) glows.push([-SIDE.out - .9, 5.2, z, .9, 4.5], [SIDE.out + .9, 5.2, z, .25, 4.5], [-SIDE.face - .9, 12.6, z, .9, 5.5], [SIDE.face + .9, 12.6, z, .25, 5.5]);
@@ -428,28 +429,29 @@ export function buildHall(scene, tex, renderer) {
   const board = new T.Mesh(new T.PlaneGeometry(8, 8).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ map: tex.board, normalMap: tex.boardN, roughness: .6, metalness: .02, envMapIntensity: .42 }));
   board.receiveShadow = true; scene.add(board);
 
-  // рамка с золотыми буквами
-  const N = 896, u = N / 9.36, fc = document.createElement('canvas'); fc.width = fc.height = N;
+  // рамка с золотыми буквами: рисуется целым квадратом, а в видеопамять идут только четыре её планки, одна под другой
+  const N = 1024, u = N / (2 * EDGE), fc = document.createElement('canvas'); fc.width = fc.height = N;
   { const x = fc.getContext('2d'), rnd = (() => { let s = 5; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
     x.fillStyle = '#1a2234'; x.fillRect(0, 0, N, N);
     for (let i = 0; i < 9000; i++) { x.fillStyle = rnd() < .5 ? 'rgba(120,145,190,.10)' : 'rgba(0,0,10,.16)'; const r = rnd() * 7; x.fillRect(rnd() * N, rnd() * N, r, r * rnd()); }
     const box = (o, w, c) => { x.strokeStyle = c; x.lineWidth = w; x.strokeRect(o * u, o * u, N - 2 * o * u, N - 2 * o * u); };
-    box(.02, 10, '#0a0f1c'); box(.09, 4, '#b98a45'); box(.60, 5, '#b98a45'); box(.665, 5, '#05080f');
+    box(.02, 8, '#0a0f1c'); box(.07, 4, '#b98a45'); box(.445, 4, '#b98a45'); box(.49, 5, '#05080f');
     x.fillStyle = '#d3a55a'; x.font = `600 ${Math.round(u * .36)}px Georgia, "Times New Roman", serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
     for (let i = 0; i < 8; i++) {
-      const p = (.68 + .5 + i) * u, e = .35 * u;
+      const p = (EDGE - 4 + .5 + i) * u, e = .295 * u; // ближе к полю: на телефоне внешний край каймы уходит за экран, а буквы видны
       const put = (t, a, b, r) => { x.save(); x.translate(a, b); x.rotate(r); x.fillText(t, 0, 2); x.restore(); };
       put('abcdefgh'[i], p, N - e, 0); put('abcdefgh'[i], p, e, Math.PI); put(String(8 - i), e, p, 0); put(String(8 - i), N - e, p, Math.PI);
     } }
-  const ft = new T.CanvasTexture(fc); ft.colorSpace = T.SRGBColorSpace; ft.anisotropy = 4;
-  const R = 4.68, fg = [];
+  const R = EDGE, fg = [], Z0 = 3.97, SH = Math.ceil((R + .01 - Z0) * u), sc = document.createElement('canvas'); sc.width = N; sc.height = 4 * SH;
+  { const x = sc.getContext('2d');
+    for (let i = 0; i < 4; i++) { x.save(); x.beginPath(); x.rect(0, i * SH, N, SH); x.clip(); x.translate(N / 2, i * SH - Z0 * u); x.rotate(i * Math.PI / 2); x.drawImage(fc, -N / 2, -N / 2); x.restore(); } }
+  const ft = new T.CanvasTexture(sc); ft.colorSpace = T.SRGBColorSpace; ft.anisotropy = 4;
   for (let i = 0; i < 4; i++) { // четыре планки, скошенные углы
     const g = new T.BufferGeometry(), y = .015, o = R, n = 4;
     g.setAttribute('position', new T.Float32BufferAttribute([-o, y, o, o, y, o, n, y, n, -n, y, n, -o, y, o, -o, FLOOR + .26, o + .06, o, FLOOR + .26, o + .06, o, y, o, -n, y, n, n, y, n, n, -.02, n, -n, -.02, n], 3));
     g.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 8, 9, 10, 8, 10, 11]);
-    g.rotateY(i * Math.PI / 2);
-    const p = g.attributes.position, uv = []; for (let k = 0; k < p.count; k++) uv.push(p.getX(k) / (2 * R) + .5, .5 - p.getZ(k) / (2 * R));
-    g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.computeVertexNormals(); fg.push(g);
+    const p = g.attributes.position, uv = []; for (let k = 0; k < p.count; k++) uv.push(p.getX(k) / (2 * R) + .5, 1 - (i * SH + Math.min(SH - 1, Math.max(1, (p.getZ(k) - Z0) * u))) / (4 * SH));
+    g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.rotateY(i * Math.PI / 2); g.computeVertexNormals(); fg.push(g);
   }
   const fm = new T.Mesh(T.mergeGeometries(fg), new T.MeshStandardMaterial({ map: ft, roughness: .5, metalness: .25, envMapIntensity: .9 })); fm.receiveShadow = true; scene.add(fm);
 
@@ -471,10 +473,10 @@ export function buildHall(scene, tex, renderer) {
   put(new T.Matrix4(), 0, () => {
     const lay = (g, a, b, D, I) => { Gl.grp = g; const ta = (a[1] - FLOOR) / -D[1], tb = (b[1] - FLOOR) / -D[1]; beam([a, b, [b[0] + D[0] * tb, FLOOR, b[2] + D[2] * tb], [a[0] + D[0] * ta, FLOOR, a[2] + D[2] * ta]], I); };
     for (const s of [-1, 1]) {
-      const g = s < 0 ? 0 : 1, D = [0, -.5, -s * .866], z = s * (ARM.end - .5);
+      const g = s < 0 ? 0 : 1, D = [0, DN[0], -s * DN[1]], z = s * (ARM.end - .5);
       for (const c of [-2, 0, 2]) lay(g, [c - .8, 4.4, z], [c + .8, 4.4, z], D, .1);
       lay(g, [-1.1, 7.5, z], [1.1, 7.5, z], D, .08); lay(g, [0, 8.6, z], [0, 2, z], D, .09);
-      for (const zc of zw) lay(g, [-ARM.aisle + .2, 6.2, -s * zc], [-ARM.aisle + .2, 2.1, -s * zc], DW, .1);
+      lay(g, [-ARM.aisle + .2, 6.2, -s * zw[1]], [-ARM.aisle + .2, 2.1, -s * zw[1]], DW, .08);
     }
     for (const zc of [-CROSS / 2, CROSS / 2]) {
       lay(2, [-SIDE.face + .1, 15, zc], [-SIDE.face + .1, 10.8, zc], [.55, -.83, -.11], .05);
