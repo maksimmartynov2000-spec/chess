@@ -1,0 +1,864 @@
+"""Общее для новых статуй: основа человека, поза, ткань, воксели, запекание карт, обломки, упаковка.
+Оси здесь как в Blender: z вверх, фигура смотрит в +y, клетка = 1, начало — центр низа постамента.
+Основа человека — данные MakeHuman (CC0), папка src/mpfb/data из mpfb2; читаются только данные, код аддона не используется."""
+import gzip, json, struct, sys, time
+from pathlib import Path
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT / 'models'
+WORK = ROOT / '.work'
+CACHE = WORK / 'cache'
+TOP = .19  # верх постамента
+
+
+def log(*a):
+    print(time.strftime('%H:%M:%S'), *a, flush=True)
+
+
+def cached(name, fn, force=False):
+    """Долгий шаг считается один раз: результат лежит в .work/cache/<имя>.npz (словарь массивов)."""
+    f = CACHE / f'{name}.npz'
+    if f.exists() and not force:
+        return dict(np.load(f, allow_pickle=False))
+    t = time.time()
+    r = fn()
+    CACHE.mkdir(parents=True, exist_ok=True)
+    np.savez(f, **r)
+    log(name, 'посчитано за', round(time.time() - t), 'с')
+    return r
+
+
+# ---------- мелкая математика ----------
+def unit(v):
+    v = np.asarray(v, float)
+    return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
+
+
+def rot(axis, deg):
+    """Поворот вокруг оси на угол в градусах (правило правой руки)."""
+    a = unit(axis); t = np.radians(deg); c, s = np.cos(t), np.sin(t)
+    K = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
+    return np.eye(3) + s * K + (1 - c) * K @ K
+
+
+def smooth(x, a, b):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def tri_normals(V, F):
+    n = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+    return n
+
+
+def vert_normals(V, F):
+    n = tri_normals(V, F)
+    N = np.zeros_like(V)
+    for i in range(3):
+        np.add.at(N, F[:, i], n)
+    return unit(N)
+
+
+def scatter(V, T, density, seed=3):
+    """Случайные точки на поверхности: density штук на единицу площади (плюс сами вершины)."""
+    rng = np.random.default_rng(seed)
+    a, b, c = V[T[:, 0]], V[T[:, 1]], V[T[:, 2]]
+    area = np.linalg.norm(np.cross(b - a, c - a), axis=1) / 2
+    n = rng.poisson(area * density)
+    i = np.repeat(np.arange(len(T)), n)
+    u, v = rng.random(len(i)), rng.random(len(i))
+    f = u + v > 1
+    u[f], v[f] = 1 - u[f], 1 - v[f]
+    return np.concatenate([a[i] + (b[i] - a[i]) * u[:, None] + (c[i] - a[i]) * v[:, None], V[np.unique(T)]])
+
+
+def tris_of(F):
+    """Четырёхугольники и треугольники списком → массив треугольников."""
+    out = []
+    for f in F:
+        for i in range(1, len(f) - 1):
+            out.append((f[0], f[i], f[i + 1]))
+    return np.array(out, np.int32)
+
+
+# ---------- основа человека ----------
+class Human:
+    """Сетка hm08, формы (targets), скелет и веса. Всё переводится в оси статуи: z вверх, лицо в +y."""
+    AX = np.array([[-1, 0, 0], [0, 0, 1], [0, 1, 0]], float)
+
+    def __init__(self, data):
+        self.data = Path(data)
+        v, faces, group = [], {}, None
+        for l in open(self.data / '3dobjs/base.obj'):
+            if l.startswith('v '):
+                v.append(l.split()[1:4])
+            elif l.startswith('g '):
+                group = l.split()[1]
+            elif l.startswith('f '):
+                faces.setdefault(group, []).append([int(x.split('/')[0]) - 1 for x in l.split()[1:]])
+        self.v = np.array(v, float) @ self.AX.T
+        self.faces = faces
+        self.cubes = {g: np.unique(np.array(f)) for g, f in faces.items() if g.startswith('joint-')}
+        self.rig = json.load(open(self.data / 'rigs/standard/rig.default.json'))
+        w = json.load(open(self.data / 'rigs/standard/weights.default.json'))['weights']
+        self.bones = list(self.rig)
+        self.W = np.zeros((len(self.v), len(self.bones)), np.float32)
+        for b, l in w.items():
+            if l:
+                a = np.array(l)
+                self.W[a[:, 0].astype(int), self.bones.index(b)] = a[:, 1]
+        s = self.W.sum(1, keepdims=True)
+        self.W = np.where(s > 0, self.W / np.maximum(s, 1e-9), 0)
+
+    def target(self, name, k=1.0):
+        """Прибавить форму: файл targets/<имя>.target.gz, строки «номер dx dy dz»."""
+        a = np.array([l.split() for l in gzip.open(self.data / 'targets' / f'{name}.target.gz', 'rt') if l.strip() and l[0] != '#'], float)
+        if len(a):
+            self.v[a[:, 0].astype(int)] += k * a[:, 1:4] @ self.AX.T
+        return self
+
+    def point(self, spec):
+        if spec['strategy'] == 'CUBE':
+            return self.v[self.cubes[spec['cube_name']]].mean(0)
+        if spec['strategy'] == 'VERTEX':
+            return self.v[spec['vertex_index']]
+        return self.v[spec['vertex_indices']].mean(0)
+
+    def joints(self):
+        """Начало и конец каждой кости по текущей форме."""
+        return {b: (self.point(r['head']), self.point(r['tail'])) for b, r in self.rig.items()}
+
+    def frames(self, R, S=None, J=None):
+        """R: кость → матрица поворота в общих осях вокруг начала кости; S: кость → растяжение. Матрицы костей после позы."""
+        J = J or self.joints(); S = S or {}
+        G = {}
+
+        def g(b):
+            if b not in G:
+                h = J[b][0]
+                M = np.eye(4)
+                M[:3, :3] = np.asarray(R.get(b, np.eye(3))) * S.get(b, 1.0)
+                M[:3, 3] = h - M[:3, :3] @ h
+                p = self.rig[b]['parent']
+                G[b] = g(p) @ M if p else M
+            return G[b]
+        for b in self.bones:
+            g(b)
+        self.G = G
+        return G
+
+    def pose(self, R, S=None):
+        """Места вершин после позы (линейное смешивание по весам)."""
+        G = self.frames(R, S)
+        A = np.stack([G[b] for b in self.bones])                       # кости × 4 × 4
+        vh = np.concatenate([self.v, np.ones((len(self.v), 1))], 1)
+        out = np.einsum('vb,bij,vj->vi', self.W, A, vh)[:, :3]
+        none = self.W.sum(1) == 0
+        out[none] = self.v[none]
+        return out
+
+    def moved(self, b, p):
+        """Куда после позы попала точка p, привязанная к кости b."""
+        return self.G[b][:3, :3] @ p + self.G[b][:3, 3]
+
+    def part(self, *groups):
+        """Грани групп и номера их вершин: (F с новой нумерацией, номера в основе)."""
+        f = [x for g in groups for x in self.faces[g]]
+        idx = np.unique(np.array([i for x in f for i in x]))
+        m = np.full(len(self.v), -1); m[idx] = np.arange(len(idx))
+        return [[int(m[i]) for i in x] for x in f], idx
+
+
+# ---------- Blender: сетки туда и обратно ----------
+def bl_reset():
+    import bpy
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    return bpy
+
+
+def bl_mesh(name, V, F, smooth_shade=True):
+    import bpy
+    me = bpy.data.meshes.new(name)
+    if isinstance(F, np.ndarray):
+        me.vertices.add(len(V)); me.vertices.foreach_set('co', np.asarray(V, np.float32).ravel())
+        n = F.shape[1]
+        me.loops.add(F.size); me.loops.foreach_set('vertex_index', F.astype(np.int32).ravel())
+        me.polygons.add(len(F)); me.polygons.foreach_set('loop_start', np.arange(0, F.size, n, dtype=np.int32))
+        me.update(calc_edges=True)
+    else:
+        me.from_pydata(np.asarray(V).tolist(), [], F)
+    if smooth_shade:
+        me.polygons.foreach_set('use_smooth', np.ones(len(me.polygons), bool))
+    o = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(o)
+    return o
+
+
+def bl_read(o, tri=True):
+    """Сетка объекта с применёнными модификаторами: вершины и треугольники."""
+    import bpy
+    dg = bpy.context.evaluated_depsgraph_get()
+    e = o.evaluated_get(dg)
+    me = e.to_mesh()
+    V = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', V)
+    V = V.reshape(-1, 3).astype(np.float64)
+    if tri:
+        me.calc_loop_triangles()
+        F = np.empty(len(me.loop_triangles) * 3, np.int32); me.loop_triangles.foreach_get('vertices', F)
+        F = F.reshape(-1, 3)
+    else:
+        F = [list(p.vertices) for p in me.polygons]
+    e.to_mesh_clear()
+    return V, F
+
+
+def bl_active(o):
+    import bpy
+    for x in bpy.context.scene.objects:
+        x.select_set(False)
+    bpy.context.view_layer.objects.active = o
+    o.select_set(True)
+
+
+def subdivide(V, F, levels=1, attrs=()):
+    """Сглаживающее деление (Catmull–Clark). attrs — массивы по вершинам (до трёх столбцов), делятся так же."""
+    bpy = bl_reset()
+    res = []
+    for A in (V,) + tuple(attrs):
+        A = np.asarray(A, float)
+        if A.ndim == 1:
+            A = A[:, None]
+        P = np.zeros((len(V), 3)); P[:, :A.shape[1]] = A
+        o = bl_mesh('s', P, F)
+        m = o.modifiers.new('s', 'SUBSURF'); m.levels = levels; m.subdivision_type = 'CATMULL_CLARK'
+        m.boundary_smooth = 'PRESERVE_CORNERS'
+        v, f = bl_read(o, tri=False)
+        res.append(v[:, :A.shape[1]])
+        bpy.data.objects.remove(o)
+    return (res[0], f) + tuple(r if r.shape[1] > 1 else r[:, 0] for r in res[1:])
+
+
+# ---------- быстрый показ: Cycles на процессоре ----------
+def render(parts, path, views=((0, 8),), size=(700, 1400), center=(0, 0, .82), span=1.75, samples=24, flat=False, color=(.42, .46, .52), black=False):
+    """parts: список (V, F[, цвет]). views: (поворот вокруг z в градусах, наклон камеры). Картинки кладутся рядом в одну."""
+    bpy = bl_reset()
+    sc = bpy.context.scene
+    sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'
+    sc.cycles.samples = samples; sc.cycles.use_denoising = True; sc.cycles.max_bounces = 3
+    sc.render.threads_mode = 'FIXED'; sc.render.threads = 3
+
+    def mat(c, rough=.6):
+        m = bpy.data.materials.new('m'); m.use_nodes = True
+        b = m.node_tree.nodes['Principled BSDF']
+        if black:
+            m.node_tree.nodes.remove(b)
+            e = m.node_tree.nodes.new('ShaderNodeEmission'); e.inputs[0].default_value = (0, 0, 0, 1)
+            m.node_tree.links.new(e.outputs[0], m.node_tree.nodes['Material Output'].inputs[0])
+        else:
+            b.inputs['Base Color'].default_value = (*c, 1); b.inputs['Roughness'].default_value = rough
+        return m
+    root = bpy.data.objects.new('root', None); sc.collection.objects.link(root)
+    for p in parts:
+        V, F = p[0], p[1]
+        o = bl_mesh('p', V, np.asarray(F), not flat)
+        o.data.materials.append(mat(p[2] if len(p) > 2 else color))
+        o.parent = root
+    w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True
+    w.node_tree.nodes['Background'].inputs[0].default_value = (1, 1, 1, 1) if black else (.05, .06, .08, 1)
+    cam = bpy.data.cameras.new('c'); cam.type = 'ORTHO'; cam.ortho_scale = span
+    co = bpy.data.objects.new('c', cam); sc.collection.objects.link(co); sc.camera = co
+    import mathutils
+
+    def light(loc, col, e, sz):
+        l = bpy.data.lights.new('l', 'AREA'); l.energy = e; l.color = col; l.size = sz
+        o = bpy.data.objects.new('l', l); sc.collection.objects.link(o); o.location = loc
+        o.rotation_euler = (mathutils.Vector(center) - o.location).to_track_quat('-Z', 'Y').to_euler()
+        o.parent = co
+        o.matrix_parent_inverse = mathutils.Matrix()
+        return o
+    k = 1
+    # свет привязан к камере: сверху слева основной, справа тёплый, сзади контровой
+    L = [((-2.2, 1.5, 4.5), (.85, .92, 1), 420 * k, 1.6), ((2.6, .4, 3.5), (1, .7, .45), 160 * k, 2.5), ((.5, 2.5, -3.5), (.7, .8, 1), 250 * k, 2)]
+    sc.render.resolution_x, sc.render.resolution_y = size
+    sc.view_settings.view_transform = 'Standard'
+    sc.render.image_settings.file_format = 'PNG'
+    from PIL import Image
+    ims = []
+    for i, (az, el) in enumerate(views):
+        root.rotation_euler = (0, 0, np.radians(180 - az))
+        e = np.radians(el)
+        co.location = (center[0], center[1] - 6 * np.cos(e), center[2] + 6 * np.sin(e)); co.rotation_euler = (np.pi / 2 - e, 0, 0)
+        if not black and i == 0:
+            for loc, col, en, sz in L:
+                l = bpy.data.lights.new('l', 'AREA'); l.energy = en; l.color = col; l.size = sz
+                o = bpy.data.objects.new('l', l); sc.collection.objects.link(o)
+                o.location = (center[0] + loc[0], center[1] - loc[2], center[2] + loc[1])
+                o.rotation_euler = (mathutils.Vector(center) - o.location).to_track_quat('-Z', 'Y').to_euler()
+        f = str(path) + f'.{i}.png'
+        sc.render.filepath = f
+        bpy.ops.render.render(write_still=True)
+        ims.append(Image.open(f).convert('RGB'))
+    W = sum(i.width for i in ims)
+    out = Image.new('RGB', (W, ims[0].height)); x = 0
+    for i in ims:
+        out.paste(i, (x, 0)); x += i.width
+    out.save(path)
+    for i in range(len(views)):
+        Path(str(path) + f'.{i}.png').unlink()
+
+
+# ---------- воксели: где камень, расстояние до поверхности ----------
+class Grid:
+    """Ровная решётка над статуей. Центры ячеек: lo + (i + ½)·h."""
+
+    def __init__(self, lo=(-.5, -.5, -.012), hi=(.5, .5, 1.66), h=.003):
+        self.lo, self.h = np.array(lo, float), float(h)
+        self.n = np.ceil((np.array(hi) - self.lo) / h).astype(int)
+
+    def solid(self, V, T):
+        """Камень там, куда луч снизу вошёл в сетку больше раз, чем вышел. Части могут пересекаться, каждая должна быть замкнута и вывернута наружу."""
+        h, n = self.h, self.n
+        P = (np.asarray(V, float) - self.lo) / h - .5 + np.array([1.37e-5, 2.91e-5, 0])     # сдвиг, чтобы лучи не попадали точно в рёбра
+        A, B, C = P[T[:, 0]], P[T[:, 1]], P[T[:, 2]]
+        area = (B[:, 0] - A[:, 0]) * (C[:, 1] - A[:, 1]) - (B[:, 1] - A[:, 1]) * (C[:, 0] - A[:, 0])
+        ok = np.abs(area) > 1e-12
+        A, B, C, area = A[ok], B[ok], C[ok], area[ok]
+        lo = np.maximum(np.ceil(np.minimum(np.minimum(A, B), C)[:, :2]), 0).astype(int)
+        hi = np.minimum(np.floor(np.maximum(np.maximum(A, B), C)[:, :2]), n[:2] - 1).astype(int)
+        cnt = hi - lo + 1
+        acc = np.zeros(n + [0, 0, 1], np.int16)
+
+        def hit(sel, X, Y):
+            a, b, c, ar = A[sel], B[sel], C[sel], area[sel]
+            w0 = ((b[:, 0] - X) * (c[:, 1] - Y) - (b[:, 1] - Y) * (c[:, 0] - X)) / ar
+            w1 = ((c[:, 0] - X) * (a[:, 1] - Y) - (c[:, 1] - Y) * (a[:, 0] - X)) / ar
+            w2 = 1 - w0 - w1
+            m = (w0 >= 0) & (w1 >= 0) & (w2 >= 0)
+            z = w0 * a[:, 2] + w1 * b[:, 2] + w2 * c[:, 2]
+            k = np.clip(np.ceil(z[m]).astype(int), 0, n[2])
+            np.add.at(acc, (X[m], Y[m], k), np.where(ar[m] > 0, -1, 1).astype(np.int16))   # нормаль вверх — луч выходит
+        small = (cnt.max(1) <= 6) & (cnt.min(1) > 0)
+        idx = np.nonzero(small)[0]
+        for di in range(6):
+            for dj in range(6):
+                s = idx[(cnt[idx, 0] > di) & (cnt[idx, 1] > dj)]
+                if len(s):
+                    hit(s, lo[s, 0] + di, lo[s, 1] + dj)
+        for t in np.nonzero(~small & (cnt.min(1) > 0))[0]:
+            X, Y = np.meshgrid(np.arange(lo[t, 0], hi[t, 0] + 1), np.arange(lo[t, 1], hi[t, 1] + 1), indexing='ij')
+            hit(np.full(X.size, t), X.ravel(), Y.ravel())
+        return np.cumsum(acc, 2, dtype=np.int16)[:, :, :-1] > 0
+
+    def sdf(self, occ, V=None, T=None, blur=.6):
+        """Расстояние со знаком (внутри минус), в единицах статуи. Если дана сетка — возле поверхности расстояние точное, без ступенек."""
+        from scipy.ndimage import distance_transform_edt, gaussian_filter
+        d = distance_transform_edt(~occ).astype(np.float32) - distance_transform_edt(occ).astype(np.float32)
+        d = (d - np.sign(d) * .5) * self.h
+        if V is not None:
+            from scipy.spatial import cKDTree
+            P = scatter(V, T, 12 / self.h ** 2)
+            P = P[np.abs(self.at(d, P)) < 1.3 * self.h]          # только наружная поверхность: стенки внутри камня не считаются
+            idx = np.nonzero(np.abs(d) < 3.2 * self.h)
+            c = (np.stack(idx, 1) + .5) * self.h + self.lo
+            r = cKDTree(P).query(c, workers=3)[0].astype(np.float32)
+            d[idx] = np.where(r < 4 * self.h, np.sign(d[idx]) * r, d[idx])
+        return gaussian_filter(d, blur) if blur else d
+
+    def filled(self, occ, close=0):
+        """Сплошной камень: всё, куда снаружи не добраться, заливается. close — щели уже 2·close (в единицах статуи) тоже считаются закрытыми."""
+        from scipy.ndimage import label, distance_transform_edt
+        air = ~occ
+        if close:
+            air = distance_transform_edt(air) * self.h > close                 # воздух, отступивший от камня
+        lab, _ = label(air)
+        out = lab == lab[0, 0, -1]
+        if close:
+            out = distance_transform_edt(~out) * self.h <= close               # вернуть отступ
+            out &= ~occ
+        return ~out
+
+    def at(self, field, p, order=1):
+        from scipy.ndimage import map_coordinates
+        q = ((np.asarray(p, float) - self.lo) / self.h - .5).T
+        return map_coordinates(field, q, order=order, mode='nearest')
+
+    def grad(self, field, p, e=None):
+        e = e or self.h
+        g = np.stack([self.at(field, p + np.eye(3)[i] * e) - self.at(field, p - np.eye(3)[i] * e) for i in range(3)], -1)
+        return unit(g)
+
+    def push_out(self, field, p, margin, rounds=6):
+        """Вытолкнуть точки из камня: после этого до поверхности не меньше margin."""
+        p = np.array(p, float)
+        for _ in range(rounds):
+            d = self.at(field, p)
+            m = d < margin
+            if not m.any():
+                break
+            p[m] += self.grad(field, p[m]) * (margin - d[m])[:, None] * .9
+        return p
+
+    def mesh(self, field, level=0.0):
+        """Поверхность уровня (марширующие кубы)."""
+        from skimage.measure import marching_cubes
+        v, f, _, _ = marching_cubes(field, level)
+        return (v + .5) * self.h + self.lo, f.astype(np.int32)                 # обход — наружу, когда внутри минус
+
+
+# ---------- ткань ----------
+def tube(rings):
+    """Кольца точек (кольца × точек в кольце × 3) → вершины и четырёхугольники замкнутой по кругу трубы."""
+    m, n = rings.shape[:2]
+    i, j = np.meshgrid(np.arange(m - 1), np.arange(n), indexing='ij')
+    a = i * n + j; b = i * n + (j + 1) % n
+    F = np.stack([a, b, b + n, a + n], -1).reshape(-1, 4)
+    return rings.reshape(-1, 3), F.astype(np.int32)
+
+
+def outward(V, F):
+    """Развернуть грани наружу (по знаку объёма; для трубы и другой почти замкнутой фигуры тоже годится)."""
+    T = tris_of(F) if not isinstance(F, np.ndarray) or F.shape[1] != 3 else F
+    vol = np.einsum('ij,ij->', V[T[:, 0]], np.cross(V[T[:, 1]], V[T[:, 2]]))
+    return F if vol > 0 else F[:, ::-1].copy()
+
+
+def bezier_corner(A, B, C, r, n=9):
+    """Ломаная A–B–C со скруглённым углом: точки и накопленная длина."""
+    a, c = B + unit(A - B) * r, B + unit(C - B) * r
+    t = np.linspace(0, 1, n)[:, None]
+    arc = (1 - t) ** 2 * a + 2 * t * (1 - t) * B + t ** 2 * c
+    P = np.concatenate([[A], arc, [C]])
+    return P, np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))])
+
+
+def along(P, S, s):
+    """Точка и касательная на ломаной (P — точки, S — длины) в местах s (можно за концами — продолжается прямо)."""
+    i = np.clip(np.searchsorted(S, s) - 1, 0, len(S) - 2)
+    t = unit(P[i + 1] - P[i])
+    # касательная меняется плавно: между серединами отрезков
+    mid = (S[:-1] + S[1:]) / 2
+    T = unit(P[1:] - P[:-1])
+    tan = unit(np.stack([np.interp(s, mid, T[:, k]) for k in range(3)], -1))
+    return P[i] + t * (s - S[i])[:, None], tan
+
+
+def sweep(path, nrm, section):
+    """Протянуть сечение вдоль пути. path — точки, nrm — «верх» в каждой точке, section(i) → точки сечения (вбок, вверх) замкнутым контуром.
+    Возвращает V, треугольники (замкнуто, с торцами), развёртку (вбок, вдоль)."""
+    path = np.asarray(path, float)
+    t = unit(np.gradient(path, axis=0))
+    b = unit(np.cross(t, nrm)); n = np.cross(b, t)
+    S = np.cumsum(np.concatenate([[0], np.linalg.norm(np.diff(path, axis=0), axis=1)]))
+    rings, uv = [], []
+    for i in range(len(path)):
+        q = np.asarray(section(i), float)
+        rings.append(path[i] + b[i] * q[:, :1] + n[i] * q[:, 1:2])
+        uv.append(np.stack([q[:, 0], np.full(len(q), S[i])], 1))
+    rings = np.array(rings); m, k = rings.shape[:2]
+    V, F = tube(rings)
+    T = tris_of(F)
+    caps = [[0, j + 1, j] for j in range(1, k - 1)] + [[(m - 1) * k, (m - 1) * k + j, (m - 1) * k + j + 1] for j in range(1, k - 1)]
+    T = np.concatenate([T, np.array(caps, np.int32)])
+    return V, outward(V, T), np.concatenate(uv)
+
+
+def sheet(grid):
+    """Полотно (строк × столбцов × 3) → вершины и четырёхугольники."""
+    m, n = grid.shape[:2]
+    i, j = np.meshgrid(np.arange(m - 1), np.arange(n - 1), indexing='ij')
+    a = i * n + j
+    F = np.stack([a, a + 1, a + n + 1, a + n], -1).reshape(-1, 4)
+    return grid.reshape(-1, 3), F.astype(np.int32)
+
+
+def cloth_sim(V, F, pin, colliders, frames=60, rest=None, self_col=True, keep=(), **kw):
+    """Симуляция ткани Blender. V, F — полотно (четырёхугольники), pin — вес закрепления по вершинам,
+    colliders — список (V, F) неподвижных тел, rest — форма покоя (длины нитей берутся из неё).
+    kw: mass, tension, shear, bending, damping, dist (зазор до тела), quality, gravity, friction. Возвращает места вершин в конце (и в кадрах keep)."""
+    bpy = bl_reset()
+    sc = bpy.context.scene
+    sc.frame_start, sc.frame_end = 1, frames
+    sc.gravity = (0, 0, -9.81 * kw.get('gravity', 1))
+    for cv, cf in colliders:
+        c = bl_mesh('col', cv, np.asarray(cf))
+        c.modifiers.new('c', 'COLLISION')
+        c.collision.thickness_outer = kw.get('thick', .004); c.collision.thickness_inner = .01
+        c.collision.cloth_friction = kw.get('friction', 15); c.collision.damping = .5
+    o = bl_mesh('cloth', V, F)
+    g = o.vertex_groups.new(name='pin')
+    for i in np.nonzero(pin > 0)[0]:
+        g.add([int(i)], float(pin[i]), 'REPLACE')
+    if rest is not None:
+        o.shape_key_add(name='Basis')
+        k = o.shape_key_add(name='rest')
+        k.data.foreach_set('co', np.asarray(rest, np.float32).ravel())
+    m = o.modifiers.new('cloth', 'CLOTH')
+    s = m.settings
+    s.quality = kw.get('quality', 8)
+    s.mass = kw.get('mass', .3)
+    s.tension_stiffness = s.compression_stiffness = kw.get('tension', 20)
+    s.shear_stiffness = kw.get('shear', 6)
+    s.bending_stiffness = kw.get('bending', 1.0)
+    s.tension_damping = s.compression_damping = s.shear_damping = kw.get('damping', 12)
+    s.bending_damping = .5
+    s.air_damping = kw.get('air', 2.5)
+    s.vertex_group_mass = 'pin'; s.pin_stiffness = 1
+    if rest is not None:
+        s.rest_shape_key = o.data.shape_keys.key_blocks['rest']
+    c = m.collision_settings
+    c.use_collision = True; c.collision_quality = kw.get('cq', 4); c.distance_min = kw.get('dist', .005)
+    c.use_self_collision = self_col; c.self_distance_min = kw.get('self_dist', .004); c.self_friction = 8
+    m.point_cache.frame_start, m.point_cache.frame_end = 1, frames
+    out = {}
+    t = time.time(); last = np.asarray(V, float)
+    for f in range(1, frames + 1):
+        sc.frame_set(f)
+        if f in keep or f == frames or f % 5 == 0:
+            now = bl_read(o)[0]
+            if f in keep or f == frames:
+                out[f] = now
+            if f % 5 == 0:
+                mv = np.linalg.norm(now - last, axis=1)                # насколько ткань ещё движется
+                log('  кадр', f, round(time.time() - t), 'с, сдвиг за 5 кадров: средний', round(float(mv.mean()), 4), 'наибольший', round(float(mv.max()), 4))
+                last = now
+    return out if keep else out[frames]
+
+
+def thicken(V, F, t, attrs=(), levels=1):
+    """Заморозить ткань: сгладить делением и дать толщину t внутрь (против нормали), края закрыть.
+    Возвращает V, треугольники, признаки по вершинам и отметку внутренней стороны."""
+    r = subdivide(V, F, levels, attrs) if levels else (np.asarray(V, float), F) + tuple(attrs)
+    V = r[0]; T = tris_of(r[1])
+    N = vert_normals(V, T)
+    for _ in range(2):                                             # нормали чуть сгладить: в острых складках изнанка не выворачивается
+        A = np.zeros_like(N)
+        for i, j in ((0, 1), (1, 2), (2, 0)):
+            np.add.at(A, T[:, i], N[T[:, j]]); np.add.at(A, T[:, j], N[T[:, i]])
+        N = unit(N + .5 * unit(A))
+    n = len(V)
+    V2 = np.concatenate([V, V - N * t])
+    E = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]])
+    key = np.sort(E, 1); key = key[:, 0].astype(np.int64) * n + key[:, 1]
+    u, cnt = np.unique(key, return_counts=True)
+    rim = E[np.isin(key, u[cnt == 1])]                             # краевые рёбра в порядке обхода своей грани
+    a, b = rim[:, 0], rim[:, 1]
+    T2 = np.concatenate([T, T[:, ::-1] + n, np.stack([b, a, a + n], 1), np.stack([b, a + n, b + n], 1)])
+    inner = np.arange(2 * n) >= n
+    return (V2, T2.astype(np.int32)) + tuple(np.concatenate([x, x]) for x in r[2:]) + (inner,)
+
+
+# ---------- твёрдые детали формулой ----------
+def sdf_mesh(fn, lo, hi, h, chunk=400000):
+    """Поверхность fn(p) = 0 (внутри минус) на решётке с шагом h: вершины и треугольники."""
+    from skimage.measure import marching_cubes
+    lo, hi = np.array(lo, float), np.array(hi, float)
+    n = np.ceil((hi - lo) / h).astype(int) + 1
+    ax = [lo[i] + np.arange(n[i]) * h for i in range(3)]
+    P = np.stack(np.meshgrid(*ax, indexing='ij'), -1).reshape(-1, 3)
+    d = np.concatenate([fn(P[i:i + chunk]) for i in range(0, len(P), chunk)]).reshape(n)
+    v, f, _, _ = marching_cubes(d.astype(np.float32), 0)
+    return v * h + lo, f.astype(np.int32)
+
+
+def lathe(profile, seg=128):
+    """Тело вращения по ломаной (r, z) снизу вверх; концы на оси. Грани острые."""
+    pr = np.asarray(profile, float)
+    a = np.linspace(0, 2 * np.pi, seg, endpoint=False)
+    V = np.stack([pr[:, None, 0] * np.cos(a)[None], pr[:, None, 0] * np.sin(a)[None], np.broadcast_to(pr[:, None, 1], (len(pr), seg))], -1)
+    V, F = tube(V)
+    return V, outward(V, tris_of(F))
+
+
+def pedestal(R=.37, top=TOP):
+    """Круглый ступенчатый постамент: плита, выкружка, вал, верхняя плита."""
+    k = top / .19
+    pr = [(0, 0), (R, 0), (R, .050), (R - .012, .058), (R - .034, .064), (R - .046, .078), (R - .046, .090), (R - .030, .096),
+          (R - .020, .108), (R - .020, .122), (R - .030, .134), (R - .046, .140), (R - .046, .150), (R - .034, .154), (R - .034, .182), (R - .040, .19), (0, .19)]
+    return lathe([(r, z * k) for r, z in pr])
+
+
+# ---------- шум для камня ----------
+def _hash(ix, iy, iz, seed):
+    h = (ix * 374761393 + iy * 668265263 + iz * 2147483647 + seed * 1274126177) & 0xffffffff
+    h = ((h ^ (h >> 13)) * 1274126177) & 0xffffffff
+    return ((h ^ (h >> 16)) & 0xffffff) / float(0x1000000)
+
+
+def vnoise(p, f, seed=0):
+    """Плавный шум 0…1 в точках p с частотой f (ячеек на единицу длины)."""
+    q = np.asarray(p, np.float64) * f
+    i = np.floor(q).astype(np.int64); t = q - i; t = t * t * (3 - 2 * t)
+    out = 0
+    for dx in (0, 1):
+        for dy in (0, 1):
+            for dz in (0, 1):
+                w = (t[:, 0] if dx else 1 - t[:, 0]) * (t[:, 1] if dy else 1 - t[:, 1]) * (t[:, 2] if dz else 1 - t[:, 2])
+                out = out + w * _hash(i[:, 0] + dx, i[:, 1] + dy, i[:, 2] + dz, seed)
+    return out
+
+
+def fbm(p, f, octaves=4, seed=0, gain=.5):
+    a, s, out = 1.0, 0.0, 0
+    for o in range(octaves):
+        out = out + a * vnoise(p, f * 2 ** o, seed + o * 17); s += a; a *= gain
+    return out / s
+
+
+def worley(p, f, seed=0):
+    """Расстояния до ближайшего и второго зерна (в долях ячейки): по разности видны границы ячеек — трещины."""
+    from scipy.spatial import cKDTree
+    rng = np.random.default_rng(seed)
+    lo, hi = p.min(0) - 1 / f, p.max(0) + 1 / f
+    n = max(8, int(np.prod((hi - lo) * f)))
+    d, _ = cKDTree(rng.random((n, 3)) * (hi - lo) + lo).query(p, k=2, workers=3)
+    return d[:, 0] * f, d[:, 1] * f
+
+
+# ---------- лёгкая модель: упростить и развернуть ----------
+def decimate_uv(V, T, tris, keep=None, dense=None, angle=62, margin=.003, keep_factor=1e-4):
+    """Упростить сетку до tris треугольников и развернуть. keep — вес вершин 0…1: где больше, там треугольники берегутся;
+    dense — во сколько раз плотнее карта в этом месте. Возвращает V, T и развёртку по углам треугольников (M × 3 × 2)."""
+    from scipy.spatial import cKDTree
+    bpy = bl_reset()
+    o = bl_mesh('low', V, np.asarray(T))
+    bl_active(o)
+    d = o.modifiers.new('d', 'DECIMATE')
+    d.ratio = tris / len(T); d.use_collapse_triangulate = True
+    if keep is not None:
+        g = o.vertex_groups.new(name='keep')
+        for w in np.unique(np.round(keep, 2)):
+            g.add(np.nonzero(np.round(keep, 2) == w)[0].tolist(), float(w), 'REPLACE')
+        d.vertex_group = 'keep'; d.invert_vertex_group = True; d.vertex_group_factor = keep_factor
+    bpy.ops.object.modifier_apply(modifier='d')
+    me = o.data
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.uv.smart_project(angle_limit=np.radians(angle), island_margin=margin, area_weight=.3)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    if dense is not None:
+        from bpy_extras import mesh_utils
+        co = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', co); co = co.reshape(-1, 3)
+        w = np.asarray(dense)[cKDTree(V).query(co, workers=3)[1]]
+        uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers[0].uv.foreach_get('vector', uv); uv = uv.reshape(-1, 2)
+        lv = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', lv)
+        for isl in mesh_utils.mesh_linked_uv_islands(me):
+            li = np.array([l for p in isl for l in me.polygons[p].loop_indices])
+            k = float(np.sqrt(w[lv[li]].mean()))
+            c = uv[li].mean(0)
+            uv[li] = c + (uv[li] - c) * k
+        me.uv_layers[0].uv.foreach_set('vector', uv.ravel())
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.uv.select_all(action='SELECT')
+    bpy.ops.uv.pack_islands(margin=margin * 1.3, rotate=True, scale=True)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    me.calc_loop_triangles()
+    nt = len(me.loop_triangles)
+    vi, li = np.empty(nt * 3, np.int32), np.empty(nt * 3, np.int32)
+    me.loop_triangles.foreach_get('vertices', vi); me.loop_triangles.foreach_get('loops', li)
+    co = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', co); co = co.reshape(-1, 3).astype(np.float64)
+    uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers[0].uv.foreach_get('vector', uv); uv = uv.reshape(-1, 2)
+    return co, vi.reshape(-1, 3), np.clip(uv[li].reshape(-1, 3, 2), 0, 1)
+
+
+# ---------- запекание ----------
+def raster(UV, size):
+    """Развёртка (M × 3 × 2) → для каждой точки карты номер треугольника (−1 — пусто) и веса его углов. Строка 0 — низ карты."""
+    tri = np.full((size, size), -1, np.int32)
+    bar = np.zeros((size, size, 3), np.float32)
+    inner = np.zeros((size, size), bool)
+    Q = UV * size - .5
+    for t in range(len(Q)):
+        a, b, c = Q[t]
+        den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+        if abs(den) < 1e-9:
+            continue
+        lo = np.maximum(np.floor(Q[t].min(0) - 1).astype(int), 0); hi = np.minimum(np.ceil(Q[t].max(0) + 1).astype(int), size - 1)
+        X, Y = np.meshgrid(np.arange(lo[0], hi[0] + 1), np.arange(lo[1], hi[1] + 1))
+        w0 = ((b[1] - c[1]) * (X - c[0]) + (c[0] - b[0]) * (Y - c[1])) / den
+        w1 = ((c[1] - a[1]) * (X - c[0]) + (a[0] - c[0]) * (Y - c[1])) / den
+        w2 = 1 - w0 - w1
+        e = .75 / max(np.sqrt(abs(den)), .75)                    # запас в полточки за край
+        ins = (w0 >= 0) & (w1 >= 0) & (w2 >= 0)
+        m = ((w0 >= -e) & (w1 >= -e) & (w2 >= -e) & ~inner[Y, X]) | ins
+        tri[Y[m], X[m]] = t
+        bar[Y[m], X[m]] = np.stack([w0[m], w1[m], w2[m]], -1)
+        inner[Y[ins], X[ins]] = True
+    return tri, bar
+
+
+def nearest_on(Vh, Th, P):
+    """Ближайшая точка тяжёлой сетки для каждой точки P: место, номер треугольника, веса углов."""
+    from mathutils.bvhtree import BVHTree
+    bvh = BVHTree.FromPolygons(Vh.tolist(), Th.tolist())
+    loc = np.empty((len(P), 3)); idx = np.empty(len(P), np.int64)
+    fn = bvh.find_nearest
+    for i, p in enumerate(P.tolist()):
+        r = fn(p)
+        loc[i] = r[0]; idx[i] = r[2]
+    a, b, c = Vh[Th[idx, 0]], Vh[Th[idx, 1]], Vh[Th[idx, 2]]
+    v0, v1, v2 = b - a, c - a, loc - a
+    d00, d01, d11 = (v0 * v0).sum(1), (v0 * v1).sum(1), (v1 * v1).sum(1)
+    d20, d21 = (v2 * v0).sum(1), (v2 * v1).sum(1)
+    den = np.maximum(d00 * d11 - d01 * d01, 1e-30)
+    v = (d11 * d20 - d01 * d21) / den; w = (d00 * d21 - d01 * d20) / den
+    return loc, idx, np.clip(np.stack([1 - v - w, v, w], 1), 0, 1)
+
+
+def carve(P, N, h, mask, strength=1.0):
+    """Нормали с резьбой: P, N — места и нормали по точкам карты, h — высота рельефа в единицах статуи.
+    Уклон считается по соседним точкам карты; через край острова — односторонне."""
+    S = P.shape[0]
+    out = N.copy()
+    def diff(A, axis):
+        f = np.roll(A, -1, axis) - A; b = A - np.roll(A, 1, axis)
+        okf = mask & np.roll(mask, -1, axis); okb = mask & np.roll(mask, 1, axis)
+        return f, b, okf, okb
+    Pu = diff(P, 1); Pv = diff(P, 0); hu = diff(h, 1); hv = diff(h, 0)
+    def pick(Dp, Dh):
+        f, b, okf, okb = Dp; hf, hb = Dh[0], Dh[1]
+        lim = 6 * np.median(np.linalg.norm(f[okf], axis=1))             # через шов острова соседи далеко
+        okf = okf & (np.linalg.norm(f, axis=-1) < lim); okb = okb & (np.linalg.norm(b, axis=-1) < lim)
+        both = okf & okb
+        dp = np.where(both[..., None], (f + b) / 2, np.where(okf[..., None], f, np.where(okb[..., None], b, 0)))
+        dh = np.where(both, (hf + hb) / 2, np.where(okf, hf, np.where(okb, hb, 0)))
+        return dp, dh, okf | okb
+    a, ha, oka = pick(Pu, hu); b, hb_, okb = pick(Pv, hv)
+    ok = oka & okb & mask
+    aa, ab, bb = (a * a).sum(-1), (a * b).sum(-1), (b * b).sum(-1)
+    den = aa * bb - ab * ab
+    ok &= den > 1e-24
+    den = np.where(ok, den, 1)
+    c1 = (bb * ha - ab * hb_) / den; c2 = (aa * hb_ - ab * ha) / den
+    g = c1[..., None] * a + c2[..., None] * b
+    g = g - N * (g * N).sum(-1, keepdims=True)
+    out[ok] = unit(N[ok] - strength * g[ok])
+    return out
+
+
+def spread(A, mask):
+    """Залить пустые места карты ближайшими значениями — чтобы на швах не было каймы."""
+    from scipy.ndimage import distance_transform_edt
+    i = distance_transform_edt(~mask, return_distances=False, return_indices=True)
+    return A[i[0], i[1]]
+
+
+def save_map(A, path, **kw):
+    """Карта 0…1 (строка 0 — низ) → файл картинки."""
+    from PIL import Image
+    Image.fromarray(np.round(np.clip(A, 0, 1) * 255).astype(np.uint8)[::-1]).save(path, **kw)
+
+
+# ---------- обломки и упаковка ----------
+def shatter(V, T, UV, grid, field, count, seed=5, top=TOP):
+    """Расколоть статую по ячейкам Вороного: наружная сторона сохраняет развёртку, сколы закрываются.
+    Возвращает куски (треугольники, развёртка, отметка скола, объём), крупные первыми."""
+    import bpy, bmesh
+    rng = np.random.default_rng(seed)
+    lo, hi = V.min(0), V.max(0)
+    c = rng.random((80000, 3)) * (hi - lo) + lo
+    c = c[grid.at(field, c) < -.012]
+    up, down = c[c[:, 2] > top], c[c[:, 2] <= top]
+
+    def far(pts, n):
+        s = [pts[rng.integers(len(pts))]]
+        for _ in range(n - 1):
+            d = np.min([np.linalg.norm(pts - q, axis=1) for q in s], 0) * (.45 + .55 * rng.random(len(pts)))
+            s.append(pts[d.argmax()])
+        return s
+    seeds = np.array(far(up, count - 4) + far(down, 4))
+    bl_reset()
+    me = bpy.data.meshes.new('s')
+    me.from_pydata(V.tolist(), [], T.tolist())
+    uvl = me.uv_layers.new(name='uv')
+    uvl.uv.foreach_set('vector', np.asarray(UV, np.float32).ravel())
+    src = bmesh.new(); src.from_mesh(me)
+    out = []
+    for i, s in enumerate(seeds):
+        b = src.copy()
+        for j in np.argsort(np.linalg.norm(seeds - s, axis=1))[1:]:
+            if not b.faces:
+                break
+            mid, n = (seeds[j] + s) / 2, seeds[j] - s
+            r = bmesh.ops.bisect_plane(b, geom=b.verts[:] + b.edges[:] + b.faces[:], plane_co=mid, plane_no=n, clear_outer=True, dist=1e-6)
+            cut = [e for e in r['geom_cut'] if isinstance(e, bmesh.types.BMEdge) and e.is_valid and e.is_boundary]
+            if cut:
+                nn = n / np.linalg.norm(n)
+                f = bmesh.ops.triangle_fill(b, edges=cut, use_beauty=True, normal=tuple(nn))
+                for q in f['geom']:
+                    if isinstance(q, bmesh.types.BMFace):
+                        q.material_index = 1
+                        if np.dot(q.normal, nn) < 0:
+                            q.normal_flip()
+        if not b.faces:
+            continue
+        bmesh.ops.triangulate(b, faces=b.faces[:])
+        b.faces.ensure_lookup_table()
+        seen, layer = set(), b.loops.layers.uv.active
+        for f0 in b.faces:                                         # несвязанные куски — отдельные обломки
+            if f0.index in seen:
+                continue
+            st, comp = [f0], []
+            seen.add(f0.index)
+            while st:
+                f = st.pop(); comp.append(f)
+                for e in f.edges:
+                    for q in e.link_faces:
+                        if q.index not in seen:
+                            seen.add(q.index); st.append(q)
+            Tr = np.array([[l.vert.co[:] for l in f.loops] for f in comp], np.float32)
+            U = np.array([[l[layer].uv[:] for l in f.loops] for f in comp], np.float32)
+            M = np.array([f.material_index for f in comp])
+            vol = np.einsum('ij,ij->', Tr[:, 0], np.cross(Tr[:, 1], Tr[:, 2])) / 6
+            if abs(vol) > 1.2e-5:
+                out.append((Tr, U, M, abs(float(vol))))
+        b.free()
+    out.sort(key=lambda t: -t[3])
+    return out
+
+
+def weld(T, U):
+    """Общие вершины: (место, развёртка) → номер."""
+    a = np.concatenate([T.reshape(-1, 3), U.reshape(-1, 2)], 1)
+    k = np.round(a * np.array([31000, 31000, 31000, 65535, 65535])).astype(np.int64)
+    _, first, inv = np.unique(k, axis=0, return_index=True, return_inverse=True)
+    return a[first], inv.reshape(-1)
+
+
+def pack(name, body, parts, maps):
+    """Файл models/<имя>.bin: длина заголовка (uint32), JSON, затем по кускам — места uint16×3, развёртка uint16×2, номера uint16.
+    body и parts: (треугольники M×3×3 в осях статуи, развёртка M×3×2, отметка скола M). maps — имена карт и вид материала, читает js/stone.js."""
+    blob, head = bytearray(), {'parts': []}
+    S = 2.1
+
+    def put(T, U, M, center):
+        T = np.stack([T[..., 0], T[..., 2], -T[..., 1]], -1) - center       # оси игры: y вверх
+        o = np.argsort(M, kind='stable')
+        T, U, M = T[o], U[o], M[o]
+        a, i = weld(T, np.clip(U, 0, 1))
+        assert len(a) < 65536
+        assert np.abs(a[:, :3]).max() < S / 2, 'не помещается в диапазон'
+        q = np.round((a[:, :3] / S + .5) * 65535).astype(np.uint16)
+        w = np.round(a[:, 3:] * 65535).astype(np.uint16)
+        p = {'c': [round(float(x), 5) for x in center], 'v': len(a), 'i': len(i), 'outer': int((M == 0).sum() * 3), 'at': len(blob)}
+        blob.extend(q.tobytes()); blob.extend(w.tobytes()); blob.extend(i.astype(np.uint16).tobytes())
+        while len(blob) % 4:
+            blob.append(0)
+        return p
+    T, U, M = body
+    head['body'] = put(T, U, M, np.array([0, .95, 0]))
+    for T, U, M, vol in parts:
+        P = T.reshape(-1, 3)
+        c = (P.min(0) + P.max(0)) / 2
+        e = P.max(0) - P.min(0)
+        h = put(T, U, M, np.array([c[0], c[2], -c[1]]))
+        h['vol'] = round(vol, 6); h['r'] = round(float(np.linalg.norm(e) / 2), 4); h['h'] = round(float(np.sort(e)[0] / 2), 4)
+        head['parts'].append(h)
+    P = body[0].reshape(-1, 3)
+    head['scale'] = S; head['height'] = round(float(P[:, 2].max()), 4); head['radius'] = round(float(np.hypot(P[:, 0], P[:, 1]).max()), 4)
+    head.update(maps)
+    j = json.dumps(head, separators=(',', ':')).encode()
+    j += b' ' * (-len(j) % 4)
+    (OUT / f'{name}.bin').write_bytes(struct.pack('<I', len(j)) + j + bytes(blob))
+    return head
