@@ -56,6 +56,8 @@ const ok = (cond, what) => { console.log((cond ? '  ✓ ' : '  ✗ ') + what); i
   const extra = FILES.filter((f) => f !== './' && !repo.includes(f));
   ok(lost.length === 0, 'все файлы сайта есть в списке FILES в sw.js' + (lost.length ? ' — нет: ' + lost.join(', ') : ''));
   ok(extra.length === 0, 'в списке FILES нет лишнего' + (extra.length ? ' — лишние: ' + extra.join(', ') : ''));
+  const nested = execFileSync('git', ['ls-files', '-s'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter((l) => l.startsWith('160000')).map((l) => l.split('\t')[1]);
+  ok(nested.length === 0, 'нет вложенных репозиториев: с ними GitHub Pages не соберёт сайт' + (nested.length ? ' — ' + nested.join(', ') : ''));
   const mark = (PAGE.match(RX_META) || [])[2];
   ok(mark && mark === (SW.match(RX_BUILD) || [])[2], `метка в index.html и sw.js одна и та же (${mark})`);
 
