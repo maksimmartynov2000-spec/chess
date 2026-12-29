@@ -608,20 +608,33 @@ class Horse:
         lo[2] -= .12
         return Fn(fn, lo, hi)
 
-    def buckle_at(self):
-        """Место пряжки: где линия нагрудного ремня спереди выходит из груди."""
+    PLAQUE = (.088, .047)              # бляха нагрудного ремня: полуширина и полувысота
+
+    def plaque_at(self):
+        """Бляха нагрудного ремня: середина лицевой плоскости и оси (наружу, вбок, вверх по ремню). Плоскость — перед самой выпуклой точкой груди
+        под бляхой: грудные мышцы под ней не выпирают двумя буграми."""
         dr = np.array([.842, 0, -.539])
         s_ = np.linspace(.3, -.2, 200)
-        pts = np.array([self.tw(self.STRAP_A + dr * x) for x in s_])
-        d = self.trunk_s(pts.astype(F))
-        i = int(np.argmax(d < self.STRAP))
-        return pts[i], self.td(dr)
+        best = -9.
+        for y in (0, .03, .06, .08):
+            pts = np.array([self.tw(self.STRAP_A + [0, y, 0] + dr * x) for x in s_])
+            d = self.trunk_s(pts.astype(F))
+            best = max(best, float(s_[int(np.argmax(d < self.STRAP))]))
+        return self.tw(self.STRAP_A + dr * (best + .006)), self.td(dr), np.array([0, 1., 0]), self.td(self.STRAP_N)
+
+    def plaque_co(self, p):
+        """Место на бляхе: наружу от лицевой плоскости, вбок, вверх и «расстояние» до её края (минус — внутри)."""
+        c, n, sd, v = self.plaque_at() if not hasattr(self, '_plq') else self._plq
+        self._plq = (c, n, sd, v)
+        q = p - c.astype(F)
+        a, y, t = q @ n.astype(F), q @ sd.astype(F), q @ v.astype(F)
+        W, Hh = self.PLAQUE
+        e = ((np.abs(y) / F(W)) ** 4 + (np.abs(t) / F(Hh)) ** 4) ** F(.25) - 1
+        return a, y, t, e * F(Hh)
 
     def strap(self):
-        """Ремни поверх попоны: нагрудный с зубцами-подвесками и круглой пряжкой уходит под седло; подхвостный — по крупу от седла к хвосту."""
+        """Ремни поверх попоны: нагрудный с зубцами-подвесками и одной плоской бляхой спереди уходит под седло; подхвостный — по крупу от седла к хвосту."""
         T = self.trunk_s
-        bc, bd = self.buckle_at()
-        bk = Ell(bc, (.016, .052, .052), bd)
 
         def fn(p):
             d = T(p); c = self.can(p)
@@ -630,8 +643,10 @@ class Horse:
             tab = tri(a * F(16 / (2 * np.pi)) + F(.5)) * (F(1) - smooth_(np.abs(a), 1.0, 1.25))
             br = np.maximum(np.maximum(d - F(self.STRAP), inner), np.maximum(np.maximum(v - F(.026), (F(-.026) - F(.046) * tab - v) * F(.62)), F(-.03) - c[:, 0]))
             cr = np.maximum(np.maximum(d - F(.024), inner), np.maximum(np.maximum(np.abs(c[:, 1]) - F(.021), c[:, 0] + F(.24)), np.maximum(F(-.535) - c[:, 0], F(.80) - c[:, 2])))
-            return np.minimum(np.minimum(br, bk(p)), cr)
-        lo, hi = self.box((-.56, -.24, .45), (.56, .24, 1.04))
+            pa, py, pt, pe = self.plaque_co(p)
+            pl = np.maximum(np.maximum(pe, pa), -(pa + F(.09)))
+            return np.minimum(np.minimum(br, pl), cr)
+        lo, hi = self.box((-.56, -.24, .45), (.60, .24, 1.04))
         return Fn(fn, lo, hi)
 
     def saddle(self):
