@@ -1264,9 +1264,11 @@ def decimate(V, T, tris):
     return v, np.asarray(t, np.int32)
 
 
-def decimate_uv(V, T, tris, keep=None, dense=None, margin=.002, keep_factor=.35):
+def decimate_uv(V, T, tris, keep=None, dense=None, margin=.002, keep_factor=.35, overlap=False):
     """Упростить сетку до tris треугольников и развернуть лоскутами. keep — вес вершин 0…0,9: где больше, там треугольники берегутся;
-    dense — во сколько раз плотнее карта в этом месте. Возвращает V, T и развёртку по углам треугольников (M × 3 × 2)."""
+    dense — во сколько раз плотнее карта в этом месте. overlap — проверить, не лёг ли лоскут сам на себя (обшлаг широкого рукава, край плаща):
+    накрытые треугольники вырезаются в свои лоскуты, иначе одно место карты достаётся двум местам фигуры и на одном из них чужой рисунок.
+    Возвращает V, T и развёртку по углам треугольников (M × 3 × 2)."""
     from scipy.spatial import cKDTree
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
@@ -1314,9 +1316,27 @@ def decimate_uv(V, T, tris, keep=None, dense=None, margin=.002, keep_factor=.35)
         a2 = area2(U); nc = chart.max() + 1
         mean = np.bincount(chart, a2, nc) / np.maximum(np.bincount(chart, a3, nc), 1e-30)
         return (a2 < .2 * mean[chart] * a3) & (a3 > 1e-12)
+    def covered(U):
+        """Треугольники, чьё место на карте занято другим местом фигуры: в их точках карты хозяин — чужой треугольник, далёкий в пространстве."""
+        size = 1024
+        tri, bar = raster(U, size)
+        me_ = np.arange(len(tv)); out = np.zeros(len(tv), bool)
+        for w in ((1 / 3, 1 / 3, 1 / 3), (.6, .2, .2), (.2, .6, .2), (.2, .2, .6)):
+            w = np.array(w)
+            ij = np.clip(np.round((U * w[None, :, None]).sum(1) * size - .5).astype(int), 0, size - 1)
+            t = tri[ij[:, 1], ij[:, 0]]; b = bar[ij[:, 1], ij[:, 0]]
+            tt = np.where(t >= 0, t, 0)
+            far = np.linalg.norm(np.einsum('nk,nkj->nj', b, co[tv[tt]]) - (co[tv] * w[None, :, None]).sum(1), axis=1)
+            out |= (t >= 0) & (t != me_) & (b.min(1) > .02) & (far > .008)
+        return out
     U = unwrap(chart)
     for _ in range(3):                                              # сплющенные места вырезать в свои лоскуты и развернуть снова
         bad = squashed(U, chart)
+        if overlap:
+            cov = covered(U)
+            if cov.any():
+                log('  развёртка: лоскут лёг сам на себя,', int(cov.sum()), 'треугольников — режу отдельно')
+            bad = bad | cov
         if not bad.any():
             break
         log('  развёртка: сплющено', int(bad.sum()), 'треугольников — режу отдельно')
@@ -1324,6 +1344,8 @@ def decimate_uv(V, T, tris, keep=None, dense=None, margin=.002, keep_factor=.35)
         ok = lab[PA] == lab[PB]
         chart = connected_components(coo_matrix((np.ones(ok.sum()), (PA[ok], PB[ok])), shape=(len(tv), len(tv))), directed=False)[1]
         U = unwrap(chart)
+    if overlap:
+        log('  развёртка: накрытых треугольников осталось', int(covered(U).sum()))
     bad = squashed(U, chart)
     if bad.any():                                                   # что осталось — каждый треугольник своим лоскутом, без искажений
         t = np.nonzero(bad)[0]
