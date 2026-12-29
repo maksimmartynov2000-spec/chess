@@ -3,7 +3,8 @@ import * as T from '../lib/three.js';
 
 const { Vector3: V3 } = T;
 const POWER = 34;
-export const FLOOR = -.42; // пол зала; доска стоит на помосте, её верх — y = 0
+export const FLOOR = -.42;
+export const EDGE = 4.5; // край каймы доски от середины; поле кончается на 4 // пол зала; доска стоит на помосте, её верх — y = 0
 
 // Развёртка по месту: камни одного размера на всём, что построено
 function worldUV(g, k = .28) {
@@ -52,7 +53,7 @@ const FLAME = {
   fragmentShader: `varying vec2 vUv; uniform float uT, uSeed;
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
-    void main(){ vec2 p = vUv * 2. - 1.; float y = vUv.y;
+    void main(){ vec2 p = vUv * 2. - 1.; float y = clamp(vUv.y, 0., 1.); /* сглаживание берёт точку и чуть за краем: корень из отрицательного давал белую черту */
       float w = (n(vec2(p.x * 2. + uSeed, y * 3. - uT * 2.6)) - .5) * 1.1 + (n(vec2(p.x * 5. + uSeed, y * 6. - uT * 4.4)) - .5) * .5;
       float x = abs(p.x * 1.9 + w * y), wide = .35 + 1.6 * sqrt(y);
       // ширина нигде не доходит до нуля, а верх и края гасятся множителем: за пределами языка — ровно ноль
@@ -136,20 +137,20 @@ export function buildHall(scene, tex, renderer) {
   board.receiveShadow = true; scene.add(board);
 
   // рамка с золотыми буквами
-  const N = 1024, u = N / 9.36, fc = document.createElement('canvas'); fc.width = fc.height = N;
+  const N = 1024, u = N / (2 * EDGE), fc = document.createElement('canvas'); fc.width = fc.height = N;
   { const x = fc.getContext('2d'), rnd = (() => { let s = 5; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
     x.fillStyle = '#1a2234'; x.fillRect(0, 0, N, N);
     for (let i = 0; i < 9000; i++) { x.fillStyle = rnd() < .5 ? 'rgba(120,145,190,.10)' : 'rgba(0,0,10,.16)'; const r = rnd() * 7; x.fillRect(rnd() * N, rnd() * N, r, r * rnd()); }
     const box = (o, w, c) => { x.strokeStyle = c; x.lineWidth = w; x.strokeRect(o * u, o * u, N - 2 * o * u, N - 2 * o * u); };
-    box(.02, 10, '#0a0f1c'); box(.09, 4, '#b98a45'); box(.60, 5, '#b98a45'); box(.665, 5, '#05080f');
+    box(.02, 8, '#0a0f1c'); box(.07, 4, '#b98a45'); box(.445, 4, '#b98a45'); box(.49, 5, '#05080f');
     x.fillStyle = '#d3a55a'; x.font = `600 ${Math.round(u * .36)}px Georgia, "Times New Roman", serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
     for (let i = 0; i < 8; i++) {
-      const p = (.68 + .5 + i) * u, e = .35 * u;
+      const p = (EDGE - 4 + .5 + i) * u, e = .295 * u; // ближе к полю: на телефоне внешний край каймы уходит за экран, а буквы видны
       const put = (t, a, b, r) => { x.save(); x.translate(a, b); x.rotate(r); x.fillText(t, 0, 2); x.restore(); };
       put('abcdefgh'[i], p, N - e, 0); put('abcdefgh'[i], p, e, Math.PI); put(String(8 - i), e, p, 0); put(String(8 - i), N - e, p, Math.PI);
     } }
   const ft = new T.CanvasTexture(fc); ft.colorSpace = T.SRGBColorSpace; ft.anisotropy = 4;
-  const R = 4.68, fg = [];
+  const R = EDGE, fg = [];
   for (let i = 0; i < 4; i++) { // четыре планки, скошенные углы
     const g = new T.BufferGeometry(), y = .015, o = R, n = 4;
     g.setAttribute('position', new T.Float32BufferAttribute([-o, y, o, o, y, o, n, y, n, -n, y, n, -o, y, o, -o, FLOOR + .26, o + .06, o, FLOOR + .26, o + .06, o, y, o, -n, y, n, n, y, n, n, -.02, n, -n, -.02, n], 3));
@@ -191,9 +192,11 @@ export function buildHall(scene, tex, renderer) {
   key.position.set(-8, 12, 1.6); key.target.position.set(0, 0, 0);
   key.castShadow = true;
   Object.assign(key.shadow.camera, { left: -6.6, right: 6.6, top: 6.2, bottom: -6.2, near: 2, far: 24 });
-  key.shadow.bias = -.0006; key.shadow.normalBias = .02; key.shadow.radius = 2.5; key.shadow.intensity = .9;
+  key.shadow.bias = -.0006; key.shadow.normalBias = .045; key.shadow.radius = 2.5; key.shadow.intensity = .9;
   scene.add(key, key.target);
   const warm = new T.DirectionalLight(0xffb27a, .55); warm.position.set(8, 5, -5); scene.add(warm);
+  // Заполняющий свет от зрителя: ключевой скользит по спинам ближнего ряда, и складки гасли до бурых полос
+  const fill = new T.DirectionalLight(0xc9d6ea, 1.3); fill.position.set(-3, 7, 9); scene.add(fill);
 
   // Колонна между глазом и доской тает; своды и рёбра видны только снизу
   const fade = (m, k) => { m.visible = k > .01; const q = m.material; if (q.transparent !== (k < 1)) { q.transparent = k < 1; q.needsUpdate = true; } q.opacity = k; };
@@ -209,7 +212,7 @@ export function buildHall(scene, tex, renderer) {
   };
   // есть ли в кадре живой огонь
   const spot = new T.Vector3(), lit = (cam) => flames.some((m) => m.visible && (spot.copy(m.position).project(cam), Math.abs(spot.x) < 1.05 && Math.abs(spot.y) < 1.1 && spot.z < 1));
-  return { look, lit, flames, warm, update: (dt) => upd.forEach((f) => f(dt)), key, shafts: shm, board, stoneMat: dais.material };
+  return { look, lit, flames, warm, fill, update: (dt) => upd.forEach((f) => f(dt)), key, shafts: shm, board, stoneMat: dais.material };
 }
 
 // Маленький «зал» для отражений в камне: холодный верх, окна, тёплые огни

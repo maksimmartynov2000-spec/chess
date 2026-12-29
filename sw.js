@@ -5,7 +5,7 @@
 //   несколько минут отдают то новые файлы, то прежние. Не сошлось — работает прежняя копия, попробуем в следующий раз.
 // - Копию на устройстве стёрли (целиком или частично) — при открытии с интернетом она докачивается сама (repair).
 // - Когда новая версия включена, страница узнаёт об этом по событию controllerchange (блок «обновление в фоне» в index.html).
-const BUILD = '2026-12-29·d2d32ee0';
+const BUILD = '2026-12-29·1a126ee5';
 // Все файлы сайта, кроме самого sw.js. './' — это index.html. Добавили картинку — впишите: 'img/cat.png'.
 const FILES = [
   './',
@@ -42,6 +42,7 @@ const FILES = [
   'img/board-n.webp',
   'img/floor-c.webp',
   'img/wall-c.webp',
+  'img/grain.webp',
   'img/icon.png',
   'licenses/stockfish-GPL-3.0.txt',
   'licenses/three-MIT.txt',
