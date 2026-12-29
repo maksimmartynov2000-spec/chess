@@ -470,7 +470,7 @@ export class Stage {
     turn(8, 5, -5, this.hall.warm.position); turn(-3, 7, 9, this.hall.fill.position); turn(.85, .25, -.45, shared.fireDir.value).normalize(); this.scene.environmentRotation.y = this.az;
   }
 
-  get home() { return .46; }             // вид для игры: клетки крупные, а фигуры ещё узнаются не только по макушкам
+  get home() { return .54; }             // вид для игры: клетки крупные, а фигуры ещё узнаются не только по макушкам
   get isHome() { return Math.abs(this.pol - this.home) < .03 && Math.abs(this.zoom - 1) < .04 && Math.abs(Math.sin(this.az)) < .04; }
   get isTop() { return this.pol < .3; }
   look({ top, az, zoom = 1, sec = .8 }) {

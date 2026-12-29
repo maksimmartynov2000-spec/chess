@@ -63,7 +63,7 @@ function render() {
   $('#status').textContent = end ? won(result()) : friend ? `Ход: ${NAME[turn].toLowerCase()}` + (check ? ' — шах!' : '') : turn === game.me ? (check ? 'Вам шах! Ваш ход' : 'Ваш ход') : `Ходит ${bot().name}`;
   $('#myInfo').textContent = friend ? 'Партия вдвоём' : `Вы играете за ${me === 'w' ? 'светлых' : 'тёмных'}`;
   const sum = material();
-  for (const [id, c] of [['#foeWon', foe], ['#myWon', me]]) { const t = taken(c), adv = (c === 'w' ? 1 : -1) * sum; $(id).innerHTML = t.got.map((k) => svg(LETTER[k])).join('') + (adv > 0 ? `<i>+${adv}</i>` : ''); }
+  for (const [id, c] of [['#foeWon', foe], ['#myWon', me]]) { const t = taken(c), adv = (c === 'w' ? 1 : -1) * sum; $(id).className = 'won ' + t.foe; $(id).innerHTML = t.got.map((k, i) => `<s${k === t.got[i - 1] ? '' : ' class="g"'}>${svg(LETTER[k])}</s>`).join('') + (adv > 0 ? `<i>+${adv}</i>` : ''); }
   const h = chess.history({ verbose: true }); let s = '';
   for (let i = 0; i < h.length; i += 2) s += `<span>${i / 2 + 1}.&nbsp;<b${i === h.length - 1 ? ' class="now"' : ''}>${ruSan(h[i])}</b>${h[i + 1] ? ` <b${i + 1 === h.length - 1 ? ' class="now"' : ''}>${ruSan(h[i + 1])}</b>` : ''}</span> `;
   $('#moves').innerHTML = s.trim(); $('#moves').scrollLeft = 1e6;
