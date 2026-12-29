@@ -447,7 +447,7 @@ export class Stage {
     shared.fire.value = 1 - .5 * v.topK;
     // отблеск огня всегда за доской от зрителя: за тёмных стороны видны так же ясно, как за светлых
     const ca = Math.cos(this.az), sa = Math.sin(this.az), turn = (x, y, z, to) => to.set(x * ca + z * sa, y, z * ca - x * sa);
-    turn(8, 5, -5, this.hall.warm.position); turn(.85, .25, -.45, shared.fireDir.value).normalize(); this.scene.environmentRotation.y = this.az;
+    turn(8, 5, -5, this.hall.warm.position); turn(-3, 7, 9, this.hall.fill.position); turn(.85, .25, -.45, shared.fireDir.value).normalize(); this.scene.environmentRotation.y = this.az;
   }
 
   get home() { return this.w / this.h < .5 ? .87 : this.w < this.h ? .80 : .92; } // вертикальный экран — смотрим круче, чтобы ряды не заслоняли друг друга
