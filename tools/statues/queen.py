@@ -65,7 +65,28 @@ def body():
         d1 = unit(J['finger1-3' + s][1] - J['finger1-1' + s][0]); d2 = unit(J['finger2-1' + s][1] - J['finger2-1' + s][0])
         R['finger1-1' + s] = rot(unit(np.cross(d1, d2)), np.degrees(np.arccos(np.clip(d1 @ d2, -1, 1))) * .62)      # большой палец прижат
         R['finger1-2' + s] = rot(ax, 6)
-    return statue_body(h, h.pose(R, S), J, DESIGN)
+    B = statue_body(h, h.pose(R, S), J, DESIGN)
+    # грудь под плотным лифом — мягкая общая форма: без выступающих точек, ложбина заполнена
+    V = B['V'].copy(); zn = float(B['j_neck01'][2])
+    arm = sum(B[f'w_{a}{s}'] for a in ('arm', 'fore', 'hand') for s in 'LR')
+    w = smooth(V[:, 1], 0, .03) * smooth(V[:, 2], zn - .26, zn - .20) * (1 - smooth(V[:, 2], zn - .07, zn - .03)) * (1 - np.clip(arm * 2, 0, 1))
+    E = np.concatenate([B['F'][:, [i, (i + 1) % 4]] for i in range(4)])
+    cnt = np.zeros(len(V)); np.add.at(cnt, E[:, 0], 1); np.add.at(cnt, E[:, 1], 1)
+
+    def relax(V, n):
+        V = V.copy()
+        for _ in range(n):
+            A = np.zeros_like(V); np.add.at(A, E[:, 0], V[E[:, 1]]); np.add.at(A, E[:, 1], V[E[:, 0]])
+            V += (A / np.maximum(cnt, 1)[:, None] - V) * (.5 * w)[:, None]
+        return V
+    V1 = relax(V, 25)
+    V1 = V1 + (relax(V1, 150) - V1) * .4
+    zb = np.linspace(zn - .26, zn - .03, 24); m = w > .05
+    top = np.array([V1[m & (np.abs(V1[:, 2] - z) < .012), 1].max() for z in zb])
+    fill = (1 - smooth(np.abs(V1[:, 0]), .045, .085)) * w * .9     # ложбина почти заполнена
+    V1[:, 1] += np.maximum(np.interp(V1[:, 2], zb, top) - V1[:, 1], 0) * fill
+    B = dict(B); B['V'] = relax(V1, 14)
+    return B
 
 
 def bodygrid():
@@ -102,7 +123,7 @@ def hair():
     for C in (D, Sl):
         v, t, _ = thicken(C['V'], C['F'], .008, levels=0)
         P.append((v, t))
-    V, T = hair_shell(P, top=top, eye=float(B['j_eye.L'][2]), ear=hv[hv[:, 0].argmax()], neck=float(B['j_neck01'][2]), yc=HAIR_Y,
+    V, T = hair_shell(P, top=top, eye=float(B['j_eye.L'][2]), ear=hv[hv[:, 0].argmax()], neck=float(B['j_neck01'][2]), yc=HAIR_Y, throat=-.015,
                       band=(top - .066, top - .024, .0065))
     log('волосы: треугольников', len(T))
     return {'V': V, 'F': T}
@@ -234,6 +255,10 @@ def high():
     M.add(C['V'], C['F'], PID['crown'])
     # застёжки на углах плаща и лента-ворот между ними
     cs = [G0[0, 0], G0[0, -1]]
+    # под углом накидки между лифом и рукавом остаётся глубокая узкая яма — спереди она видна чёрной ступенькой; заглушка в её глубине
+    ball = lathe([(.0155 * np.sin(t), -.0155 * np.cos(t)) for t in np.linspace(0, np.pi, 9)], 16)
+    for c in cs:
+        M.add(ball[0] + c + [np.sign(c[0]) * .006, -.027, -.034], ball[1], PID['inner'])
     ns = [g.grad(d3, c[None], .006)[0] for c in cs]
     ns = [unit(n + [0, .6, 0]) for n in ns]
     cs = [c + [np.sign(c[0]) * -.012, 0, -.008] for c in cs]

@@ -1008,14 +1008,14 @@ def hair_flow(P, yb, r=.065, sway=.010):
     return u + sway * np.sin(z * 16 + 1.1 * np.tanh(x / .02))
 
 
-def hair_shell(parts, top, eye, ear, neck, yc=.018, open_w=.052, peak=.035, skull=.009, mass=.028, over_ear=0, tip=.045, lock=.036, edge=.008,
+def hair_shell(parts, top, eye, ear, neck, yc=.018, open_w=.052, peak=.035, skull=.009, mass=.028, over_ear=0, tip=.045, lock=.036, edge=.008, throat=-.006,
                band=None, lam=.052, wave=(.003, .0055), h=.0015):
     """Волосы одной цельной оболочкой, как в камне: лежат на голове, от ушей вниз становятся толще и закрывают шею сзади и с боков,
     ниже основания шеи сходят на нет (там их закрывает накидка). Лицо, шея и грудь спереди открыты; по краям лица — две широкие пряди до ключиц.
     parts — замкнутые сетки (V, T), на которые ложатся волосы: тело и одежда. top — макушка, eye — высота глаз, ear — точка уха,
     neck — высота основания шеи, yc — середина головы. open_w — полуширина открытого лица на уровне глаз, peak — на сколько ниже макушки
     вершина пробора надо лбом, skull и mass — толщина на черепе и у шеи, tip — на сколько ниже основания шеи кончаются передние пряди,
-    lock — их ширина у шеи, edge — ширина кромки, на которой оболочка сходит на нет (край волос лежит на коже, без стенки и щели),
+    lock — их ширина у шеи, throat — насколько вырез у шеи у́же open_w (меньше полуширины шеи — пряди лежат на ней без щели), edge — ширина кромки, на которой оболочка сходит на нет (край волос лежит на коже, без стенки и щели),
     band = (низ, верх, толщина) — под обручем короны оболочка не толще заданного. lam — шаг мягких волн, wave — их размах на черепе и у шеи.
     Мелких борозд здесь нет: их даёт карта нормалей по hair_flow. Возвращает V, T."""
     from scipy.ndimage import distance_transform_edt as edt, gaussian_filter
@@ -1039,7 +1039,7 @@ def hair_shell(parts, top, eye, ear, neck, yc=.018, open_w=.052, peak=.035, skul
     zb, zp = eye - .005, top - peak
     tt = (Z - zb) / (zp - zb)
     W = np.where(tt > 0, open_w * (1 - np.clip(tt, 0, 1) ** 1.6) - 2.0 * np.maximum(Z - zp, 0),
-                 np.interp(Z, [neck - .08, neck - .03, neck + .03, eye], [open_w + .004, open_w - .004, open_w - .006, open_w]))
+                 np.interp(Z, [neck - .08, neck - .03, neck + .03, eye], [open_w + .004, open_w - .004, open_w + throat, open_w]))
     m = np.maximum(ax - W, (ey + .02) - Y)                          # лицо, шея и грудь спереди открыты
     m = np.minimum(m, np.interp(Z, [neck - .05, neck, neck + .035, neck + .07], [open_w + lock, open_w - .006 + lock, max(ex, open_w + lock), ex + .03]) - ax)   # на плечи не расползаются
     th = th * smooth(m, 0, edge)
@@ -1599,7 +1599,14 @@ def bake_maps(G, S, h, br, calm, ped, skin, bright, hair, worn=(), face=None, se
     wear = .55 + .45 * smooth(fbm(P, 22, 3, 13), .3, .7)            # бронза стёрта пятнами, держится на выступах
     bronze = np.clip(br * wear * (.55 + .45 * smooth(edge, .4, .7)), 0, .8) * smooth(ao, .15, .5)
     bronze = np.where(bright, 1, bronze)                            # светлая бронза сплошь (корона): по ней фигуру узнают издали
-    bronze = blur_map(full(np.where(skin, 0, bronze)), mask, 2.0)[mask]       # край бронзы мягкий: жёсткий край при увеличении карты идёт лесенкой
+    # край бронзы мягкий там, где он обрезан границей частей или промахом (иначе при увеличении карты идёт лесенкой); гребни узора — в полную силу
+    pm = np.full(mask.shape, -1, np.int16); pm[mask] = np.where(hit, G['pid'], -2)
+    bnd = np.zeros(mask.shape, bool)
+    for ax in (0, 1):
+        for s in (1, -1):
+            bnd |= mask & np.roll(mask, s, ax) & (pm != np.roll(pm, s, ax))
+    wb = np.clip(blur_map(bnd.astype(np.float32), mask, 2.5)[mask] * 5, 0, 1)
+    bronze = bronze + (blur_map(full(np.where(skin, 0, bronze)), mask, 2.0)[mask] - bronze) * wb
     bronze = np.where(skin, .10, bronze)                            # метка кожи
     A = full(Nc[mask][:, [0, 2, 1]] * [1, 1, -1]) * .5 + .5         # оси игры: y вверх
     A = spread(A, mask)
