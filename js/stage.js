@@ -36,7 +36,7 @@ export class Stage {
     this.anims = new Set(); this.effects = 'full'; this.eco = false; this.scale = 1;
     this.pieces = new Map(); this.all = new Set(); this.hurry = false; this.debris = new Set();
     this.awake = 0; this.live = 0; this.last = 0; this.shake = 0; this.frames = [];
-    this.manual = false; this.lost = false;
+    this.manual = false; this.lost = false; this.sharp = false; this.quiet = 0; this.turned = 0;
     this.sound = () => {}; this.onPick = () => {};
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
     canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.scene.environment = makeEnv(this.renderer); this.shadows = true; this.wake(); });
@@ -394,9 +394,13 @@ export class Stage {
   resize() {
     const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight;
     this.w = w; this.h = h;
-    const cap = this.eco ? 1.35 : 2;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, cap) * this.scale); this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / h; this.shadows = true; this.wake();
+    this.density(); this.camera.aspect = w / h; this.shadows = true; this.wake();
+  }
+
+  // Плотность точек: в движении — сколько успеваем, в покое — вся, какая есть у экрана, но не больше трёх
+  density() {
+    const dpr = devicePixelRatio || 1, k = this.sharp ? Math.min(dpr, 3) : Math.min(dpr, this.eco ? 1.35 : 2) * this.scale;
+    this.renderer.setPixelRatio(k); this.renderer.setSize(this.w, this.h, false);
   }
 
   setEco(on) {
@@ -407,24 +411,25 @@ export class Stage {
 
   // расстояние, с которого доска целиком помещается в свободную часть экрана
   fit(pol, az) {
-    const c = this.camera, w = this.w, h = this.h, i = this.inset, topK = clamp((.42 - pol) / .30, 0, 1);
+    const c = this.camera, w = this.w, h = this.h, i = this.inset, topK = clamp((.42 - pol) / .30, 0, 1), tall = clamp((h / w - 1.2) / .7, 0, 1), hall = tall * (1 - topK);
     const wide = clamp(2 * Math.atan(.27 * h / w) * 180 / Math.PI, FOV_HALL, 58), fov = lerp(wide, FOV_TOP, ease(topK)), tan = Math.tan(fov * Math.PI / 360);
     const fw = Math.max(80, w - i.left - i.right - 12), fh = Math.max(80, h - i.top - i.bottom - 8);
     const s = Math.sin(pol), o = Math.cos(pol), ca = Math.cos(az), sa = Math.sin(az);
     // оси камеры
     const f = new V3(-s * sa, -o, -s * ca), r = new V3(ca, 0, -sa), u = new V3().crossVectors(r, f);
-    const pts = []; for (const x of [-4.72, 4.72]) for (const z of [-4.72, 4.72]) pts.push(new V3(x, 0, z)); 
+    const E = lerp(4.72, 4.42, tall), pts = []; for (const x of [-E, E]) for (const z of [-E, E]) pts.push(new V3(x, 0, z));
     for (const x of [-3.5, 3.5]) for (const z of [-3.5, 3.5]) pts.push(new V3(x, topK > .9 ? .3 : 1.85, z));
     const P = pts.map((p) => [p.dot(r), p.dot(u), p.dot(f)]);
-    let lo = 4, hi = 160, best = null;
+    let lo = 4, hi = 160, best = null, high = 0;
     for (let k = 0; k < 30; k++) {
       const d = (lo + hi) / 2, px = h / 2 / tan; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
       for (const [x, y, z] of P) { const e = Math.max(.1, d + z), X = x / e * px, Y = y / e * px; x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y); }
-      if (x1 - x0 <= fw && y1 - y0 <= fh) { hi = d; best = [d, (x0 + x1) / 2, (y0 + y1) / 2]; } else lo = d;
+      if (x1 - x0 <= fw && y1 - y0 <= fh) { hi = d; best = [d, (x0 + x1) / 2, (y0 + y1) / 2]; high = y1 - y0; } else lo = d;
     }
     const [d, mx, my] = best || [hi, 0, 0];
     // сдвиг кадра, чтобы доска встала посередине свободного места
-    return { fov, d, sx: mx - (i.left - i.right) / 2, sy: -my - (i.top - i.bottom) / 2, f, topK };
+    const down = Math.max(0, fh - high) / 2 * hall * .94; // вертикальный экран: доска ближе к кнопкам, сверху виден зал
+    return { fov, d, sx: mx - (i.left - i.right) / 2, sy: -my - (i.top - i.bottom) / 2 - down, f, topK };
   }
 
   place() {
@@ -445,7 +450,7 @@ export class Stage {
     turn(8, 5, -5, this.hall.warm.position); turn(.85, .25, -.45, shared.fireDir.value).normalize(); this.scene.environmentRotation.y = this.az;
   }
 
-  get home() { return this.w / this.h < .62 ? .72 : this.w < this.h ? .80 : .92; } // узкий экран — смотрим круче, доска крупнее
+  get home() { return this.w / this.h < .5 ? .87 : this.w < this.h ? .80 : .92; } // вертикальный экран — смотрим круче, чтобы ряды не заслоняли друг друга
   get isTop() { return this.pol < .3; }
   look({ top, az, zoom = 1, sec = .8 }) {
     const p0 = this.pol, a0 = this.az, z0 = this.zoom, p1 = top === undefined ? p0 : top ? POL_TOP : this.home;
@@ -478,10 +483,10 @@ export class Stage {
         if (!moved && Math.hypot(e.clientX - start[0], e.clientY - start[1]) < 9) return;
         moved = true; this.lookId = null;
         const k = 4.2 / Math.max(320, Math.min(this.w, this.h));
-        this.az -= dx * k; this.pol = clamp(this.pol - dy * k, POL_MIN, POL_MAX); this.vAz = lerp(this.vAz, -dx * k * 60, .4); this.vPol = lerp(this.vPol, -dy * k * 60, .4); this.moveAt = performance.now();
+        this.az -= dx * k; this.pol = clamp(this.pol - dy * k, POL_MIN, POL_MAX); this.vAz = lerp(this.vAz, -dx * k * 60, .4); this.vPol = lerp(this.vPol, -dy * k * 60, .4); this.moveAt = this.turned = performance.now();
       }
       pts.set(e.pointerId, [e.clientX, e.clientY]);
-      if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch > 0) { this.lookId = null; this.zoom = clamp(this.zoom * d / pinch, .75, 3); } pinch = d; }
+      if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch > 0) { this.lookId = null; this.turned = performance.now(); this.zoom = clamp(this.zoom * d / pinch, .75, 3); } pinch = d; }
       this.touch();
     });
     const up = (e) => {
@@ -492,7 +497,7 @@ export class Stage {
       this.touch();
     };
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
-    c.addEventListener('wheel', (e) => { e.preventDefault(); this.lookId = null; this.zoom = clamp(this.zoom * Math.exp(-e.deltaY * .0012), .75, 3); this.touch(); }, { passive: false });
+    c.addEventListener('wheel', (e) => { e.preventDefault(); this.lookId = null; this.turned = performance.now(); this.zoom = clamp(this.zoom * Math.exp(-e.deltaY * .0012), .75, 3); this.touch(); }, { passive: false });
     c.addEventListener('gesturestart', (e) => e.preventDefault());
   }
 
@@ -518,21 +523,28 @@ export class Stage {
   screen(sq, y = 0) { this.place(); this.camera.updateMatrixWorld(); const v = at(sq).setY(y).project(this.camera); return [(v.x + 1) / 2 * this.w, (1 - v.y) / 2 * this.h]; }
 
   // ---------- кадры ----------
-  // Рисуем, только когда есть что показать. После касания зал живёт ещё LIVE секунд (огонь, дыхание света), потом кадр замирает.
-  touch() { this.live = performance.now() + (this.eco ? 0 : 14000); this.wake(); }
+  // Рисуем, только когда есть что показать. Если в кадре огонь, после касания зал живёт ещё несколько секунд. Потом рисуем один чёткий кадр и замираем.
+  touch() { this.live = performance.now() + (this.eco ? 0 : 6000); this.wake(); }
   wake() { this.dirty = true; if (!this.raf && !this.manual) { this.last = 0; this.raf = requestAnimationFrame((t) => this.loop(t)); } }
 
   loop(now) {
     this.raf = 0;
     if (this.manual || document.visibilityState === 'hidden' || this.lost) return;
-    const raw_ = this.last ? now - this.last : 16.7, busy = this.anims.size > 0 || this.debris.size > 0 || this.dirty || Math.abs(this.vAz) + Math.abs(this.vPol) > .01 || this.shake > .001 || this.puffs.some((p) => p.visible) || this.grits.length > 0;
-    const alive = now < this.live;
-    if (!busy && !alive) { this.last = 0; return; }
+    const raw_ = this.last ? now - this.last : 16.7;
+    const moving = this.anims.size > 0 || this.debris.size > 0 || Math.abs(this.vAz) + Math.abs(this.vPol) > .01 || this.shake > .001 || this.puffs.some((p) => p.visible) || this.grits.length > 0 || performance.now() - this.turned < 120;
+    const busy = moving || this.dirty, alive = now < this.live && this.hall.lit(this.camera);
+    if (busy) this.quiet = now;
+    if (!busy && !alive) {
+      if (this.sharp) { this.last = 0; return; }
+      if (now - this.quiet < 220) { this.last = 0; this.raf = requestAnimationFrame((t) => this.loop(t)); return; } // вдруг сейчас двинут снова
+      this.sharp = true; this.density(); this.step(0); this.last = 0; return;
+    }
     this.raf = requestAnimationFrame((t) => this.loop(t));
     if (!busy && raw_ < 30) return;        // живой фон — 30 кадров в секунду
     if (this.eco && raw_ < 30) return;     // экономный режим — всегда 30
+    if (this.sharp && (moving || !busy)) { this.sharp = false; this.frames = []; this.density(); }
     this.last = now;
-    if (busy && !this.eco) this.tune(raw_);
+    if (moving && !this.eco && !this.sharp) this.tune(raw_);
     this.step(Math.min(raw_, 50) / 1000);
   }
 
@@ -540,7 +552,7 @@ export class Stage {
     if (ms > 200) return;
     this.frames.push(ms); if (this.frames.length < 45) return;
     const s = this.frames.sort((a, b) => a - b), m = s[Math.floor(s.length * .6)]; this.frames = [];
-    if (m > 21 && this.scale > .55) { this.scale = Math.max(.55, this.scale * .86); this.resize(); }
+    if (m > 21 && this.scale > .55) { this.scale = Math.max(.55, this.scale * .86); this.density(); }
   }
 
   step(dt) {
