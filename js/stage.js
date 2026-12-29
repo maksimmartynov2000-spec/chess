@@ -18,6 +18,19 @@ function canvasTex(size, draw) {
   const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 
+// Упрощённая модель для тени лежит в той же геометрии после основной: в проход теней идёт только она.
+// Лишних вызовов отрисовки нет, на экране её не видно
+function lighter(K) {
+  const a = K.body, b = K.shadow; if (!b) return;
+  const n = a.attributes.position.count, i = a.index.count, all = n + b.attributes.position.count;
+  for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2]]) {
+    const x = a.attributes[name], y = b.attributes[name], c = new x.array.constructor(all * size); c.set(x.array); if (y) c.set(y.array, n * size);
+    a.setAttribute(name, new T.BufferAttribute(c, size, x.normalized));
+  }
+  const ix = new (all > 65535 ? Uint32Array : Uint16Array)(i + b.index.count); ix.set(a.index.array); for (let k = 0; k < b.index.count; k++) ix[i + k] = b.index.array[k] + n;
+  a.setIndex(new T.BufferAttribute(ix, 1)); a.setDrawRange(0, i); K.cast = [i, b.index.count]; K.shadow = null;
+}
+
 export class Stage {
   constructor(canvas) {
     this.canvas = canvas;
@@ -33,7 +46,7 @@ export class Stage {
     this.camera = new T.PerspectiveCamera(FOV_HALL, 1, .5, 140);
     this.az = 0; this.pol = .8; this.zoom = 1; this.vAz = 0; this.vPol = 0;
     this.inset = { top: 0, bottom: 0, left: 0, right: 0 };
-    this.anims = new Set(); this.effects = 'full'; this.eco = false; this.scale = 1;
+    this.anims = new Set(); this.effects = 'full'; this.eco = false; this.scale = 1; this.lean = false; this.pacing = []; this.odd = false;
     this.pieces = new Map(); this.all = new Set(); this.hurry = false; this.debris = new Set();
     this.awake = 0; this.live = 0; this.last = 0; this.shake = 0; this.frames = [];
     this.manual = false; this.lost = false; this.sharp = false; this.quiet = 0; this.turned = 0;
@@ -44,10 +57,10 @@ export class Stage {
 
   async load(progress) {
     const tl = new T.TextureLoader();
-    let done = 0; const all = 24, tick = () => progress && progress(Math.min(1, ++done / all));
+    let done = 0; const all = 25, tick = () => progress && progress(Math.min(1, ++done / all));
     const tex = async (u, srgb, rep) => { const t = await tl.loadAsync(u); if (srgb) t.colorSpace = T.SRGBColorSpace; if (rep) t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; tick(); return t; };
     const [kinds, board, boardN, floor, wall] = await Promise.all([loadPieces(this.renderer, tick), tex('img/board-c.webp', 1), tex('img/board-n.webp'), tex('img/floor-c.webp', 1, 1), tex('img/wall-c.webp', 1, 1)]);
-    this.kinds = kinds;
+    this.kinds = kinds; for (const k in kinds) lighter(kinds[k]);
     this.hall = buildHall(this.scene, { board, boardN, floor, wall }, this.renderer);
     this.scene.environment = makeEnv(this.renderer);
     this.buildMarks(); this.buildDust(); this.buildBadges(); this.buildRuin(); this.bindInput();
@@ -127,6 +140,7 @@ export class Stage {
   makePiece(id, sq) { // id: 'wp'
     const side = id[0], K = this.kinds[LETTER[id[1]]], g = new T.Group();
     const mesh = new T.Mesh(K.body, K.mat[side]); mesh.castShadow = mesh.receiveShadow = true; g.add(mesh);
+    if (K.cast) { mesh.onBeforeShadow = (r, o, c, sc, geo) => geo.setDrawRange(K.cast[0], K.cast[1]); mesh.onAfterShadow = (r, o, c, sc, geo) => geo.setDrawRange(0, K.cast[0]); }
     const badge = new T.Mesh(this.badgeGeo, this.badgeMat[id]); badge.renderOrder = 20; badge.position.y = .5; badge.visible = false; this.scene.add(badge);
     const p = { id, side, kind: id[1], K, g, mesh, badge, sq, face: side === 'w' ? 0 : Math.PI, blob: 1 };
     g.rotation.y = p.face; g.position.copy(at(sq)); this.scene.add(g); this.all.add(p);
@@ -404,9 +418,13 @@ export class Stage {
   }
 
   setEco(on) {
-    this.eco = !!on; const s = this.hall.key.shadow, n = on ? 1024 : 2048;
-    if (s.mapSize.x !== n) { s.mapSize.set(n, n); if (s.map) { s.map.dispose(); s.map = null; } }
+    this.eco = !!on; this.lean = false; this.pacing = []; this.shadowSize();
     this.hall.shafts.visible = !on; this.scale = 1; this.resize();
+  }
+
+  shadowSize() {
+    const s = this.hall.key.shadow, n = this.eco || this.lean ? 1024 : 2048;
+    if (s.mapSize.x !== n) { s.mapSize.set(n, n); if (s.map) { s.map.dispose(); s.map = null; } this.shadows = this.odd = true; } // odd: первый же кадр — с тенью, иначе она моргнёт
   }
 
   // расстояние, с которого доска целиком помещается в свободную часть экрана
@@ -530,7 +548,7 @@ export class Stage {
   loop(now) {
     this.raf = 0;
     if (this.manual || document.visibilityState === 'hidden' || this.lost) return;
-    const raw_ = this.last ? now - this.last : 16.7;
+    const known = this.last > 0, raw_ = known ? now - this.last : 16.7;
     const moving = this.anims.size > 0 || this.debris.size > 0 || Math.abs(this.vAz) + Math.abs(this.vPol) > .01 || this.shake > .001 || this.puffs.some((p) => p.visible) || this.grits.length > 0 || performance.now() - this.turned < 120;
     const busy = moving || this.dirty, alive = now < this.live && this.hall.lit(this.camera);
     if (busy) this.quiet = now;
@@ -544,15 +562,25 @@ export class Stage {
     if (this.eco && raw_ < 30) return;     // экономный режим — всегда 30
     if (this.sharp && (moving || !busy)) { this.sharp = false; this.frames = []; this.density(); }
     this.last = now;
+    if (moving && known && raw_ < 1000) { this.pacing.push(raw_); if (this.pacing.length > 600) this.pacing.shift(); }
     if (moving && !this.eco && !this.sharp) this.tune(raw_);
     this.step(Math.min(raw_, 50) / 1000);
   }
 
-  tune(ms) { // не успеваем — мельче точки, но не медленнее движение
+  // Не успеваем — сначала мельче точки, потом проще тени, но не медленнее движение
+  tune(ms) {
     if (ms > 200) return;
     this.frames.push(ms); if (this.frames.length < 45) return;
     const s = this.frames.sort((a, b) => a - b), m = s[Math.floor(s.length * .6)]; this.frames = [];
-    if (m > 21 && this.scale > .55) { this.scale = Math.max(.55, this.scale * .86); this.density(); }
+    if (m <= 22) return;
+    if (this.scale > (this.lean ? .55 : .7)) { this.scale = Math.max(this.lean ? .55 : .7, this.scale * .86); this.density(); }
+    else if (!this.lean) { this.lean = true; this.shadowSize(); } // тени вдвое мельче и через кадр
+  }
+
+  // Измеренная плавность: обычная и в самые тяжёлые моменты, кадров в секунду. Мало замеров — null
+  pace() {
+    const a = [...this.pacing].sort((x, y) => x - y); if (a.length < 40) return null;
+    return { fps: Math.round(1000 / a[a.length >> 1]), low: Math.round(1000 / a[Math.floor(a.length * .95)]), scale: this.scale, lean: this.lean };
   }
 
   step(dt) {
@@ -583,7 +611,7 @@ export class Stage {
       p.badge.visible = this.badgeOn > .01 && y > -.6; p.badge.position.set(p.g.position.x, .35 + Math.max(0, y), p.g.position.z); p.badge.rotation.y = this.az;
     }
     this.blobs.count = i; this.blobs.instanceMatrix.needsUpdate = true;
-    if (this.shadows) { this.renderer.shadowMap.needsUpdate = true; this.shadows = false; }
+    if (this.shadows && !(this.lean && !this.sharp && (this.odd = !this.odd))) { this.renderer.shadowMap.needsUpdate = true; this.shadows = false; }
     this.renderer.info.reset(); this.renderer.render(this.scene, this.camera);
   }
 }
