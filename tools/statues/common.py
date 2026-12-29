@@ -1161,6 +1161,22 @@ def scroll(s, t, period, amp, w):
     return np.maximum(stem, np.maximum(bump(rho - amp * .46, w * .85) * .85, bump(rho, w * 1.25)))
 
 
+def sun_sign(u, v, R, boss=.35, rays=8, width=.20, wave=.085):
+    """Знак набора — солнце: лучи от умбона, прямые и волнистые через один. u, v — место на щите от середины знака (v — вверх), R — длина луча от середины,
+    boss — радиус умбона в долях R (под ним знака нет), width — полуширина луча у основания в долях R, wave — размах волны.
+    Возвращает высоту 0…1: гребень луча — 1, к краям полого вниз. Бронза — там, где высота больше половины."""
+    u, v = np.asarray(u, float), np.asarray(v, float)
+    rho = np.hypot(u, v); a = np.arctan2(u, v)                       # 0 — вверх
+    sec = 2 * np.pi / rays
+    k = np.round(a / sec); da = a - k * sec
+    t = np.clip((rho / R - boss) / (1 - boss), 0, 1)                 # 0 у умбона, 1 на конце луча
+    side = rho * np.sin(da) / R
+    side = side - np.where(k % 2 != 0, wave * np.sin(2 * np.pi * 1.15 * t) * (.35 + .65 * t), 0)      # волнистый луч — пламя
+    w = width * (1 - t) ** .8 + .035
+    hgt = np.clip(1 - np.abs(side) / w, 0, 1) ** .7
+    return hgt * (rho > boss * R * .96) * (rho < R) * smooth(1 - t, 0, .08)
+
+
 def blur_map(A, mask, sigma):
     """Размыть карту, не затягивая пустоту."""
     from scipy.ndimage import gaussian_filter
@@ -1604,6 +1620,9 @@ def bake_maps(G, S, h, br, calm, ped, skin, bright, hair, worn=(), face=None, se
     ao = np.where(bright, 1 - (1 - ao) * .6, ao)
     ao = 1 - (1 - ao) * (1 - .7 * seam)
     ao = np.where(ao < .5, .36 + ao * .28, ao)                       # глухая щель (подмышка, под воротом) — тёмная, но не чёрная дыра: её края идут по клеткам поля
+    if ped.any():
+        zt = P[ped][:, 2].max()
+        ao = ao * (1 - .28 * ped * smooth(P[:, 2], zt - .010, zt - .003))    # верхняя площадка постамента темнее: сверху это самое большое пятно, фигура должна от неё отделяться
     edge = np.clip(.5 + .30 * np.clip(cur, -1.6, 1.6) + fine / .0022 * .5, 0, 1)
     edge = np.where(skin, .5, edge)                                 # на коже ни стёртых рёбер, ни ямок: веки и пальцы не белеют
     edge = np.where(hair, .5 + (edge - .5) * np.where(edge > .5, .4, 1) * (1 - seam), edge)      # на волосах стёртые рёбра слабее: пряди не белеют
@@ -1748,10 +1767,11 @@ def pack(name, body, parts, maps, shadow=None):
     return head
 
 
-def write_statue(name, L, M, S, dmap, shards, look=2, shadow=2600):
+def write_statue(name, L, M, S, dmap, shards, look=2, shadow=2600, warp=None):
     """Файлы для сайта: models/<имя>.bin с обломками и две карты — <имя>-n.webp (нормали) и <имя>-d.webp (тень, бронза, рёбра; сторона dmap).
     L — лёгкая модель, M — карты bake_maps, S — поле сплошного камня, shards — число обломков, look — вид камня в js/stone.js,
-    shadow — число треугольников сетки для теней: лёгкая модель, упрощённая ещё и вдавленная внутрь на 0,008, чтобы не давать пятен на самой фигуре."""
+    shadow — число треугольников сетки для теней: лёгкая модель, упрощённая ещё и вдавленная внутрь на 0,008, чтобы не давать пятен на самой фигуре;
+    warp(P) — последняя поправка размера: сдвигает готовые вершины модели, обломков и тени."""
     from PIL import Image
     Image.fromarray(M['n'][::-1]).save(OUT / f'{name}-n.webp', quality=92, method=6)
     Image.fromarray(M['d'][::-1]).resize((dmap, dmap), Image.LANCZOS).save(OUT / f'{name}-d.webp', quality=86, method=6)
@@ -1759,6 +1779,9 @@ def write_statue(name, L, M, S, dmap, shards, look=2, shadow=2600):
     parts = shatter(V, T, UV, Grid(), S, shards)
     sv, st = decimate(V, T, shadow)
     sv = sv - vert_normals(sv, st) * .008
+    if warp:
+        V, sv = warp(V), warp(sv)
+        parts = [(warp(p[0].reshape(-1, 3)).reshape(-1, 3, 3), *p[1:]) for p in parts]
     head = pack(name, (V[T], UV, np.zeros(len(T), int)), parts, {'look': look}, (sv, st))
     nt = sum(len(p[0]) for p in parts)
     log('тело', len(T), 'треугольников; обломков', len(parts), 'в них', nt, f'(×{nt / len(T):.2f})', 'тень', len(st), 'высота', head['height'], 'радиус', head['radius'])

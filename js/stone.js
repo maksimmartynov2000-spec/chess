@@ -96,7 +96,7 @@ function stone(side, normal, data) {
 // рёбра светлые, потёртые; бронза приглушённая и только там, где её оставила карта (выступы узора)
 const SIDES2 = {
   w: { stone: 0xd2ab76, deep: 0x6a4f33, dust: 0xdcc096, edge: 0xf7e2b8, gild: 0xb27a30, metal: 0, rough: .80, rim: 0xff9a45, rimK: .22, env: .55 },
-  b: { stone: 0x65758c, deep: 0x0b101a, dust: 0x8f9aab, edge: 0xc0cddd, gild: 0x9a652c, metal: .05, rough: .64, rim: 0xff7a2c, rimK: .42, env: .85 },
+  b: { stone: 0x4d596b, deep: 0x0b101a, dust: 0x5f6a7a, edge: 0xc0cddd, gild: 0x9a652c, metal: .05, rough: .64, rim: 0xff7a2c, rimK: .42, env: .85 },
 };
 
 function stone2(side, normal, data) {
