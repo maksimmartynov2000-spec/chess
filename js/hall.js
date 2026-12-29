@@ -159,11 +159,10 @@ const FLAME = {
   vertexShader: `varying vec2 vUv; uniform float uSize; void main(){ vUv = uv; vec4 c = modelViewMatrix * vec4(0., 0., 0., 1.);
     vec3 up = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz); vec3 rt = normalize(cross(up, vec3(0., 0., 1.)));
     c.xyz += (rt * position.x + up * (position.y + .42)) * uSize; gl_Position = projectionMatrix * c; }`,
-  fragmentShader: `varying vec2 vUv; uniform float uT, uSeed;
+  fragmentShader: `varying vec2 vUv; uniform float uT, uSeed, uDim;
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
     void main(){ vec2 p = vUv * 2. - 1.; float y = clamp(vUv.y, 0., 1.); // сглаживание берёт точку и чуть за краем прямоугольника: корень из отрицательного давал белую черту по нижней кромке
-     
       float w = (n(vec2(p.x * 2. + uSeed, y * 3. - uT * 2.6)) - .5) * 1.1 + (n(vec2(p.x * 5. + uSeed, y * 6. - uT * 4.4)) - .5) * .5;
       float x = abs(p.x * 1.9 + w * y), wide = .35 + 1.6 * sqrt(y);
       // ширина нигде не доходит до нуля, а верх и края гасятся множителем: за пределами языка — ровно ноль
@@ -171,7 +170,7 @@ const FLAME = {
       float core = (1. - smoothstep(0., .34 * max(0., 1. - y * 1.35) * wide + .03, x)) * (1. - smoothstep(.42, .70, y));
       float halo = exp(-dot(vec2(p.x, p.y + .45), vec2(p.x, p.y + .45)) * 3.4) * .33 * smoothstep(0., .25, y) * (1. - smoothstep(.65, 1., abs(p.x)));
       vec3 c = vec3(1., .30, .05) * body * 1.5 + vec3(1., .75, .32) * core * 1.8 + vec3(1., .38, .1) * halo;
-      gl_FragColor = vec4(c, 1.); }`,
+      gl_FragColor = vec4(c * uDim, 1.); }`,
 };
 
 export function buildHall(scene, tex, renderer) {
@@ -369,7 +368,7 @@ export function buildHall(scene, tex, renderer) {
   // луна сквозь окна: плоскость окна, очертание, куда светит; gate — проём, через который свет идёт дальше
   const lanc = (u, y, hw, y0, ys, h, s) => sm(Math.min(hw - Math.abs(u), y - y0, ys + archH(u, hw, h) - y), -s, s);
   const grandMask = (u, y, s) => Math.max(lanc(u + 2, y, .85, 1.9, 4.4, 1.2, s), lanc(u, y, .85, 1.9, 5, 1.2, s), lanc(u - 2, y, .85, 1.9, 4.4, 1.2, s), sm(1.15 - Math.hypot(u, y - 7.55), -s, s));
-  const zw = [(zb[1] + zb[2]) / 2, (zb[2] + zb[3]) / 2], DW = [.78, -.626, 0], DN = [-.766, .643];   // луна из боковых окон и из торцового: круто вниз, чтобы пятна лежали в глубине хора, а не у доски
+  const zw = [(zb[1] + zb[2]) / 2, (zb[2] + zb[3]) / 2], DW = [.78, -.626, 0], DN = [-.848, .53];   // луна из боковых окон и из торцового: круто вниз, чтобы пятна лежали в глубине хора, а не у доски
   const moons = [
     { ax: 2, at: -ARM.end, D: [0, DN[0], DN[1]], I: 2.3, mask: grandMask },
     { ax: 2, at: ARM.end, D: [0, DN[0], -DN[1]], I: 2.3, mask: grandMask },
@@ -396,7 +395,7 @@ export function buildHall(scene, tex, renderer) {
     out[0] = AMB[0] * k + COOL[0] * c; out[1] = AMB[1] * k + COOL[1] * c; out[2] = AMB[2] * k + COOL[2] * c; out[3] = w;
   };
 
-  const fade = { value: [1, 1, 1, 1, 1, 1, 1, 1, 1] }, flick = { value: 1 }, warmC = { value: new T.Color(1, .46, .16) };
+  const fade = { value: [1, 1, 1, 1, 1, 1, 1, 1, 1] }, flick = { value: 1 }, calm = { value: 1 }, warmC = { value: new T.Color(1, .46, .16) };
   const hallMat = (map, defs, more) => new T.ShaderMaterial({ vertexShader: HALL_V, fragmentShader: HALL_F, defines: defs, fog: true, transparent: true,
     uniforms: { map: { value: map }, tGrain: shared.grain, uFade: fade, uFlick: flick, uWarm: warmC, fogColor: { value: new T.Color() }, fogDensity: { value: 0 }, fogNear: { value: 0 }, fogFar: { value: 0 } }, ...more });
   const stoneMesh = new T.Mesh(S.build(shade), hallMat(tex.floor, {})); stoneMesh.renderOrder = -3; stoneMesh.frustumCulled = false; scene.add(stoneMesh);
@@ -410,6 +409,7 @@ export function buildHall(scene, tex, renderer) {
     if (k > 0) {
       shade(x, FLOOR, z, 0, 1, 0, o4);
       for (const p of piers) k *= mix(.42, 1, sm(Math.hypot(x - p[0], z - p[1]) - p[2], -.15, .9));
+      k *= mix(.6, 1, sm(Math.max(ax, az) - 5.7, 0, 3.5));   // рядом с помостом пол темнее: не спорит с доской
       if (ax > ARCH.a + .9) k *= mix(.45, 1, sm(Math.abs(az - CROSS - WALL / 2) - WALL / 2, -.1, .8));
     } else o4[0] = o4[1] = o4[2] = o4[3] = 0;
     const q = (j * LN + i) * 4; for (let c = 0; c < 4; c++) lm[q + c] = Math.min(255, Math.sqrt(o4[c] * k / 4) * 255 + .5);
@@ -457,7 +457,7 @@ export function buildHall(scene, tex, renderer) {
 
   // ---- факелы: огонь
   const flames = torches.map((t, i) => {
-    const m = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShaderMaterial({ ...FLAME, uniforms: { uT: { value: i * 3.1 }, uSeed: { value: i * 7.7 }, uSize: { value: 1.4 } }, transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
+    const m = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShaderMaterial({ ...FLAME, uniforms: { uT: { value: i * 3.1 }, uSeed: { value: i * 7.7 }, uSize: { value: 1.4 }, uDim: calm }, transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
     m.position.copy(t.p); m.frustumCulled = false; m.userData = { grp: t.grp, on: true }; scene.add(m); return m;
   });
   const fires = [[-7.5, 3.9, -5.4], [7.5, 3.9, -5.4]].map(([x, y, z]) => { const l = new T.PointLight(0xff8a3c, POWER, 34, 1.8); l.position.set(x, y, z); scene.add(l); return l; });
@@ -477,9 +477,6 @@ export function buildHall(scene, tex, renderer) {
       for (const c of [-2, 0, 2]) lay(g, [c - .8, 4.4, z], [c + .8, 4.4, z], D, .1);
       lay(g, [-1.1, 7.5, z], [1.1, 7.5, z], D, .08); lay(g, [0, 8.6, z], [0, 2, z], D, .09);
       lay(g, [-ARM.aisle + .2, 6.2, -s * zw[1]], [-ARM.aisle + .2, 2.1, -s * zw[1]], DW, .08);
-    }
-    for (const zc of [-CROSS / 2, CROSS / 2]) {
-      lay(2, [-SIDE.face + .1, 15, zc], [-SIDE.face + .1, 10.8, zc], [.55, -.83, -.11], .05);
     }
   });
   const gd = new Uint8Array(128 * 64 * 4);
@@ -505,7 +502,8 @@ export function buildHall(scene, tex, renderer) {
 
   // «Стена» между глазом и доской гаснет целиком: север, юг, запад, восток; сверху зал не нужен вовсе
   const look = (c) => {
-    const top = 1 - sm(c.y / (Math.hypot(c.x, c.y, c.z) || 1), .93, .98), v = fade.value;
+    const up = c.y / (Math.hypot(c.x, c.y, c.z) || 1), top = 1 - sm(up, .93, .98), v = fade.value;
+    calm.value = 1 - .45 * sm(up, .7, .84);   // в кадре игры, сверху, огонь у краёв тише; при наклоне к залу — в полную силу
     [-c.z, c.z, -c.x, c.x].forEach((d, i) => { const k = 1 - sm(d, 3.2, 5.6); v[i] = k * top; v[i + 5] = k; }); v[4] = top;
     paintMesh.visible = top > .003;
     for (const m of flames) { const on = v[m.userData.grp] > .5; if (on !== m.userData.on) { m.userData.on = on; m.visible = on; } }
