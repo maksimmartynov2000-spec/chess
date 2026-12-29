@@ -9,7 +9,8 @@ import numpy as np
 from common import *
 
 NAME = 'pawn'
-HEIGHT = 1.04                      # высота статуи с постаментом
+HEIGHT = 1.04                      # высота, на которой заданы все размеры ниже
+GROW = 1.11                        # готовый воин крупнее во столько раз, постамент прежний: с места игрока он мелкий (рост с постаментом 1,14)
 PR, PTOP = .31, .14                # постамент: радиус и верх (у пешки он меньше, чем у старших фигур)
 ABOVE = .044                       # тулья шлема над макушкой
 TRIS = 8000                        # треугольников в лёгкой модели
@@ -652,9 +653,15 @@ def bake():
     return {'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}
 
 
+def grow(P):
+    """Воина — крупнее от площадки постамента, сам постамент не трогаем; подошвы переходят плавно."""
+    k = 1 + (GROW - 1) * smooth(P[:, 2], PTOP, PTOP + .03)
+    return np.stack([P[:, 0] * k, P[:, 1] * k, PTOP + (P[:, 2] - PTOP) * k], 1)
+
+
 def pack_():
     """Файлы для сайта: models/pawn.bin с обломками и моделью для тени и две карты."""
-    return write_statue(NAME, need('low'), need('bake'), need('solid')['d'], DMAP, SHARDS, shadow=SHADOW)
+    return write_statue(NAME, need('low'), need('bake'), need('solid')['d'], DMAP, SHARDS, shadow=SHADOW, warp=grow)
 
 
 MAKE = {'body': body, 'bodygrid': bodygrid, 'gambeson': gambeson, 'soft': soft, 'frames': frames, 'hard': hard, 'belt': belt, 'high': high, 'solid': solid, 'low': low, 'gbuf': gbuf, 'bake': bake, 'pack': pack_}

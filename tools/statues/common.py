@@ -1620,6 +1620,9 @@ def bake_maps(G, S, h, br, calm, ped, skin, bright, hair, worn=(), face=None, se
     ao = np.where(bright, 1 - (1 - ao) * .6, ao)
     ao = 1 - (1 - ao) * (1 - .7 * seam)
     ao = np.where(ao < .5, .36 + ao * .28, ao)                       # глухая щель (подмышка, под воротом) — тёмная, но не чёрная дыра: её края идут по клеткам поля
+    if ped.any():
+        zt = P[ped][:, 2].max()
+        ao = ao * (1 - .28 * ped * smooth(P[:, 2], zt - .010, zt - .003))    # верхняя площадка постамента темнее: сверху это самое большое пятно, фигура должна от неё отделяться
     edge = np.clip(.5 + .30 * np.clip(cur, -1.6, 1.6) + fine / .0022 * .5, 0, 1)
     edge = np.where(skin, .5, edge)                                 # на коже ни стёртых рёбер, ни ямок: веки и пальцы не белеют
     edge = np.where(hair, .5 + (edge - .5) * np.where(edge > .5, .4, 1) * (1 - seam), edge)      # на волосах стёртые рёбра слабее: пряди не белеют
@@ -1764,10 +1767,11 @@ def pack(name, body, parts, maps, shadow=None):
     return head
 
 
-def write_statue(name, L, M, S, dmap, shards, look=2, shadow=2600):
+def write_statue(name, L, M, S, dmap, shards, look=2, shadow=2600, warp=None):
     """Файлы для сайта: models/<имя>.bin с обломками и две карты — <имя>-n.webp (нормали) и <имя>-d.webp (тень, бронза, рёбра; сторона dmap).
     L — лёгкая модель, M — карты bake_maps, S — поле сплошного камня, shards — число обломков, look — вид камня в js/stone.js,
-    shadow — число треугольников сетки для теней: лёгкая модель, упрощённая ещё и вдавленная внутрь на 0,008, чтобы не давать пятен на самой фигуре."""
+    shadow — число треугольников сетки для теней: лёгкая модель, упрощённая ещё и вдавленная внутрь на 0,008, чтобы не давать пятен на самой фигуре;
+    warp(P) — последняя поправка размера: сдвигает готовые вершины модели, обломков и тени."""
     from PIL import Image
     Image.fromarray(M['n'][::-1]).save(OUT / f'{name}-n.webp', quality=92, method=6)
     Image.fromarray(M['d'][::-1]).resize((dmap, dmap), Image.LANCZOS).save(OUT / f'{name}-d.webp', quality=86, method=6)
@@ -1775,6 +1779,9 @@ def write_statue(name, L, M, S, dmap, shards, look=2, shadow=2600):
     parts = shatter(V, T, UV, Grid(), S, shards)
     sv, st = decimate(V, T, shadow)
     sv = sv - vert_normals(sv, st) * .008
+    if warp:
+        V, sv = warp(V), warp(sv)
+        parts = [(warp(p[0].reshape(-1, 3)).reshape(-1, 3, 3), *p[1:]) for p in parts]
     head = pack(name, (V[T], UV, np.zeros(len(T), int)), parts, {'look': look}, (sv, st))
     nt = sum(len(p[0]) for p in parts)
     log('тело', len(T), 'треугольников; обломков', len(parts), 'в них', nt, f'(×{nt / len(T):.2f})', 'тень', len(st), 'высота', head['height'], 'радиус', head['radius'])
