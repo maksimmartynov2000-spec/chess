@@ -1,7 +1,66 @@
 [
   {
-    "что": "сохранение первой версии: счётчик и заметка",
-    "данные": { "count": 7, "note": "старая заметка", "theme": "dark" },
-    "видно": { "#count": "7", "#note": "старая заметка" }
+    "что": "первая версия: партия с Дедом Мохом, счёт и настройки",
+    "данные": {
+      "game": {
+        "v": 1,
+        "mode": "bot",
+        "bot": "moh",
+        "me": "w",
+        "moves": [
+          "e2e4",
+          "e7e5",
+          "g1f3",
+          "b8c6"
+        ],
+        "over": null,
+        "counted": false
+      },
+      "score": {
+        "moh": [
+          2,
+          1,
+          3
+        ]
+      },
+      "settings": {
+        "effects": "fast",
+        "sound": "off",
+        "eco": "on",
+        "spin": "on"
+      },
+      "pick": {
+        "mode": "bot",
+        "bot": "moh",
+        "side": "w"
+      },
+      "top": false
+    },
+    "видно": {
+      "#foeName": "Дед Мох",
+      "#moves": "1. e4 e5 2. Кf3 Кc6",
+      "#status": "Ваш ход",
+      "[data-set=effects] [aria-pressed=true]": "Быстрое"
+    }
+  },
+  {
+    "что": "первая версия: партия вдвоём",
+    "данные": {
+      "game": {
+        "v": 1,
+        "mode": "friend",
+        "bot": "fitil",
+        "me": "w",
+        "moves": [
+          "d2d4"
+        ],
+        "over": null,
+        "counted": false
+      }
+    },
+    "видно": {
+      "#foeName": "Тёмные",
+      "#status": "Ход: тёмные"
+    }
   }
 ]

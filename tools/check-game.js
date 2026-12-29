@@ -1,0 +1,122 @@
+// Проверка самой игры в браузере: ход касанием, рокировка, взятия, превращение, мат, пат, отмена, сохранение, боты.
+// Время в проверке идёт быстрее настоящего, картинка рисуется только для скриншотов (.work/game-*.png).
+// Запуск: node tools/check-game.js
+const { chromium } = require('playwright');
+const http = require('http'), fs = require('fs'), path = require('path');
+const ROOT = path.resolve(__dirname, '..'), WORK = path.join(ROOT, '.work');
+const TYPES = { js: 'text/javascript', html: 'text/html; charset=utf-8', wasm: 'application/wasm', webp: 'image/webp', png: 'image/png', txt: 'text/plain; charset=utf-8' };
+const server = http.createServer((q, s) => {
+  const f = path.join(ROOT, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html'));
+  if (!f.startsWith(ROOT) || !fs.existsSync(f)) { s.writeHead(404); s.end(); return; }
+  s.writeHead(200, { 'Content-Type': TYPES[f.split('.').pop()] || 'application/octet-stream', 'Cache-Control': 'no-store' }); fs.createReadStream(f).pipe(s);
+});
+let fails = 0; const out = [];
+const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+
+(async () => {
+  fs.mkdirSync(WORK, { recursive: true });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}/`, browser = await chromium.launch({ args: GL });
+
+  // Отдельная вкладка на каждый случай: moves — партия, с которой начинаем
+  async function scene(title, o, fn) {
+    const log = []; const ok = (c, t) => { log.push((c ? '  ✓ ' : '  ✗ ') + t); if (!c) fails++; };
+    const ctx = await browser.newContext({ viewport: { width: o.w || 393, height: o.h || 852 }, hasTouch: true, serviceWorkers: 'block', reducedMotion: 'reduce' });
+    const p = await ctx.newPage(); p.setDefaultTimeout(40000); const errs = [];
+    p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+    try {
+      const data = { settings: { effects: 'full', sound: 'on', eco: 'off', spin: 'on', ...o.set }, ...o.store };
+      if (o.moves) data.game = { v: 1, mode: o.mode || 'friend', bot: o.bot || 'fitil', me: o.me || 'w', moves: o.moves, over: null };
+      await p.addInitScript((d) => { if (sessionStorage.getItem('был')) return; sessionStorage.setItem('был', '1'); for (const k in d) localStorage.setItem('app--:' + k, JSON.stringify(d[k])); }, data);
+      const boot = async () => {
+        await p.waitForFunction(() => window.__app && __app.stage);
+        await p.evaluate(() => {
+          const s = __app.stage, d = s.draw; s.manual = true; cancelAnimationFrame(s.raf); s.raf = 0; s.draw = () => {};
+          window.shot = () => { s.draw = d; s.step(0); s.draw = () => {}; };
+          window.pump = async (cond = () => __app.idle, ms = 30000) => { const t = Date.now(); let k = 0; while (Date.now() - t < ms) { s.step(1 / 30); if (++k % 4 === 0) await new Promise((r) => setTimeout(r)); if (cond()) return true; if (!s.anims.size && !s.debris.size) await new Promise((r) => setTimeout(r, 6)); } return false; };
+          // статуи на доске — те же, что в позиции, стоят ровно в центрах клеток и смотрят прямо
+          window.same = () => {
+            const want = {}; for (const r of __app.chess.board()) for (const x of r) if (x) want[x.square] = x.color + x.type;
+            const bad = []; for (const [sq, x] of s.pieces) { const c = [sq.charCodeAt(0) - 100.5, 0, 4.5 - sq[1]], g = x.g.position, q = x.g.quaternion; if (want[sq] !== x.id) bad.push(sq + ':' + x.id); if (Math.hypot(g.x - c[0], g.y, g.z - c[2]) > 1e-4) bad.push(sq + ' не в центре'); if (Math.abs(q.x) + Math.abs(q.z) > 1e-4) bad.push(sq + ' наклонена'); delete want[sq]; }
+            if (s.all.size !== s.pieces.size) bad.push('лишние статуи: ' + (s.all.size - s.pieces.size)); return bad.concat(Object.keys(want).map((k) => 'нет ' + want[k] + ' на ' + k)).join(', ');
+          };
+        });
+      };
+      await p.goto(url); await boot(); if (o.moves) await p.evaluate(() => pump());
+      const h = {
+        p, ok, boot,
+        pump: () => p.evaluate(() => pump()),
+        until: (f) => p.evaluate((s) => pump(new Function('return ' + s)), f),
+        tap: async (sq, y = .02) => { const [x, z] = await p.evaluate(([q, y]) => __app.stage.screen(q, y), [sq, y]); await p.touchscreen.tap(x, z); await p.waitForTimeout(40); },
+        move: async (a, b) => { await h.tap(a, .45); let sel = await p.evaluate(() => __app.stage.sel && __app.stage.sel.sq); if (sel !== a) { await h.tap(a, .45); sel = await p.evaluate(() => __app.stage.sel && __app.stage.sel.sq); } if (sel !== a) ok(false, `касание ${a} выбрало ${sel}`); await h.tap(b, .02); },
+        fen: () => p.evaluate(() => __app.chess.fen()), moves: () => p.evaluate(() => __app.game.moves.join(' ')),
+        text: (s) => p.evaluate((q) => document.querySelector(q).textContent.trim(), s),
+        same: async (t) => { const b = await p.evaluate(() => same()); ok(!b, t + (b ? ' — ' + b : '')); },
+        shot: async (n) => { await p.evaluate(() => shot()); await p.screenshot({ path: path.join(WORK, `game-${n}.png`) }); },
+      };
+      await fn(h);
+      ok(!errs.length, 'без ошибок ' + errs.join('; '));
+    } catch (e) { ok(false, e.message.split('\n')[0]); }
+    out.push(title + ':\n' + log.join('\n')); console.log(out[out.length - 1]);
+    await ctx.close();
+  }
+
+  const only = process.argv[2];
+  const S = [
+    ['Первый запуск', {}, async (h) => {
+      await h.until("document.querySelector('#dlgNew').open"); await h.shot('new');
+      await h.p.click('.foe[data-id="moh"]'); await h.p.click('#side [data-v="b"]'); await h.p.click('#start');
+      h.ok(await h.until('__app.game.moves.length === 1 && __app.idle'), 'выбрали Деда Моха и тёмных — он сходил первым');
+      h.ok(await h.p.evaluate(() => Math.abs(Math.cos(__app.stage.az) + 1) < 1e-3), 'доска повёрнута к тёмным'); await h.same('статуи на местах'); await h.shot('black');
+      const box = await h.p.evaluate(() => { const s = __app.stage, t = document.querySelector('#top').getBoundingClientRect().bottom, b = document.querySelector('#bottom').getBoundingClientRect().top; return ['a1', 'h1', 'a8', 'h8'].map((q) => s.screen(q, 0)).every(([x, y]) => x > 0 && x < innerWidth && y > t && y < b); });
+      h.ok(box, 'доска целиком между плашками');
+    }],
+    ['Ход касанием и отмена', { moves: [], mode: 'bot' }, async (h) => {
+      await h.move('e2', 'e4'); h.ok(await h.until('__app.game.moves.length === 2 && __app.idle'), 'сходили e4, Фитиль ответил'); await h.same('статуи на местах'); await h.shot('play');
+      await h.p.click('#undo'); await h.pump(); h.ok(await h.moves() === '', 'отмена вернула оба хода'); await h.same('статуи вернулись');
+      await h.move('d2', 'd4'); await h.p.click('#undo'); await h.pump(); await h.p.waitForTimeout(900); await h.pump();
+      h.ok(await h.moves() === '', 'отмена посреди движения: ход снят, запоздалый ответ бота не пришёл'); await h.same('статуи на местах');
+      await h.move('g1', 'f3'); await h.until('__app.game.moves.length === 2 && __app.idle'); const m = await h.moves();
+      await h.p.reload(); await h.boot(); await h.pump(); h.ok(await h.moves() === m, 'перезагрузили — партия на месте: ' + m); await h.same('статуи на местах');
+    }],
+    ['Рокировки', { moves: 'e2e4 e7e5 g1f3 b8c6 f1c4 d7d6 d2d3 c8g4 c1e3 d8d7 b1c3'.split(' '), set: { spin: 'off' } }, async (h) => {
+      await h.p.evaluate(() => { __app.go('e8c8'); }); await h.pump(); h.ok((await h.fen()).startsWith('2kr1bnr/'), 'длинная у тёмных'); await h.same('статуи на местах');
+      await h.p.evaluate(() => __app.stage.look({ az: 0, sec: 0 })); await h.move('e1', 'g1'); await h.pump(); h.ok(/R2Q1RK1 b/.test(await h.fen()), 'короткая у светлых, касанием'); await h.same('статуи на местах');
+      h.ok(/0-0-0/.test(await h.text('#moves')) && /Кf3/.test(await h.text('#moves')), 'запись по-русски');
+    }],
+    ['Взятие, взятие на проходе', { moves: 'e2e4 a7a6 e4e5 d7d5'.split(' '), set: { spin: 'off' } }, async (h) => {
+      await h.move('e5', 'd6'); h.ok(await h.p.evaluate(() => __app.stage.moving), 'фигура пошла'); await h.pump();
+      h.ok((await h.fen()).startsWith('rnbqkbnr/1pp1pppp/p2P4/8/'), 'сбитая пешка исчезла с d5'); await h.same('статуи на местах');
+      for (const u of ['d8d6', 'b1c3', 'd6d2', 'c1d2', 'b8c6', 'c3b5', 'a6b5', 'f1b5']) { await h.p.evaluate((x) => { __app.go(x); }, u); await h.pump(); } await h.same('ферзь, слон, конь, пешка бьют — после каждого все на местах');
+      h.ok(await h.p.evaluate(() => document.querySelectorAll('#foeWon .ic, #myWon .ic').length) === 6, 'шесть сбитых показаны на плашках'); await h.shot('taken');
+    }],
+    ['Превращение', { moves: 'a2a4 b7b5 a4b5 a7a6 b5a6 c8b7 a6b7 h7h6'.split(' '), set: { spin: 'off' } }, async (h) => {
+      await h.p.evaluate(() => __app.onPick({ floor: 'b7', bodies: ['b7'], off: 0 })); await h.p.evaluate(() => __app.onPick({ floor: 'a8', bodies: ['a8'], off: 0 })); await h.shot('promo');
+      h.ok(await h.p.evaluate(() => document.querySelector('#dlgPromo').open), 'спрашивает, кем стать'); await h.p.click('#promo [data-k="n"]'); await h.until('__app.game.moves.length === 9 && __app.idle');
+      h.ok((await h.fen()).startsWith('Nn1qkbnr/'), 'взяла ладью и стала конём'); await h.same('статуи на местах');
+      await h.p.click('#undo'); await h.pump(); h.ok((await h.fen()).startsWith('rn1qkbnr/1Pppppp1/'), 'отмена вернула пешку и ладью'); await h.same('статуи на местах');
+    }],
+    ['Мат', { moves: 'e2e4 e7e5 d1h5 b8c6 f1c4 g8f6'.split(' '), mode: 'bot', bot: 'moh' }, async (h) => {
+      await h.p.evaluate(() => { __app.go('h5f7'); }); h.ok(await h.until("document.querySelector('#dlgEnd').open"), 'мат замечен, окно открылось'); h.ok(/Вы победили/.test(await h.text('#hEnd')) && /Мат/.test(await h.text('#endText')), await h.text('#hEnd') + ' ' + await h.text('#endText'));
+      h.ok(await h.p.evaluate(() => !__app.stage.pieces.has('e8')), 'король тёмных рухнул'); await h.pump(); await h.shot('mate');
+      h.ok(await h.p.evaluate(() => JSON.parse(localStorage.getItem('app--:score')).moh[0]) === 1, 'победа записана в счёт');
+      await h.p.click('#dlgEnd [data-close].sec'); await h.p.click('#undo'); await h.pump(); h.ok((await h.moves()).split(' ').length === 6, 'после мата можно отменить ход'); await h.same('король снова стоит');
+    }],
+    ['Пат', { moves: 'e2e3 a7a5 d1h5 a8a6 h5a5 h7h5 h2h4 a6h6 a5c7 f7f6 c7d7 e8f7 d7b7 d8d3 b7b8 d3h7 b8c8 f7g6'.split(' '), set: { effects: 'fast' } }, async (h) => {
+      await h.p.evaluate(() => { __app.go('c8e6'); }); h.ok(await h.until("document.querySelector('#dlgEnd').open"), 'пат замечен'); h.ok(await h.text('#hEnd') === 'Ничья' && /Пат/.test(await h.text('#endText')), await h.text('#endText'));
+    }],
+    ['Повторение позиции', { moves: 'g1f3 g8f6 f3g1 f6g8 g1f3 g8f6 f3g1'.split(' '), set: { effects: 'off' } }, async (h) => {
+      await h.p.evaluate(() => { __app.go('f6g8'); }); h.ok(await h.until("document.querySelector('#dlgEnd').open"), 'троекратное повторение — ничья'); h.ok(/трижды/.test(await h.text('#endText')), await h.text('#endText')); await h.same('без разрушения тоже всё на местах');
+    }],
+    ['Сверху, сдача, настройки', { moves: 'e2e4 e7e5'.split(' '), mode: 'bot', bot: 'garda', w: 744, h: 1133 }, async (h) => {
+      await h.p.click('#view'); h.ok(await h.until('__app.stage.isTop && __app.stage.badgeOn > .99'), 'вид сверху: медальоны видны'); await h.move('g1', 'f3'); h.ok(await h.until('__app.game.moves.length === 4 && __app.idle'), 'ход касанием сверху'); await h.shot('top');
+      await h.p.click('#openSet'); await h.shot('settings'); await h.p.click('[data-set="effects"] [data-v="off"]'); await h.p.click('[data-set="eco"] [data-v="on"]'); h.ok(await h.p.evaluate(() => __app.stage.effects === 'off' && __app.stage.eco), 'настройки действуют сразу'); await h.p.click('#openAbout'); h.ok(/GPL/.test(await h.text('#dlgAbout')), 'лицензия движка указана'); await h.p.click('#dlgAbout [data-close]');
+      await h.p.click('#game'); await h.p.click('#resign'); h.ok(await h.until("document.querySelector('#dlgEnd').open"), 'сдались'); h.ok(/Гарда побеждает/.test(await h.text('#hEnd')), await h.text('#hEnd'));
+    }],
+    ['iPad боком', { moves: 'd2d4 d7d5 c2c4 d5c4'.split(' '), w: 1133, h: 744 }, async (h) => { await h.shot('ipad'); const o = await h.p.evaluate(() => { const s = __app.stage, r = s.renderer.info.render; shot(); return [r.calls, r.triangles]; }); h.ok(o[0] < 160 && o[1] < 700000, `кадр: ${o[0]} вызовов, ${Math.round(o[1] / 1000)} тысяч треугольников вместе с тенями`); }],
+  ].filter((s) => !only || s[0].includes(only));
+  const run = async () => { for (let s; (s = S.shift());) await scene(...s); };
+  await Promise.all([run(), run(), run()]);
+  await browser.close(); server.close();
+  console.log(fails ? `\nНе прошло: ${fails}` : '\nИгра в порядке. Скриншоты — .work/game-*.png'); process.exit(fails ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

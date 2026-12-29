@@ -1,0 +1,577 @@
+// Сцена: камера, фигуры на доске, движение и разрушение. О правилах шахмат ничего не знает.
+import * as T from '../lib/three.js';
+import { loadPieces, shared, LETTER } from './stone.js';
+import { buildHall, makeEnv, soft, FLOOR } from './hall.js';
+import { drawIcon } from './icons.js';
+
+const { Vector3: V3, Quaternion: Q4 } = T;
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t;
+const ease = (t) => t * t * (3 - 2 * t), easeOut = (t) => 1 - (1 - t) ** 3, easeIn = (t) => t * t * t;
+export const at = (sq) => new V3(sq.charCodeAt(0) - 97 - 3.5, 0, 4.5 - Number(sq[1]));
+export const squareAt = (x, z) => { const f = Math.floor(x + 4), r = Math.floor(4 - z); return f < 0 || f > 7 || r < 0 || r > 7 ? null : 'abcdefgh'[f] + (r + 1); };
+const UP = new V3(0, 1, 0), FOV_HALL = 34, FOV_TOP = 11;
+const POL_MIN = .02, POL_MAX = 1.47, POL_TOP = .02;
+
+function canvasTex(size, draw) {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  draw(c.getContext('2d'), size);
+  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+
+export class Stage {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'default', stencil: false });
+    const r = this.renderer;
+    r.toneMapping = T.ACESFilmicToneMapping; r.toneMappingExposure = 1.3;
+    r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap; r.shadowMap.autoUpdate = false;
+    r.info.autoReset = false;
+    this.scene = new T.Scene();
+    this.fogColor = new T.Color(0x070d1c);
+    this.scene.background = this.fogColor;
+    this.scene.fog = new T.FogExp2(this.fogColor, .036);
+    this.camera = new T.PerspectiveCamera(FOV_HALL, 1, .5, 140);
+    this.az = 0; this.pol = .8; this.zoom = 1; this.vAz = 0; this.vPol = 0;
+    this.inset = { top: 0, bottom: 0, left: 0, right: 0 };
+    this.anims = new Set(); this.effects = 'full'; this.eco = false; this.scale = 1;
+    this.pieces = new Map(); this.all = new Set(); this.hurry = false; this.debris = new Set();
+    this.awake = 0; this.live = 0; this.last = 0; this.shake = 0; this.frames = [];
+    this.manual = false; this.lost = false;
+    this.sound = () => {}; this.onPick = () => {};
+    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
+    canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.scene.environment = makeEnv(this.renderer); this.shadows = true; this.wake(); });
+  }
+
+  async load(progress) {
+    const tl = new T.TextureLoader();
+    let done = 0; const all = 24, tick = () => progress && progress(Math.min(1, ++done / all));
+    const tex = async (u, srgb, rep) => { const t = await tl.loadAsync(u); if (srgb) t.colorSpace = T.SRGBColorSpace; if (rep) t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; tick(); return t; };
+    const [kinds, board, boardN, floor, wall] = await Promise.all([loadPieces(this.renderer, tick), tex('img/board-c.webp', 1), tex('img/board-n.webp'), tex('img/floor-c.webp', 1, 1), tex('img/wall-c.webp', 1, 1)]);
+    this.kinds = kinds;
+    this.hall = buildHall(this.scene, { board, boardN, floor, wall }, this.renderer);
+    this.scene.environment = makeEnv(this.renderer);
+    this.buildMarks(); this.buildDust(); this.buildBadges(); this.buildRuin(); this.bindInput();
+    this.setEco(this.eco);
+    this.resize(); this.pol = this.home;
+  }
+
+  // ---------- вспомогательные картинки ----------
+  buildMarks() {
+    const flat = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    const mk = (draw, op, add) => ({ geo: flat, mat: new T.MeshBasicMaterial({ map: canvasTex(128, draw), transparent: true, depthWrite: false, opacity: op, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, blending: add ? T.AdditiveBlending : T.NormalBlending, fog: false, toneMapped: false }) });
+    const ringOf = (col, r0, r1, glow) => (x, n) => {
+      const c = n / 2; x.strokeStyle = col; x.shadowColor = col; x.shadowBlur = glow; x.lineWidth = (r1 - r0) * n; x.beginPath(); x.arc(c, c, (r0 + r1) / 2 * n, 0, 7); x.stroke(); x.stroke();
+    };
+    this.markKind = {
+      dot: mk((x, n) => { const g = x.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n * .24); g.addColorStop(0, 'rgba(255,222,150,1)'); g.addColorStop(.55, 'rgba(240,180,80,.95)'); g.addColorStop(.72, 'rgba(230,150,50,.35)'); g.addColorStop(1, 'rgba(230,150,50,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); }, .95),
+      hit: mk((x, n) => { ringOf('rgba(255,86,48,.95)', .405, .455, 9)(x, n); }, 1),
+      sel: mk((x, n) => { x.fillStyle = 'rgba(255,196,92,.30)'; x.fillRect(4, 4, n - 8, n - 8); x.strokeStyle = 'rgba(255,214,130,.95)'; x.lineWidth = 5; x.strokeRect(6, 6, n - 12, n - 12); }, 1),
+      last: mk((x, n) => { x.fillStyle = 'rgba(226,168,70,.34)'; x.fillRect(3, 3, n - 6, n - 6); }, 1),
+      check: mk((x, n) => { const g = x.createRadialGradient(n / 2, n / 2, n * .1, n / 2, n / 2, n * .5); g.addColorStop(0, 'rgba(255,60,30,.95)'); g.addColorStop(.6, 'rgba(230,40,20,.6)'); g.addColorStop(1, 'rgba(200,20,10,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); }, 1),
+    };
+    this.marks = new T.Group(); this.scene.add(this.marks);
+    // тёмное пятно под каждым постаментом
+    this.blobs = new T.InstancedMesh(new T.PlaneGeometry(1.16, 1.16).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: canvasTex(64, (x, n) => { const g = x.createRadialGradient(n / 2, n / 2, n * .22, n / 2, n / 2, n * .5); g.addColorStop(0, 'rgba(0,2,8,.85)'); g.addColorStop(.4, 'rgba(0,2,8,.45)'); g.addColorStop(1, 'rgba(0,2,8,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); }), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 40);
+    this.blobs.frustumCulled = false; this.blobs.renderOrder = -1; this.scene.add(this.blobs);
+  }
+
+  setMarks(list) { // [[вид, клетка], …]
+    this.marks.clear();
+    const o = { last: 1, check: 2, sel: 3, dot: 4, hit: 4 };
+    for (const [kind, sq] of list) {
+      const k = this.markKind[kind], m = new T.Mesh(k.geo, k.mat); m.position.copy(at(sq)); m.position.y = .004; m.renderOrder = o[kind]; this.marks.add(m);
+    }
+    this.wake();
+  }
+
+  buildBadges() { // сверху статуи не прочитать — над каждой появляется медальон
+    const flat = new T.PlaneGeometry(.92, .92).rotateX(-Math.PI / 2);
+    this.badgeMat = {};
+    for (const side of 'wb') for (const k in LETTER) {
+      const map = canvasTex(192, (x, n) => {
+        const c = n / 2, w = side === 'w', disc = (r, f) => { x.fillStyle = f; x.beginPath(); x.arc(c, c, r * n, 0, 7); x.fill(); };
+        x.shadowColor = 'rgba(0,0,0,.6)'; x.shadowBlur = 8; x.shadowOffsetY = 3; disc(.455, w ? '#8a5a1c' : '#c08a3e'); x.shadowColor = 'transparent';
+        disc(.435, w ? '#5d3c12' : '#0b1020');
+        const g = x.createRadialGradient(c * .8, c * .7, 4, c, c, n * .44); g.addColorStop(0, w ? '#fff3d8' : '#2c3c66'); g.addColorStop(1, w ? '#dcbf8c' : '#111a34'); disc(.415, g);
+        drawIcon(x, LETTER[k], c, c, n * .60, w ? '#2b1a08' : '#f0c878', w ? 'rgba(255,255,255,.35)' : 'rgba(0,0,0,.5)');
+      });
+      this.badgeMat[side + k] = new T.MeshBasicMaterial({ map, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false, toneMapped: false });
+    }
+    this.badgeGeo = flat;
+  }
+
+  buildDust() {
+    this.puffs = [];
+    const mat = new T.SpriteMaterial({ map: soft, color: 0x8d97ab, transparent: true, depthWrite: false, opacity: 0 });
+    for (let i = 0; i < 46; i++) { const s = new T.Sprite(mat.clone()); s.visible = false; s.userData = { v: new V3() }; this.scene.add(s); this.puffs.push(s); }
+    // мелкая крошка
+    const g = new T.SphereGeometry(1, 4, 3), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { const k = 1 + .35 * Math.sin(p.getX(i) * 9.1 + p.getY(i) * 7.7 + p.getZ(i) * 5.3); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * .8, p.getZ(i) * k); }
+    this.grit = new T.InstancedMesh(g.toNonIndexed(), new T.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true }), 90);
+    this.grit.geometry.computeVertexNormals(); this.grit.frustumCulled = false; this.grit.count = 0; this.scene.add(this.grit); this.grits = [];
+    // вспышка удара
+    this.flash = new T.Sprite(new T.SpriteMaterial({ map: soft, color: 0xffd9a0, transparent: true, depthWrite: false, opacity: 0, blending: T.AdditiveBlending, fog: false })); this.flash.visible = false; this.scene.add(this.flash);
+  }
+
+  buildRuin() { // разбитая пешка у края помоста — как след прошлой партии
+    const p = this.kinds.pawn, g = new T.Group(), e = new T.Euler();
+    const spot = [[5.95, 1.7], [6.35, 2.25], [5.9, 2.7], [6.7, 1.6], [6.25, 1.25], [6.8, 2.7], [5.95, 3.3], [6.5, 3.35]];
+    [...p.parts].sort((a, b) => b.vol - a.vol).slice(0, 8).forEach((c, i) => {
+      const m = new T.Mesh(c.geo, [p.mat.b, p.cut.b]), s = 1.5; m.scale.setScalar(s); m.rotation.copy(e.set(i * 1.9 + .6, i * 2.7, i * 1.3 + 1.2));
+      m.position.set(spot[i][0], 0, spot[i][1]); m.updateMatrixWorld(); const b = new T.Box3().setFromObject(m, true); m.position.y = FLOOR - b.min.y - .02; m.receiveShadow = true; g.add(m);
+    });
+    this.scene.add(g);
+  }
+
+  // ---------- фигуры ----------
+  makePiece(id, sq) { // id: 'wp'
+    const side = id[0], K = this.kinds[LETTER[id[1]]], g = new T.Group();
+    const mesh = new T.Mesh(K.body, K.mat[side]); mesh.castShadow = mesh.receiveShadow = true; g.add(mesh);
+    const badge = new T.Mesh(this.badgeGeo, this.badgeMat[id]); badge.renderOrder = 20; badge.position.y = .5; badge.visible = false; this.scene.add(badge);
+    const p = { id, side, kind: id[1], K, g, mesh, badge, sq, face: side === 'w' ? 0 : Math.PI, blob: 1 };
+    g.rotation.y = p.face; g.position.copy(at(sq)); this.scene.add(g); this.all.add(p);
+    return p;
+  }
+
+  drop(p) { this.all.delete(p); this.scene.remove(p.g, p.badge); if (p.own) p.own.dispose(); if (this.pieces.get(p.sq) === p) this.pieces.delete(p.sq); this.shadows = true; }
+
+  // Расставить как в позиции. quick — без движения, иначе лишние уходят в пол, недостающие встают, остальные скользят.
+  setPosition(map, quick) {
+    this.finish();
+    const want = new Map(Object.entries(map)), free = [];
+    for (const [sq, p] of [...this.pieces]) if (want.get(sq) === p.id) want.delete(sq); else { this.pieces.delete(sq); free.push(p); }
+    const jobs = [];
+    for (const [sq, id] of want) {
+      let best = -1; free.forEach((p, i) => { if (p.id === id && (best < 0 || p.g.position.distanceTo(at(sq)) < free[best].g.position.distanceTo(at(sq)))) best = i; });
+      if (best >= 0) {
+        const p = free.splice(best, 1)[0], a = p.g.position.clone(), b = at(sq); p.sq = sq; this.pieces.set(sq, p);
+        if (quick) p.g.position.copy(b); else jobs.push(this.tween(.42, (t) => { p.g.position.lerpVectors(a, b, ease(t)); p.g.position.y = Math.sin(t * Math.PI) * (p.kind === 'n' ? .5 : .12); }));
+      } else {
+        const p = this.makePiece(id, sq); this.pieces.set(sq, p);
+        if (!quick) jobs.push(this.tween(.5, (t) => { p.g.position.y = -(p.K.height + .1) * (1 - easeOut(t)); }));
+      }
+    }
+    for (const p of free) { if (quick) this.drop(p); else jobs.push(this.tween(.42, (t) => { p.g.position.y = -(p.K.height + .1) * easeIn(t); if (t === 1) this.drop(p); })); }
+    this.shadows = true; this.wake();
+    return Promise.all(jobs);
+  }
+
+  // ---------- время ----------
+  tween(sec, fn, cam) { return new Promise((res) => { const a = { t: 0, sec: Math.max(sec, .001), fn, res, cam }; this.anims.add(a); this.wake(); }); }
+  wait(sec) { return this.tween(sec, () => {}); }
+  // Прервать ход: незаконченные движения бросаем (их обещания не исполнятся), а порядок на доске наведёт setPosition
+  finish() {
+    for (const a of [...this.anims]) if (!a.cam) this.anims.delete(a);
+    for (const d of [...this.debris]) d.kill();
+    this.flash.visible = false; this.hurry = false; this.sel = null;
+    const kept = new Set(this.pieces.values());
+    for (const p of [...this.all]) {
+      if (!kept.has(p)) { this.drop(p); continue; }
+      p.g.position.copy(at(p.sq)); p.g.rotation.set(0, p.face, 0); if (p.own) { p.mesh.material = p.K.mat[p.side]; p.own.dispose(); p.own = null; }
+    }
+  }
+  remove(sq) { const p = this.pieces.get(sq); if (p) { this.drop(p); this.wake(); } }
+  get moving() { return this.debris.size > 0 || [...this.anims].some((a) => !a.cam); }
+  get rate() { return this.effects === 'fast' ? 1.9 : 1; }
+
+  // ---------- ход ----------
+  // m: { from, to, capture: клетка сбитой фигуры или null, promo: 'q' или null, rook: [откуда, куда] или null }
+  async play(m) {
+    const p = this.pieces.get(m.from); if (!p) return;
+    const a = at(m.from), b = at(m.to), victim = m.capture ? this.pieces.get(m.capture) : null, hop = p.kind === 'n';
+    this.pieces.delete(m.from); if (victim) this.pieces.delete(m.capture);
+    p.sq = m.to; this.pieces.set(m.to, p);
+    if (this.effects === 'off') {
+      this.sound('step', p.kind);
+      const jobs = [this.glide(p, a, b, .16, true)];
+      if (victim) jobs.push(this.tween(.16, (t) => { victim.g.position.y = -(victim.K.height + .1) * easeIn(t); if (t === 1) this.drop(victim); }));
+      if (m.rook) jobs.push(this.castleRook(m.rook, true));
+      await Promise.all(jobs);
+      if (m.promo) this.swap(p, m.promo);
+      return;
+    }
+    const dir = b.clone().sub(a).setY(0), len = dir.length(); dir.normalize();
+    if (!victim) {
+      if (hop) await this.leap(p, a, b); else await this.glide(p, a, b);
+      if (m.rook) await this.castleRook(m.rook);
+    } else if (hop) {
+      await this.leap(p, a, b, victim);
+    } else {
+      const ep = m.capture !== m.to, tgt = at(m.capture);
+      const hitDir = ep ? tgt.clone().sub(b).normalize() : dir;
+      const gap = p.K.radius + victim.K.radius + .03;
+      const stand = ep ? b : b.clone().addScaledVector(dir, -Math.min(gap, len));
+      if (stand.distanceTo(a) > .02) await this.glide(p, a, stand); else p.g.position.copy(stand);
+      await this.strike(p, victim, hitDir, stand, gap);
+      if (!ep) await this.glide(p, p.g.position.clone(), b, .42 / this.rate, true, .5);
+    }
+    if (m.promo) await this.promote(p, m.promo);
+  }
+
+  // Каменный шаг: дрогнула, пошла, встала. Стоит ровно там, где была, и останавливается ровно в центре клетки.
+  glide(p, a, b, sec, soft_, vol = 1) {
+    const d = a.distanceTo(b); if (d < .001) return Promise.resolve();
+    const full = !soft_, T0 = sec || (.34 + .27 * Math.sqrt(d) + .05 * d) / this.rate, lean = clamp(d * .05, .02, .07);
+    const ax = new V3(b.z - a.z, 0, a.x - b.x).normalize(), face = new Q4().setFromAxisAngle(UP, p.face), q = new Q4();
+    if (vol) this.sound('slide', p.kind, T0, vol);
+    let puff = 0;
+    return this.tween(T0, (t) => {
+      const k = t < .5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t); // разгон и торможение
+      p.g.position.lerpVectors(a, b, k);
+      const env = Math.sin(Math.PI * t);
+      let ang = full ? lean * (t < .5 ? -Math.sin(t * 2 * Math.PI) * .8 : Math.sin((t - .5) * 2 * Math.PI)) : 0; // отстаёт на старте, клонится вперёд при остановке
+      if (full) { ang += Math.sin(t * T0 * 68) * .006 * env; p.g.position.y = Math.abs(Math.sin(t * T0 * 41)) * .008 * env; }
+      q.setFromAxisAngle(ax, ang); p.g.quaternion.copy(q).multiply(face);
+      if (full && t - puff > .16 && t < .92) { puff = t; this.puff(p.g.position, .16, .3, 1); }
+      if (t === 1) { p.g.position.copy(b); p.g.quaternion.copy(face); }
+    }).then(() => { if (full) { this.puff(b, .3, .42, 3); this.sound('stop', p.kind); this.shake = Math.max(this.shake, .012); } });
+  }
+
+  // Прыжок коня: присел, взлетел дугой, приземлился. Если внизу чужая фигура — бьёт копытами сверху.
+  async leap(p, a, b, victim) {
+    const d = a.distanceTo(b), face = new Q4().setFromAxisAngle(UP, p.face), q = new Q4(), tl = new V3(1, 0, 0).applyQuaternion(face), R = this.rate;
+    const fwd = new V3(0, 0, -1).applyQuaternion(face).dot(b.clone().sub(a).normalize()) >= 0 ? 1 : -1;
+    const top = victim ? victim.K.height + .55 : 1.25;
+    this.sound('slide', 'n', .22 / R, .6);
+    await this.tween(.2 / R, (t) => { q.setFromAxisAngle(tl, .07 * fwd * Math.sin(t * Math.PI / 2)); p.g.quaternion.copy(q).multiply(face); });
+    this.puff(a, .3, .4, 4); this.sound('jump', 'n');
+    const land = victim ? victim.K.height * .93 : 0, // удар — когда постамент коснулся макушки
+      T1 = (.5 + .05 * d) / R;
+    await this.tween(T1, (t) => {
+      p.g.position.lerpVectors(a, b, t);
+      p.g.position.y = land * t + 4 * (top - land * .5) * t * (1 - t);
+      q.setFromAxisAngle(tl, fwd * lerp(.07, victim ? -.26 : -.05, ease(t)) + fwd * .24 * Math.sin(t * Math.PI) * (1 - t)); p.g.quaternion.copy(q).multiply(face);
+    });
+    if (victim) {
+      this.shatter(victim, b.clone().sub(a).normalize(), p.g.position.clone().setY(victim.K.height * .75), 1.15, true);
+      await this.tween(.3 / R, (t) => { p.g.position.y = land * (1 - t ** 1.7); q.setFromAxisAngle(tl, fwd * lerp(-.26, 0, ease(t))); p.g.quaternion.copy(q).multiply(face); });
+    } else await this.tween(.1 / R, (t) => { q.setFromAxisAngle(tl, fwd * lerp(-.05, 0, t)); p.g.quaternion.copy(q).multiply(face); });
+    p.g.position.copy(b); p.g.quaternion.copy(face);
+    this.puff(b, .42, .6, 8); this.sound('land', 'n'); this.shake = Math.max(this.shake, .05);
+    await this.tween(.16 / R, () => {});
+  }
+
+  // Удар: замах, рывок, касание
+  async strike(p, v, dir, stand, gap) {
+    const R = this.rate, face = new Q4().setFromAxisAngle(UP, p.face), q = new Q4(), ax = new V3(dir.z, 0, -dir.x);
+    const back = stand.clone().addScaledVector(dir, -.16), hit = stand.clone().addScaledVector(dir, .07);
+    const pose = (ang) => { q.setFromAxisAngle(ax, ang); p.g.quaternion.copy(q).multiply(face); p.g.position.y = Math.abs(Math.sin(ang)) * p.K.radius * .55; };
+    this.sound('slide', p.kind, .3 / R, .5);
+    await this.tween(.3 / R, (t) => { const k = ease(t); p.g.position.lerpVectors(stand, back, k); pose(-.17 * k); });
+    await this.tween(.09 / R, () => {});
+    await this.tween(.13 / R, (t) => { const k = easeIn(t); p.g.position.lerpVectors(back, hit, k); pose(lerp(-.17, .24, k)); });
+    const pt = v.g.position.clone().addScaledVector(dir, -v.K.radius * .7).setY(Math.min(p.K.height, v.K.height) * .72);
+    this.shatter(v, dir, pt, 1);
+    await this.tween(.07 / R, () => {}); // мгновение неподвижности в точке удара
+    await this.tween(.3 / R, (t) => { const k = ease(t); p.g.position.lerpVectors(hit, stand, k); pose(lerp(.24, 0, k)); });
+    p.g.position.copy(stand); p.g.quaternion.copy(face);
+  }
+
+  shatter(v, dir, point, power = 1, down) {
+    const R = this.rate, K = v.K, g = v.g, mats = [K.mat[v.side], K.cut[v.side]], list = [], rnd = Math.random;
+    g.updateMatrixWorld();
+    for (const c of K.parts) {
+      const m = new T.Mesh(c.geo, mats); m.castShadow = m.receiveShadow = true;
+      m.position.copy(c.c).applyMatrix4(g.matrixWorld); m.quaternion.copy(g.quaternion); this.scene.add(m);
+      const o = m.position.clone().sub(point), dist = o.length(), k = power * clamp(1.5 - dist * .7, .35, 1.4), small = clamp(.018 / (c.vol + .006), .6, 1.7);
+      const vel = o.normalize().multiplyScalar((down ? 1.5 : 1.1) * k * small).addScaledVector(dir, (down ? .5 : 1.7) * k * small);
+      vel.y = Math.abs(vel.y) * .45 + (.4 + rnd() * 1.0) * k * small * (m.position.y > .3 ? 1 : .5);
+      vel.x += (rnd() - .5) * .8; vel.z += (rnd() - .5) * .8;
+      list.push({ m, c, vel, home: m.position.clone(), spin: new V3(rnd() - .5, rnd() - .5, rnd() - .5).multiplyScalar(7 * k * small), rest: false, y: Math.max(c.h, .03), f: clamp(1.6 + rnd() * .5, 0, 3) });
+    }
+    this.drop(v);
+    this.sound('break', v.kind, power);
+    this.shake = Math.max(this.shake, (.05 + K.height * .05) * power);
+    this.flash.position.copy(point); this.flash.visible = true;
+    this.tween(.2, (t) => { this.flash.scale.setScalar(.5 + 1.6 * easeOut(t)); this.flash.material.opacity = .85 * (1 - t); if (t === 1) this.flash.visible = false; });
+    const base = g.position.clone().setY(0);
+    this.puff(base, .5, 1.0, 9, 1.1); this.puff(base.clone().setY(K.height * .5), .35, .8, 6, 1); this.spray(point, dir, v.side, 34);
+    const from = g.position.clone();
+    const occupied = () => [...this.pieces.values()].filter((p) => p.sq && p.g.position.distanceTo(from) > .3);
+    const q = new Q4(), e = new V3(), n = new V3(); let t = 0;
+    const HOLD = .055, LIFE = 2.5, GR = 9;
+    const d = {
+      kill: () => { list.forEach((x) => this.scene.remove(x.m)); this.debris.delete(d); this.shadows = true; },
+      step: (dt) => {
+        dt = Math.min(dt, .04) * R; t += dt; this.shadows = true;
+        if (t < HOLD) { // трещины: куски чуть расходятся на месте
+          const k = t / HOLD * .03; list.forEach((x) => x.m.position.copy(x.home).addScaledVector(n.copy(x.home).sub(from).setY((x.home.y - K.height / 2) * .6), k)); return;
+        }
+        const near = occupied();
+        for (const x of list) {
+          const m = x.m;
+          if (!x.rest) {
+            x.vel.y -= GR * dt; m.position.addScaledVector(x.vel, dt);
+            const sp = x.spin.length(); if (sp > .001) { q.setFromAxisAngle(e.copy(x.spin).divideScalar(sp), sp * dt); m.quaternion.premultiply(q); }
+            const off = Math.max(Math.abs(m.position.x), Math.abs(m.position.z)), fl = off < 4.7 ? 0 : off < 5.7 ? FLOOR + .2 : FLOOR;
+            if (m.position.y < fl + x.y && x.vel.y < 0) {
+              if (x.vel.y < -1.2) { this.sound('clatter', v.kind, clamp(-x.vel.y * Math.cbrt(x.c.vol) * 1.6, 0, 1)); }
+              m.position.y = fl + x.y; x.vel.y *= -.26; x.vel.x *= .55; x.vel.z *= .55; x.spin.multiplyScalar(.42);
+              if (Math.abs(x.vel.y) < .28 && x.vel.lengthSq() < .12) { x.rest = true; }
+            }
+            for (const p of near) { // соседние статуи — препятствие
+              const dx = m.position.x - p.g.position.x, dz = m.position.z - p.g.position.z, rr = p.K.radius + x.c.r * .5, l = Math.hypot(dx, dz);
+              if (l < rr && l > .001 && m.position.y < p.K.height) { const nx = dx / l, nz = dz / l, vn = x.vel.x * nx + x.vel.z * nz; m.position.x = p.g.position.x + nx * rr; m.position.z = p.g.position.z + nz * rr; if (vn < 0) { x.vel.x -= 1.3 * vn * nx; x.vel.z -= 1.3 * vn * nz; } }
+            }
+          }
+          const k = clamp((t - x.f) / .8, 0, 1); // обломок рассыпается в пыль и уходит в пол
+          if (k > 0) { m.scale.setScalar(1 - ease(k) * .98); m.position.y -= dt * .1; if (!x.dust) { x.dust = 1; this.puff(m.position, .12, .3, 1, .5); } }
+        }
+        if (t > LIFE) d.kill();
+      },
+    };
+    this.debris.add(d); this.wake();
+  }
+
+  puff(pos, r, size, n, power = .6) {
+    if (this.effects === 'off') return;
+    for (let i = 0; i < n; i++) {
+      const s = this.puffs.find((x) => !x.visible); if (!s) return;
+      const a = Math.random() * 6.283, sp = r * (.6 + Math.random());
+      s.position.set(pos.x + Math.cos(a) * r, pos.y + .06 + Math.random() * .1, pos.z + Math.sin(a) * r);
+      Object.assign(s.userData, { t: 0, life: .7 + Math.random() * .7, size: size * (.7 + Math.random() * .6), o: .30 * Math.min(1, power + .2) }); s.userData.v.set(Math.cos(a) * sp * power * 1.6, .12 + Math.random() * .3 * power, Math.sin(a) * sp * power * 1.6);
+      s.visible = true; s.material.opacity = 0; s.material.rotation = a;
+    }
+    this.wake();
+  }
+
+  spray(pos, dir, side, n) {
+    for (let i = 0; i < n && this.grits.length < 90; i++) {
+      const v = new V3(Math.random() - .5, Math.random() * .9, Math.random() - .5).normalize().multiplyScalar(1 + Math.random() * 2.4).addScaledVector(dir, 1.2);
+      this.grits.push({ p: pos.clone(), v, s: .012 + Math.random() ** 2 * .035, t: 0, life: 1.1 + Math.random() * .8, a: Math.random() * 6, w: (Math.random() - .5) * 16, c: side === 'w' ? 0xcdb48a : 0x55627c });
+    }
+  }
+
+  async castleRook([f, t], quick) {
+    const p = this.pieces.get(f); if (!p) return;
+    const a = at(f), b = at(t); this.pieces.delete(f); p.sq = t; this.pieces.set(t, p);
+    if (quick) return this.glide(p, a, b, .16, true);
+    // ладья обходит короля сзади, по краю доски
+    const out = Math.sign(a.z) * .86, m1 = a.clone(), m2 = b.clone(), face = p.g.quaternion.clone(); m1.z += out; m2.z += out;
+    const T0 = 1.0 / this.rate, c = new T.CatmullRomCurve3([a, a.clone().lerp(m1, .8).lerp(m2, .12), a.clone().lerp(b, .5).setZ(a.z + out), m2.clone().lerp(b, .2).lerp(m1, .12), b], false, 'catmullrom', .5);
+    this.sound('slide', 'r', T0, 1);
+    await this.tween(T0, (k) => { c.getPoint(ease(k), p.g.position); p.g.position.y = Math.abs(Math.sin(k * T0 * 41)) * .008 * Math.sin(k * Math.PI); if (k === 1) { p.g.position.copy(b); p.g.quaternion.copy(face); } });
+    this.puff(b, .3, .42, 3); this.sound('stop', 'r');
+  }
+
+  swap(p, k) { const sq = p.sq; this.drop(p); const n = this.makePiece(p.side + k, sq); this.pieces.set(sq, n); return n; }
+
+  // Превращение: пешка трескается, из-под камня поднимается новая статуя
+  async promote(p, k) {
+    const R = this.rate, sq = p.sq, y = p.g.position.y;
+    this.sound('magic');
+    await this.tween(.45 / R, (t) => { p.g.position.y = y + Math.abs(Math.sin(t * 60)) * .012 * t; });
+    p.g.position.y = y;
+    this.shatter(p, new V3(0, .001, 0), p.g.position.clone().setY(.35), .8);
+    const n = this.makePiece(p.side + k, sq); this.pieces.set(sq, n);
+    const own = n.K.make(n.side); n.mesh.material = own; n.own = own; own.userData.u.uGlow.value = 1;
+    await this.tween(.95 / R, (t) => { n.g.position.y = -(n.K.height + .05) * (1 - easeOut(t)); });
+    this.puff(at(sq), .42, .6, 7); this.shake = Math.max(this.shake, .04); this.sound('land', k);
+    this.tween(.9, (t) => { own.userData.u.uGlow.value = 1 - ease(t); if (t === 1) { n.mesh.material = n.K.mat[n.side]; n.own = null; own.dispose(); } });
+  }
+
+  // Мат: побеждённый король падает
+  async fall(sq) {
+    const p = this.pieces.get(sq); if (!p) return;
+    if (this.effects === 'off') return;
+    await this.wait(.35);
+    const face = new Q4().setFromAxisAngle(UP, p.face), q = new Q4();
+    this.sound('slide', 'k', .4, .7);
+    await this.tween(.5, (t) => { q.setFromAxisAngle(new V3(1, 0, 0), Math.sin(t * 40) * .012 * t); p.g.quaternion.copy(q).multiply(face); });
+    p.g.quaternion.copy(face);
+    this.pieces.delete(sq); this.shatter(p, new V3(0, 0, p.side === 'w' ? 1 : -1), p.g.position.clone().setY(1.3), 1.05);
+    await this.wait(1.2);
+  }
+
+  select(sq) {
+    if (this.sel) { const p = this.sel; this.sel = null; if (p.own && !p.busy) { p.mesh.material = p.K.mat[p.side]; p.own.dispose(); p.own = null; } }
+    const p = sq && this.pieces.get(sq);
+    if (p && !p.own) { p.own = p.K.make(p.side); p.own.userData.u.uGlow.value = .42; p.mesh.material = p.own; this.sel = p; }
+    this.wake();
+  }
+
+  // ---------- камера ----------
+  resize() {
+    const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight;
+    this.w = w; this.h = h;
+    const cap = this.eco ? 1.35 : 2;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, cap) * this.scale); this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h; this.shadows = true; this.wake();
+  }
+
+  setEco(on) {
+    this.eco = !!on; const s = this.hall.key.shadow, n = on ? 1024 : 2048;
+    if (s.mapSize.x !== n) { s.mapSize.set(n, n); if (s.map) { s.map.dispose(); s.map = null; } }
+    this.hall.shafts.visible = !on; this.scale = 1; this.resize();
+  }
+
+  // расстояние, с которого доска целиком помещается в свободную часть экрана
+  fit(pol, az) {
+    const c = this.camera, w = this.w, h = this.h, i = this.inset, topK = clamp((.42 - pol) / .30, 0, 1);
+    const wide = clamp(2 * Math.atan(.27 * h / w) * 180 / Math.PI, FOV_HALL, 58), fov = lerp(wide, FOV_TOP, ease(topK)), tan = Math.tan(fov * Math.PI / 360);
+    const fw = Math.max(80, w - i.left - i.right - 12), fh = Math.max(80, h - i.top - i.bottom - 8);
+    const s = Math.sin(pol), o = Math.cos(pol), ca = Math.cos(az), sa = Math.sin(az);
+    // оси камеры
+    const f = new V3(-s * sa, -o, -s * ca), r = new V3(ca, 0, -sa), u = new V3().crossVectors(r, f);
+    const pts = []; for (const x of [-4.72, 4.72]) for (const z of [-4.72, 4.72]) pts.push(new V3(x, 0, z)); 
+    for (const x of [-3.5, 3.5]) for (const z of [-3.5, 3.5]) pts.push(new V3(x, topK > .9 ? .3 : 1.85, z));
+    const P = pts.map((p) => [p.dot(r), p.dot(u), p.dot(f)]);
+    let lo = 4, hi = 160, best = null;
+    for (let k = 0; k < 30; k++) {
+      const d = (lo + hi) / 2, px = h / 2 / tan; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+      for (const [x, y, z] of P) { const e = Math.max(.1, d + z), X = x / e * px, Y = y / e * px; x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y); }
+      if (x1 - x0 <= fw && y1 - y0 <= fh) { hi = d; best = [d, (x0 + x1) / 2, (y0 + y1) / 2]; } else lo = d;
+    }
+    const [d, mx, my] = best || [hi, 0, 0];
+    // сдвиг кадра, чтобы доска встала посередине свободного места
+    return { fov, d, sx: mx - (i.left - i.right) / 2, sy: -my - (i.top - i.bottom) / 2, f, topK };
+  }
+
+  place() {
+    const c = this.camera, v = this.fit(this.pol, this.az), d = v.d / this.zoom;
+    const tgt = new V3(0, 0, 0);
+    c.fov = v.fov; c.position.copy(tgt).addScaledVector(v.f, -d);
+    c.up.set(-Math.sin(this.az) * (this.pol < .05 ? 1 : 0), this.pol < .05 ? 0 : 1, -Math.cos(this.az) * (this.pol < .05 ? 1 : 0)); c.lookAt(tgt);
+    c.position.y = Math.max(c.position.y, FLOOR + .5);
+    if (this.shake > .0005) { c.position.x += (Math.random() - .5) * this.shake; c.position.y += (Math.random() - .5) * this.shake; }
+    c.near = Math.max(.4, Math.min(d - 14, 30)); c.far = d + 60;
+    c.setViewOffset(this.w, this.h, v.sx, v.sy, this.w, this.h);
+    this.scene.fog.density = .026 * Math.min(1, 19 / d); this.hall.look(c.position);
+    const o = ease(clamp((v.topK - .35) / .5, 0, 1)); this.badgeOn = o;
+    for (const k in this.badgeMat) this.badgeMat[k].opacity = o;
+    shared.fire.value = 1 - .5 * v.topK;
+    // отблеск огня всегда за доской от зрителя: за тёмных стороны видны так же ясно, как за светлых
+    const ca = Math.cos(this.az), sa = Math.sin(this.az), turn = (x, y, z, to) => to.set(x * ca + z * sa, y, z * ca - x * sa);
+    turn(8, 5, -5, this.hall.warm.position); turn(.85, .25, -.45, shared.fireDir.value).normalize(); this.scene.environmentRotation.y = this.az;
+  }
+
+  get home() { return this.w / this.h < .62 ? .72 : this.w < this.h ? .80 : .92; } // узкий экран — смотрим круче, доска крупнее
+  get isTop() { return this.pol < .3; }
+  look({ top, az, zoom = 1, sec = .8 }) {
+    const p0 = this.pol, a0 = this.az, z0 = this.zoom, p1 = top === undefined ? p0 : top ? POL_TOP : this.home;
+    let a1 = az === undefined ? a0 : az; a1 = a0 + Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0));
+    if (Math.abs(Math.abs(a1 - a0) - Math.PI) < .01) a1 = a0 + Math.PI;
+    this.vAz = this.vPol = 0;
+    const id = this.lookId = {};
+    const put = (t) => { if (this.lookId !== id) return; const k = ease(t); this.pol = lerp(p0, p1, k); this.az = lerp(a0, a1, k); this.zoom = lerp(z0, zoom, k); };
+    if (!sec) { put(1); this.wake(); return Promise.resolve(); }
+    return this.tween(sec, put, true);
+  }
+  fly(v, sec) { // плавно к запомненному виду
+    const a = this.view(), id = this.lookId = {}; this.vAz = this.vPol = 0;
+    return this.tween(sec, (t) => { if (this.lookId !== id) return; const k = ease(t); this.az = lerp(a.az, v.az, k); this.pol = lerp(a.pol, v.pol, k); this.zoom = lerp(a.zoom, v.zoom, k); }, true);
+  }
+  view() { return { az: this.az, pol: this.pol, zoom: this.zoom }; }
+  setView(v) { if (v && [v.az, v.pol, v.zoom].every(Number.isFinite)) { this.az = v.az; this.pol = clamp(v.pol, POL_MIN, POL_MAX); this.zoom = clamp(v.zoom, .75, 3); this.wake(); } }
+
+  bindInput() {
+    const c = this.canvas, pts = new Map(); let start = null, moved = false, pinch = 0;
+    c.addEventListener('pointerdown', (e) => {
+      try { c.setPointerCapture(e.pointerId); } catch (x) { /* палец уже поднят */ }
+      pts.set(e.pointerId, [e.clientX, e.clientY]); this.touch();
+      if (pts.size === 1) { start = [e.clientX, e.clientY]; moved = false; this.vAz = this.vPol = 0; } else { moved = true; const [a, b] = [...pts.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); }
+    });
+    c.addEventListener('pointermove', (e) => {
+      const p = pts.get(e.pointerId); if (!p) return;
+      const dx = e.clientX - p[0], dy = e.clientY - p[1];
+      if (pts.size === 1) {
+        if (!moved && Math.hypot(e.clientX - start[0], e.clientY - start[1]) < 9) return;
+        moved = true; this.lookId = null;
+        const k = 4.2 / Math.max(320, Math.min(this.w, this.h));
+        this.az -= dx * k; this.pol = clamp(this.pol - dy * k, POL_MIN, POL_MAX); this.vAz = lerp(this.vAz, -dx * k * 60, .4); this.vPol = lerp(this.vPol, -dy * k * 60, .4); this.moveAt = performance.now();
+      }
+      pts.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch > 0) { this.lookId = null; this.zoom = clamp(this.zoom * d / pinch, .75, 3); } pinch = d; }
+      this.touch();
+    });
+    const up = (e) => {
+      if (!pts.delete(e.pointerId)) return;
+      if (e.type === 'pointerup' && !moved && !pts.size) { const r = c.getBoundingClientRect(); this.pick(e.clientX - r.left, e.clientY - r.top); }
+      if (performance.now() - (this.moveAt || 0) > 60) this.vAz = this.vPol = 0;
+      if (pts.size === 1) start = [...pts.values()][0];
+      this.touch();
+    };
+    c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
+    c.addEventListener('wheel', (e) => { e.preventDefault(); this.lookId = null; this.zoom = clamp(this.zoom * Math.exp(-e.deltaY * .0012), .75, 3); this.touch(); }, { passive: false });
+    c.addEventListener('gesturestart', (e) => e.preventDefault());
+  }
+
+  // Куда ткнули: клетка на полу и статуя под пальцем — вместе, а что имелось в виду, решает игра
+  pick(x, y) {
+    this.camera.updateMatrixWorld();
+    const ray = new T.Raycaster(); ray.setFromCamera(new T.Vector2(x / this.w * 2 - 1, 1 - y / this.h * 2), this.camera);
+    const o = ray.ray, hit = o.intersectPlane(new T.Plane(UP, 0), new V3());
+    const found = [], O = o.origin, D = o.direction, h2 = D.x * D.x + D.z * D.z || 1e-9, c = new V3();
+    if (!this.isTop) for (const p of this.pieces.values()) { // расстояние от луча до вертикальной оси статуи
+      const g = p.g.position, H = p.K.height, t = ((g.x - O.x) * D.x + (g.z - O.z) * D.z) / h2; o.at(t, c);
+      let d = Math.hypot(c.x - g.x, c.z - g.z); const y = c.y;
+      if (y < 0 || y > H) d = o.distanceToPoint(c.set(g.x, clamp(y, 0, H), g.z));
+      const rr = p.K.radius * (y > .3 * H ? .66 : .95);
+      if (d < rr) found.push({ sq: p.sq, l: t, k: d / rr });
+    }
+    // ближняя важнее, но если её лишь задели краем, а в дальнюю попали точно — первой идёт дальняя
+    found.sort((p, q) => p.l - q.l).forEach((p, n) => { p.k += n * .4; });
+    const sq = hit ? squareAt(hit.x, hit.z) : null;
+    this.onPick({ floor: sq, bodies: found.sort((p, q) => p.k - q.k).map((p) => p.sq), off: sq ? Math.hypot(hit.x - at(sq).x, hit.z - at(sq).z) : 1 });
+  }
+
+  screen(sq, y = 0) { this.place(); this.camera.updateMatrixWorld(); const v = at(sq).setY(y).project(this.camera); return [(v.x + 1) / 2 * this.w, (1 - v.y) / 2 * this.h]; }
+
+  // ---------- кадры ----------
+  // Рисуем, только когда есть что показать. После касания зал живёт ещё LIVE секунд (огонь, дыхание света), потом кадр замирает.
+  touch() { this.live = performance.now() + (this.eco ? 0 : 14000); this.wake(); }
+  wake() { this.dirty = true; if (!this.raf && !this.manual) { this.last = 0; this.raf = requestAnimationFrame((t) => this.loop(t)); } }
+
+  loop(now) {
+    this.raf = 0;
+    if (this.manual || document.visibilityState === 'hidden' || this.lost) return;
+    const raw_ = this.last ? now - this.last : 16.7, busy = this.anims.size > 0 || this.debris.size > 0 || this.dirty || Math.abs(this.vAz) + Math.abs(this.vPol) > .01 || this.shake > .001 || this.puffs.some((p) => p.visible) || this.grits.length > 0;
+    const alive = now < this.live;
+    if (!busy && !alive) { this.last = 0; return; }
+    this.raf = requestAnimationFrame((t) => this.loop(t));
+    if (!busy && raw_ < 30) return;        // живой фон — 30 кадров в секунду
+    if (this.eco && raw_ < 30) return;     // экономный режим — всегда 30
+    this.last = now;
+    if (busy && !this.eco) this.tune(raw_);
+    this.step(Math.min(raw_, 50) / 1000);
+  }
+
+  tune(ms) { // не успеваем — мельче точки, но не медленнее движение
+    if (ms > 200) return;
+    this.frames.push(ms); if (this.frames.length < 45) return;
+    const s = this.frames.sort((a, b) => a - b), m = s[Math.floor(s.length * .6)]; this.frames = [];
+    if (m > 21 && this.scale > .55) { this.scale = Math.max(.55, this.scale * .86); this.resize(); }
+  }
+
+  step(dt) {
+    this.dirty = false;
+    for (const a of [...this.anims]) { a.t = Math.min(1, a.t + dt * (this.hurry && !a.cam ? 5 : 1) / a.sec); a.fn(a.t); if (a.t >= 1) { this.anims.delete(a); a.res(); } if (!a.cam) this.shadows = true; }
+    for (const d of [...this.debris]) d.step(dt);
+    if (Math.abs(this.vAz) + Math.abs(this.vPol) > .01) { this.az += this.vAz * dt; this.pol = clamp(this.pol + this.vPol * dt, POL_MIN, POL_MAX); const k = Math.exp(-dt * 5.5); this.vAz *= k; this.vPol *= k; }
+    this.shake *= Math.exp(-dt * 9);
+    for (const s of this.puffs) if (s.visible) { const u = s.userData; u.t += dt; const k = u.t / u.life; if (k >= 1) { s.visible = false; continue; } s.position.addScaledVector(u.v, dt); u.v.multiplyScalar(Math.exp(-dt * 2.6)); s.scale.setScalar(u.size * (.5 + 1.2 * easeOut(k))); s.material.opacity = u.o * Math.min(1, k * 8) * (1 - k) ** 1.3; s.material.rotation += dt * .3; }
+    this.moveGrit(dt); this.hall.update(dt); this.place(); this.draw();
+  }
+
+  moveGrit(dt) {
+    const m = new T.Matrix4(), q = new Q4(), ax = new V3(.6, .5, .62), s = new V3(), c = new T.Color();
+    this.grits = this.grits.filter((g) => (g.t += dt) < g.life);
+    this.grits.forEach((g, i) => {
+      g.v.y -= 7.2 * dt; g.p.addScaledVector(g.v, dt); const f = Math.max(Math.abs(g.p.x), Math.abs(g.p.z)) < 4.7 ? 0 : FLOOR + .1;
+      if (g.p.y < f + g.s * .6 && g.v.y < 0) { g.p.y = f + g.s * .6; g.v.y *= -.35; g.v.x *= .6; g.v.z *= .6; g.w *= .5; }
+      g.a += g.w * dt; q.setFromAxisAngle(ax, g.a); s.setScalar(g.s * Math.min(1, (g.life - g.t) * 4)); this.grit.setMatrixAt(i, m.compose(g.p, q, s)); this.grit.setColorAt(i, c.set(g.c));
+    });
+    this.grit.count = this.grits.length; if (this.grits.length) { this.grit.instanceMatrix.needsUpdate = true; this.grit.instanceColor.needsUpdate = true; }
+  }
+
+  draw() {
+    const m = new T.Matrix4(), s = new V3(), q = new Q4(); let i = 0;
+    for (const p of this.all) {
+      const y = p.g.position.y, k = clamp(1 - Math.abs(y) * .8, 0, 1); if (i < 40) this.blobs.setMatrixAt(i++, m.compose(s.copy(p.g.position).setY(.002), q, new V3(k * p.K.radius / .39 || .001, 1, k * p.K.radius / .39 || .001)));
+      p.badge.visible = this.badgeOn > .01 && y > -.6; p.badge.position.set(p.g.position.x, .35 + Math.max(0, y), p.g.position.z); p.badge.rotation.y = this.az;
+    }
+    this.blobs.count = i; this.blobs.instanceMatrix.needsUpdate = true;
+    if (this.shadows) { this.renderer.shadowMap.needsUpdate = true; this.shadows = false; }
+    this.renderer.info.reset(); this.renderer.render(this.scene, this.camera);
+  }
+}
