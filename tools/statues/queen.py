@@ -349,10 +349,12 @@ def relief(P, pid, par, D, B):
 def bake():
     """Карты: нормали с резьбой и следами камня; тень в складках, бронза, рёбра и ямки."""
     G, k = need('gbuf'), float(need('high')['k'])
-    pid = G['pid']
-    h, br, calm = relief(fig(G['P'].astype(np.float64), 1 / k), pid, G['par'], need('dress'), need('body'))
+    pid = G['pid']; B = need('body')
+    P = fig(G['P'].astype(np.float64), 1 / k)
+    h, br, calm = relief(P, pid, G['par'], need('dress'), B)
+    skirt = P[:, 2] < B['j_wrist.L'][2] - .06                       # следы времени на платье — ниже пояса, лиф чистый
     return bake_maps(G, need('solid')['d'], h, br, calm, ped=pid == PID['ped'], skin=pid == PID['skin'], bright=pid == PID['crown'], hair=pid == PID['hair'],
-                     worn=[pid == PID[x] for x in ('dress', 'sleeve', 'cloak')])
+                     worn=[(pid == PID['dress']) & skirt, pid == PID['sleeve'], pid == PID['cloak']], face=(pid == PID['skin']) & (P[:, 2] > B['j_neck01'][2] + .03))
 
 
 def pack_():
