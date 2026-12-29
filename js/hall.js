@@ -54,10 +54,12 @@ const FLAME = {
     float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
     void main(){ vec2 p = vUv * 2. - 1.; float y = vUv.y;
       float w = (n(vec2(p.x * 2. + uSeed, y * 3. - uT * 2.6)) - .5) * 1.1 + (n(vec2(p.x * 5. + uSeed, y * 6. - uT * 4.4)) - .5) * .5;
-      float x = p.x * 1.9 + w * y; float body = 1. - smoothstep(0., .62 * (1. - y) * (.35 + 1.6 * sqrt(y)) + .02, abs(x));
-      float core = 1. - smoothstep(0., .34 * max(0., 1. - y * 1.35) * (.3 + 1.5 * sqrt(y)) + .01, abs(x)) * step(y, .75);
-      float halo = exp(-dot(vec2(p.x, p.y + .45), vec2(p.x, p.y + .45)) * 3.4) * .33;
-      vec3 c = vec3(1., .30, .05) * body * 1.5 * (1. - smoothstep(.85, 1., y)) + vec3(1., .75, .32) * max(core, 0.) * 1.8 + vec3(1., .38, .1) * halo;
+      float x = abs(p.x * 1.9 + w * y), wide = .35 + 1.6 * sqrt(y);
+      // ширина нигде не доходит до нуля, а верх и края гасятся множителем: за пределами языка — ровно ноль
+      float body = (1. - smoothstep(0., .62 * (1. - y) * wide + .04, x)) * (1. - smoothstep(.70, .96, y));
+      float core = (1. - smoothstep(0., .34 * max(0., 1. - y * 1.35) * wide + .03, x)) * (1. - smoothstep(.42, .70, y));
+      float halo = exp(-dot(vec2(p.x, p.y + .45), vec2(p.x, p.y + .45)) * 3.4) * .33 * smoothstep(0., .25, y) * (1. - smoothstep(.65, 1., abs(p.x)));
+      vec3 c = vec3(1., .30, .05) * body * 1.5 + vec3(1., .75, .32) * core * 1.8 + vec3(1., .38, .1) * halo;
       gl_FragColor = vec4(c, 1.); }`,
 };
 
@@ -207,7 +209,7 @@ export function buildHall(scene, tex, renderer) {
   };
   // есть ли в кадре живой огонь
   const spot = new T.Vector3(), lit = (cam) => flames.some((m) => m.visible && (spot.copy(m.position).project(cam), Math.abs(spot.x) < 1.05 && Math.abs(spot.y) < 1.1 && spot.z < 1));
-  return { look, lit, warm, update: (dt) => upd.forEach((f) => f(dt)), key, shafts: shm, board, stoneMat: dais.material };
+  return { look, lit, flames, warm, update: (dt) => upd.forEach((f) => f(dt)), key, shafts: shm, board, stoneMat: dais.material };
 }
 
 // Маленький «зал» для отражений в камне: холодный верх, окна, тёплые огни
