@@ -114,6 +114,25 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       await h.p.click('#game'); await h.p.click('#resign'); h.ok(await h.until("document.querySelector('#dlgEnd').open"), 'сдались'); h.ok(/Гарда побеждает/.test(await h.text('#hEnd')), await h.text('#hEnd'));
     }],
     ['iPad боком', { moves: 'd2d4 d7d5 c2c4 d5c4'.split(' '), w: 1133, h: 744 }, async (h) => { await h.shot('ipad'); const o = await h.p.evaluate(() => { const s = __app.stage, r = s.renderer.info.render; shot(); return [r.calls, r.triangles]; }); h.ok(o[0] < 160 && o[1] < 700000, `кадр: ${o[0]} вызовов, ${Math.round(o[1] / 1000)} тысяч треугольников вместе с тенями`); }],
+    ['факел крупно', { moves: ['e2e4'] }, async (h) => { // на общем плане брак в пламени легко не заметить
+      const r = await h.p.evaluate(() => {
+        const s = __app.stage, m = s.hall.flames.find((f) => f.position.x < 0 && f.position.z === 0), g = s.renderer.getContext(), f = s.place;
+        s.place = function () { f.call(this); const c = this.camera; c.clearViewOffset(); c.position.set(-2.5, 3.2, 4); c.up.set(0, 1, 0); c.fov = 30; c.near = .1; c.lookAt(m.position.x, 4, 0); c.updateProjectionMatrix(); this.hall.look(c.position); };
+        const at = (v, u) => { const p = m.position.clone(), R = p.clone().set(1, 0, 0).applyQuaternion(s.camera.quaternion).multiplyScalar(u * 2.1); p.y += (v - .5 + .42) * 2.1; p.add(R).project(s.camera); return [Math.round((p.x + 1) / 2 * s.canvas.width), Math.round((p.y + 1) / 2 * s.canvas.height)]; };
+        const read = (v) => [-.4, -.25, -.1, 0, .1, .25, .4].map((u) => { const c = new Uint8Array(4); g.readPixels(...at(v, u), 1, 1, g.RGBA, g.UNSIGNED_BYTE, c); return c[0] + c[1] + c[2]; });
+        const out = { top: 0, mid: 0 };
+        for (let k = 0; k < 4; k++) {
+          m.material.uniforms.uT.value = k * .7; m.visible = true; shot(); const a = [read(.88), read(.97), read(.35)]; m.visible = false; shot(); const b = [read(.88), read(.97), read(.35)];
+          const d = a.map((l, i) => l.map((x, j) => Math.abs(x - b[i][j]))); out.top = Math.max(out.top, d[0][0], d[0][6], ...d[1]); out.mid = Math.max(out.mid, ...d[2]);
+        }
+        m.visible = true; return out;
+      });
+      await h.shot('torch'); h.ok(r.mid > 150, `пламя горит (${r.mid})`); h.ok(r.top < 12, `над пламенем и по краям пусто (${r.top})`);
+    }],
+    ['кнопки внизу', { moves: ['e2e4'], w: 375, h: 667 }, async (h) => {
+      const air = await h.p.evaluate(() => [...document.querySelectorAll('.act')].map((b) => { const a = b.getBoundingClientRect(), r = document.createRange(); r.selectNodeContents(b.querySelector('span')); const t = r.getBoundingClientRect(); return Math.floor(Math.min(t.left - a.left, a.right - t.right)); }));
+      h.ok(air.length === 4 && Math.min(...air) >= 6, `у каждого слова есть воздух до рамки (${air.join(', ')} px)`);
+    }],
     ['чёткий кадр в покое', { moves: ['e2e4'], d: 3 }, async (h) => {
       const at = (sharp) => h.p.waitForFunction((k) => __app.stage.sharp === k && (!k || !__app.stage.raf), sharp, { timeout: 20000 }).then(() => h.p.evaluate(() => __app.stage.canvas.width), () => 0);
       await h.p.evaluate(() => { __app.stage.manual = false; __app.stage.wake(); }); h.ok(await at(true) === 1179, 'сцена замерла — рисует в полной плотности экрана и больше не тратит заряд');
