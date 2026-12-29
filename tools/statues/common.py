@@ -1161,6 +1161,22 @@ def scroll(s, t, period, amp, w):
     return np.maximum(stem, np.maximum(bump(rho - amp * .46, w * .85) * .85, bump(rho, w * 1.25)))
 
 
+def sun_sign(u, v, R, boss=.35, rays=8, width=.20, wave=.085):
+    """Знак набора — солнце: лучи от умбона, прямые и волнистые через один. u, v — место на щите от середины знака (v — вверх), R — длина луча от середины,
+    boss — радиус умбона в долях R (под ним знака нет), width — полуширина луча у основания в долях R, wave — размах волны.
+    Возвращает высоту 0…1: гребень луча — 1, к краям полого вниз. Бронза — там, где высота больше половины."""
+    u, v = np.asarray(u, float), np.asarray(v, float)
+    rho = np.hypot(u, v); a = np.arctan2(u, v)                       # 0 — вверх
+    sec = 2 * np.pi / rays
+    k = np.round(a / sec); da = a - k * sec
+    t = np.clip((rho / R - boss) / (1 - boss), 0, 1)                 # 0 у умбона, 1 на конце луча
+    side = rho * np.sin(da) / R
+    side = side - np.where(k % 2 != 0, wave * np.sin(2 * np.pi * 1.15 * t) * (.35 + .65 * t), 0)      # волнистый луч — пламя
+    w = width * (1 - t) ** .8 + .035
+    hgt = np.clip(1 - np.abs(side) / w, 0, 1) ** .7
+    return hgt * (rho > boss * R * .96) * (rho < R) * smooth(1 - t, 0, .08)
+
+
 def blur_map(A, mask, sigma):
     """Размыть карту, не затягивая пустоту."""
     from scipy.ndimage import gaussian_filter
