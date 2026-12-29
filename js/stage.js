@@ -31,6 +31,7 @@ function lighter(K) {
   a.setIndex(new T.BufferAttribute(ix, 1)); a.setDrawRange(0, i); K.cast = [i, b.index.count]; K.shadow = null;
 }
 
+const TURN = { n: .8 }; // конь стоит вполоборота: прямо со спины его голову закрывает всадник, и фигуру не узнать
 export class Stage {
   constructor(canvas) {
     this.canvas = canvas;
@@ -142,7 +143,7 @@ export class Stage {
     const mesh = new T.Mesh(K.body, K.mat[side]); mesh.castShadow = mesh.receiveShadow = true; g.add(mesh);
     if (K.cast) { mesh.onBeforeShadow = (r, o, c, sc, geo) => geo.setDrawRange(K.cast[0], K.cast[1]); mesh.onAfterShadow = (r, o, c, sc, geo) => geo.setDrawRange(0, K.cast[0]); }
     const badge = new T.Mesh(this.badgeGeo, this.badgeMat[id]); badge.renderOrder = 20; badge.position.y = .5; badge.visible = false; this.scene.add(badge);
-    const p = { id, side, kind: id[1], K, g, mesh, badge, sq, face: side === 'w' ? 0 : Math.PI, blob: 1 };
+    const p = { id, side, kind: id[1], K, g, mesh, badge, sq, face: (side === 'w' ? 0 : Math.PI) + (TURN[id[1]] || 0), blob: 1 };
     g.rotation.y = p.face; g.position.copy(at(sq)); this.scene.add(g); this.all.add(p);
     return p;
   }
