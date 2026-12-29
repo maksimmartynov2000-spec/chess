@@ -1436,7 +1436,10 @@ def bake_places(L, H, S, size, names, limit=(.06, .025)):
     Th = H['T'][vis]; ph = H['pid'][vis]
     log('точек карты', len(P), 'видимых треугольников', len(Th))
     loc, idx, w, hit, _ = ray_bake(H['V'], Th, P, Ng)
-    N = np.where(hit[:, None], unit(np.einsum('nk,nkj->nj', w, H['N'][Th[idx]])), Ng)
+    Nh = unit(np.einsum('nk,nkj->nj', w, H['N'][Th[idx]]))
+    turn = smooth((Nh * Ng).sum(1), 0, .35)[:, None]                # стенка щели, повёрнутая прочь от лёгкой модели, даёт чёрную заплату — к её нормали
+    log('  нормаль повёрнута прочь от лёгкой модели:', int((hit & (turn[:, 0] < .5)).sum()), 'точек')
+    N = np.where(hit[:, None], unit(Nh * turn + Ng * (1 - turn)), Ng)
     par = np.einsum('nk,nkj->nj', w, H['par'][Th[idx]])
     pid = ph[idx]                                                   # промах относится к части, которая к нему ближе всех
     # Промах — точка, для которой на тяжёлой модели нет поверхности, обращённой туда же, ни по лучу, ни рядом. Так выглядят залитые щели
@@ -1544,17 +1547,27 @@ def stone_marks(P, N, cur, part, seed, cracks=3, chips=3):
     return h
 
 
-def bake_maps(G, S, h, br, calm, ped, skin, bright, hair, worn=(), seed=7):
+def bake_maps(G, S, h, br, calm, ped, skin, bright, hair, worn=(), face=None, seed=7):
     """Карты по точкам bake_places: нормали с резьбой и следами камня (оси игры); тень в складках, бронза, рёбра и ямки.
     h — высота резьбы (в единицах статуи), br — доля бронзы, calm — спокойствие камня (1 — гладко, как кожа; 0 — весь мелкий рельеф).
     Отметки точек: ped — постамент (резец, сколы на рёбрах), skin — кожа (светлее, без стёртых рёбер и следов времени), bright — сплошная светлая бронза,
-    hair — без пор и трещин; worn — список отметок частей (платье, рукава, накидка…), на каждую ложатся 2–3 тонкие трещины и 2–3 скола на кромках.
+    hair — без пор и трещин; worn — список отметок частей (платье, рукава, накидка…), на каждую ложатся 2–3 тонкие трещины и 2–3 скола на кромках;
+    face — лицо: полки, глядящие вверх (нижняя губа, веки), приглушены, иначе свет сверху рисует на них белую черту.
     Возвращает n (нормали) и d, обе uint8, строка 0 — низ карты. В d: R — тень; G — бронза от 0,16 и выше (светлая — от 0,86), на коже ровно 0,10
     (по этой метке js/stone.js вдвое ослабляет зерно), на остальном камне 0; B — рёбра выше 0,5 и ямки ниже."""
     g = Grid()
     mask, hit = G['mask'], G['hit']
     P, N = G['P'].astype(np.float64), G['N'].astype(np.float64)
     h, br = np.where(hit, h, 0), np.where(hit, br, 0)               # промах: простой камень без узора
+    if face is not None:
+        N = N.copy(); up = N[face, 2]
+        N[face, 2] = np.where(up > .12, .12 + (up - .12) * .3, up); N[face] = unit(N[face])
+    # край волос лежит на коже: в стыке ни чёрной тени, ни светлой кромки
+    from scipy.spatial import cKDTree
+    seam = np.zeros(len(P))
+    if hair.any() and skin.any():
+        seam[hair] = smooth(.006 - cKDTree(P[skin]).query(P[hair], distance_upper_bound=.007)[0], 0, .003)
+        seam[skin] = smooth(.006 - cKDTree(P[hair]).query(P[skin], distance_upper_bound=.007)[0], 0, .003)
     lump, chis, pore, crack = stone_relief(P, seed=seed)
     cur = curvature(g, S, P)
     rough = 1 - calm
@@ -1567,6 +1580,9 @@ def bake_maps(G, S, h, br, calm, ped, skin, bright, hair, worn=(), seed=7):
         A = np.zeros(mask.shape + a.shape[1:], np.float32); A[mask] = a
         return A
     hm = full(h)
+    if seam.any():                                                  # и ступенька края сглажена: её стенка не ловит ни свет, ни тень
+        w = blur_map(full(seam), mask, 2.0)[mask][:, None]
+        N = unit(N * (1 - w) + np.stack([blur_map(full(N[:, i]), mask, 4.0)[mask] for i in range(3)], 1) * w)
     Nc = carve(full(P), full(N), hm, mask)
     ao = ambient(g, S, P, N)
     fine = (hm - blur_map(hm, mask, 2.5))[mask]                    # мелкий рельеф: выступ — плюс
@@ -1575,8 +1591,11 @@ def bake_maps(G, S, h, br, calm, ped, skin, bright, hair, worn=(), seed=7):
     ao = np.clip(ao, 0, 1) ** 1.1 * cav
     ao = np.where(skin, 1 - (1 - ao) * .55, ao)                     # лицо и кисти светлее: тень под короной и волосами их не глушит
     ao = np.where(bright, 1 - (1 - ao) * .6, ao)
+    ao = 1 - (1 - ao) * (1 - .7 * seam)
+    ao = np.where(ao < .5, .36 + ao * .28, ao)                       # глухая щель (подмышка, под воротом) — тёмная, но не чёрная дыра: её края идут по клеткам поля
     edge = np.clip(.5 + .30 * np.clip(cur, -1.6, 1.6) + fine / .0022 * .5, 0, 1)
     edge = np.where(skin, .5, edge)                                 # на коже ни стёртых рёбер, ни ямок: веки и пальцы не белеют
+    edge = np.where(hair, .5 + (edge - .5) * np.where(edge > .5, .4, 1) * (1 - seam), edge)      # на волосах стёртые рёбра слабее: пряди не белеют
     wear = .55 + .45 * smooth(fbm(P, 22, 3, 13), .3, .7)            # бронза стёрта пятнами, держится на выступах
     bronze = np.clip(br * wear * (.55 + .45 * smooth(edge, .4, .7)), 0, .8) * smooth(ao, .15, .5)
     bronze = np.where(bright, 1, bronze)                            # светлая бронза сплошь (корона): по ней фигуру узнают издали
