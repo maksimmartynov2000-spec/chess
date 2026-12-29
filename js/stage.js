@@ -424,7 +424,7 @@ export class Stage {
 
   shadowSize() {
     const s = this.hall.key.shadow, n = this.eco || this.lean ? 1024 : 2048;
-    if (s.mapSize.x !== n) { s.mapSize.set(n, n); if (s.map) { s.map.dispose(); s.map = null; } this.shadows = true; }
+    if (s.mapSize.x !== n) { s.mapSize.set(n, n); if (s.map) { s.map.dispose(); s.map = null; } this.shadows = this.odd = true; } // odd: первый же кадр — с тенью, иначе она моргнёт
   }
 
   // расстояние, с которого доска целиком помещается в свободную часть экрана
