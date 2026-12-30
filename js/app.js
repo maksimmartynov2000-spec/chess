@@ -16,6 +16,7 @@ const calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)')
 // ---------- состояние ----------
 // Сохранение партии: { v: 1, mode: 'bot' | 'friend', bot, me, moves: ['e2e4', …], over: null | 'w' | 'b' (кто сдался) }
 const set = { effects: calm ? 'fast' : 'full', sound: 'on', eco: 'off', spin: 'on', ...store.get('settings', {}) };
+if (!['all', 'hits', 'off'].includes(set.kino)) set.kino = !calm && set.effects === 'full' ? 'hits' : 'off'; // кто выбрал быстрое разрушение, спешит: ему кино не навязываем
 let game = null, chess = new Chess(), gen = 0, sel = null, thinking = false, playing = false, splash = !window.appUpdated, stage = null, pending = null;
 const sound = new Sound(), engine = new Engine();
 sound.on = set.sound === 'on';
@@ -256,7 +257,7 @@ $('#openAbout').onclick = () => { $('#dlgSet').close(); open_('#dlgAbout'); };
 document.querySelectorAll('[data-set]').forEach((b) => seg(b, set[b.dataset.set], (v) => { set[b.dataset.set] = v; store.set('settings', set); apply(); }));
 function apply() {
   sound.on = set.sound === 'on'; if (sound.on) sound.unlock(); else sound.sleep();
-  if (!stage) return; stage.effects = set.effects; if (stage.eco !== (set.eco === 'on')) stage.setEco(set.eco === 'on');
+  if (!stage) return; stage.effects = set.effects; stage.kino = set.kino; if (stage.eco !== (set.eco === 'on')) stage.setEco(set.eco === 'on');
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sound.sleep(); else { if (sound.ctx && sound.on) sound.unlock(); if (stage) { stage.last = 0; stage.wake(); } } });
 
@@ -311,7 +312,7 @@ async function begin() {
   if (window.__noHall) { splash = false; $('#splash').remove(); return; } // проверкам обновления зал не нужен
   let s;
   try {
-    s = new Stage($('#hall')); s.effects = set.effects; s.eco = set.eco === 'on';
+    s = new Stage($('#hall')); s.effects = set.effects; s.kino = set.kino; s.eco = set.eco === 'on';
     s.sound = (w, k, a, v) => sound.play(w, k, a, v); s.onPick = onPick; s.still = calm;
     s.onFilm = (k) => { for (const q of ['#top', '#bottom', '#shade']) { const e = $(q).style, o = Math.max(0, 1 - 1.8 * k); e.opacity = o; e.visibility = o ? '' : 'hidden'; } }; // на время показа экран чистый
     await s.load((k) => { $('#load i').style.transform = `scaleX(${k})`; });

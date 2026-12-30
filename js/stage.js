@@ -52,7 +52,7 @@ export class Stage {
     this.pieces = new Map(); this.all = new Set(); this.hurry = false; this.debris = new Set();
     this.awake = 0; this.live = 0; this.last = 0; this.shake = 0; this.frames = [];
     this.manual = false; this.lost = false; this.sharp = false; this.quiet = 0; this.turned = 0;
-    this.sound = () => {}; this.onPick = () => {}; this.onFilm = () => {}; this.film = null; this.slow = 9; this.still = false;
+    this.sound = () => {}; this.onPick = () => {}; this.onFilm = () => {}; this.film = null; this.slow = 9; this.still = false; this.kino = 'hits';
     this.show = null; // show — открыт просмотр одной фигуры (js/viewer.js)
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
     canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.scene.environment = makeEnv(this.renderer); this.shadows = true; this.wake(); });
@@ -188,13 +188,14 @@ export class Stage {
     }
   }
   // ---------- показ хода ----------
-  // Когда показывать: «как в кино» — каждый ход, «обычно» — только взятия
+  // Когда показывать: all — каждый ход, hits — только взятия, off — никогда. При «Уменьшении движения» (still) — никогда
   shoot(o) {
-    if (this.still || !(this.effects === 'film' || (this.effects === 'full' && !o.quiet))) return null;
+    if (this.still || this.effects === 'off' || !(this.kino === 'all' || (this.kino === 'hits' && !o.quiet))) return null;
     if (this.film) this.unroll();
     return (this.film = new Film(this, o));
   }
-  unroll() { const f = this.film; this.film = null; if (f) { f.over = true; for (const q of this.all) this.unveil(q); f.ends.forEach((r) => r()); } this.onFilm(0); }
+  unroll() { const f = this.film; this.film = null; if (f) { f.over = true; for (const q of this.all) this.unveil(q); f.ends.forEach((r) => r()); } this.dark(0); this.onFilm(0); }
+  dark(k) { if (k !== this.darkK) { this.darkK = k; this.canvas.style.opacity = k ? 1 - k : ''; } } // затемнение на смене кадра
   skip() { this.hurry = true; if (this.film) this.film.stop(true); this.wake(); } // коснулись во время показа — сразу к концу
   dim(p, k) { // прозрачная статуя: свой материал только на время показа
     if (k >= 1) return this.unveil(p);
@@ -205,7 +206,7 @@ export class Stage {
 
   remove(sq) { const p = this.pieces.get(sq); if (p) { this.drop(p); this.wake(); } }
   get moving() { return !!this.film || this.debris.size > 0 || [...this.anims].some((a) => !a.cam); }
-  get rate() { return this.effects === 'fast' ? 1.9 : 1; }
+  get rate() { return this.effects === 'fast' && !this.film ? 1.9 : 1; }
 
   // ---------- ход ----------
   // m: { from, to, capture: клетка сбитой фигуры или null, promo: 'q' или null, rook: [откуда, куда] или null }
@@ -225,7 +226,7 @@ export class Stage {
     }
     const dir = b.clone().sub(a).setY(0), len = dir.length(); dir.normalize();
     const film = victim ? this.shootHit(p, victim, a, b, dir, len, m.capture !== m.to) : this.shoot({ p, a, b, quiet: true });
-    if (film) await this.wait(victim ? .4 : .22);
+    if (film) await this.wait(victim ? (film.cut ? .3 : .55) : .22);
     if (!victim) {
       if (hop) await this.leap(p, a, b); else await this.glide(p, a, b);
       if (m.rook) await this.castleRook(m.rook);
@@ -238,11 +239,11 @@ export class Stage {
       const stand = ep ? b : b.clone().addScaledVector(dir, -Math.min(gap, len));
       if (stand.distanceTo(a) > .02) await this.glide(p, a, stand); else p.g.position.copy(stand);
       await this.strike(p, victim, hitDir, stand, gap);
-      if (film) await this.wait(.18);
-      if (!ep) await this.glide(p, p.g.position.clone(), b, (film ? .6 : .42) / this.rate, true, .5);
+      if (film) await this.wait(.05);
+      if (!ep) await this.glide(p, p.g.position.clone(), b, (film ? .5 : .42) / this.rate, true, .5);
     }
     if (m.promo) await this.promote(p, m.promo);
-    if (film) { if (victim) await this.wait(.4); film.stop(); await film.done(); }
+    if (film) { if (victim) await this.wait(.12); film.stop(); await film.done(); }
   }
 
   shootHit(p, v, a, b, dir, len, ep) {
@@ -277,7 +278,7 @@ export class Stage {
     this.sound('slide', 'n', .22 / R, .6);
     await this.tween(.2 / R, (t) => { q.setFromAxisAngle(tl, .07 * fwd * Math.sin(t * Math.PI / 2)); p.g.quaternion.copy(q).multiply(face); });
     this.puff(a, .3, .4, 4); this.sound('jump', 'n');
-    const land = victim ? victim.K.height * .93 : 0, // удар — когда постамент коснулся макушки
+    const land = victim ? victim.K.height + p.K.radius * .2 : 0, // удар — когда край наклонённого постамента коснулся макушки
       T1 = (.5 + .05 * d) / R;
     await this.tween(T1, (t) => {
       p.g.position.lerpVectors(a, b, t);
@@ -312,6 +313,8 @@ export class Stage {
   shatter(v, dir, point, power = 1, down) {
     const R = this.rate, K = v.K, g = v.g, mats = [K.mat[v.side], K.cut[v.side]], list = [], rnd = Math.random;
     g.updateMatrixWorld();
+    const eye = this.film && !this.film.quiet ? this.film.toEye() : null, side = eye && new V3(eye.z, 0, -eye.x); // в кино обломки летят к зрителю и в стороны, а не за край кадра
+    const hat = eye && K.parts.reduce((a, c) => (c.c.y > a.c.y ? c : a)); // верхушка (шляпа, корона, митра) — прямо на зрителя, чуть мимо
     for (const c of K.parts) {
       const m = new T.Mesh(c.geo, mats); m.castShadow = m.receiveShadow = true;
       m.position.copy(c.c).applyMatrix4(g.matrixWorld); m.quaternion.copy(g.quaternion); this.scene.add(m);
@@ -319,6 +322,7 @@ export class Stage {
       const vel = o.normalize().multiplyScalar((down ? 1.5 : 1.1) * k * small).addScaledVector(dir, (down ? .5 : 1.7) * k * small);
       vel.y = Math.abs(vel.y) * .45 + (.4 + rnd() * 1.0) * k * small * (m.position.y > .3 ? 1 : .5);
       vel.x += (rnd() - .5) * .8; vel.z += (rnd() - .5) * .8;
+      if (eye) { vel.addScaledVector(dir, -(down ? .3 : 1.0) * k * small).addScaledVector(eye, (.3 + rnd() * .9) * k * small).addScaledVector(side, (rnd() - .5) * 2.2 * k * small); if (c === hat) vel.copy(eye).multiplyScalar(2.3).addScaledVector(side, rnd() < .5 ? -.45 : .45).setY(3.1); }
       list.push({ m, c, vel, home: m.position.clone(), spin: new V3(rnd() - .5, rnd() - .5, rnd() - .5).multiplyScalar(7 * k * small), rest: false, y: Math.max(c.h, .03), f: clamp(1.6 + rnd() * .5, 0, 3) });
     }
     v.gone = g.position.clone(); this.drop(v); if (this.film) this.slow = 0; // удар: время почти замирает
@@ -494,7 +498,7 @@ export class Stage {
     this.scene.fog.density = .026 * Math.min(1, 19 / d); this.hall.look(c.position);
     const o = ease(clamp((topK - .35) / .5, 0, 1)); this.badgeOn = o;
     for (const k in this.badgeMat) this.badgeMat[k].opacity = o;
-    this.markKind.last.mat.opacity = 1 - v.k; if (v.k !== this.filmK) { this.filmK = v.k; this.onFilm(v.k); }
+    this.markKind.last.mat.opacity = 1 - v.k; const fk = this.film ? Math.max(v.k, this.film.fade) : v.k; if (fk !== this.filmK) { this.filmK = fk; this.onFilm(fk); }
     shared.fire.value = 1 - .5 * topK;
     // отблеск огня всегда за доской от зрителя: за тёмных стороны видны так же ясно, как за светлых
     const ca = Math.cos(az), sa = Math.sin(az), turn = (x, y, z, to) => to.set(x * ca + z * sa, y, z * ca - x * sa);
@@ -625,7 +629,7 @@ export class Stage {
     if (this.slow < .8) { if (rush > 1) this.slow = 9; else { this.slow += dt; dt *= this.slow < .42 ? .14 : lerp(.14, 1, clamp((this.slow - .42) / .38, 0, 1)); } } // замедление в миг удара
     for (const a of [...this.anims]) { a.t = Math.min(1, a.t + (a.cam ? real : dt * rush) / a.sec); a.fn(a.t); if (a.t >= 1) { this.anims.delete(a); a.res(); } if (!a.cam) this.shadows = true; }
     for (const d of [...this.debris]) d.step(dt);
-    if (this.film) { this.film.step(real); if (this.film.over) this.film = null; }
+    if (this.film) { this.film.step(real); this.dark(this.film.fade); if (this.film.over) this.film = null; }
     if (Math.abs(this.vAz) + Math.abs(this.vPol) > .01) { this.az += this.vAz * dt; this.pol = clamp(this.pol + this.vPol * dt, POL_MIN, POL_MAX); const k = Math.exp(-dt * 5.5); this.vAz *= k; this.vPol *= k; }
     else if (this.moved && !this.fingers) { this.moved = false; if (this.onView) this.onView(); } // вид повернули пальцем, и он успокоился
     this.shake *= Math.exp(-real * 7);
