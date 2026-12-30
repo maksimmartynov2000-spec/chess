@@ -170,13 +170,37 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       await h.p.emulateMedia({ reducedMotion: 'no-preference' }); await h.p.evaluate(() => localStorage.removeItem('app--:game')); // камера подлетает по-настоящему
       await h.p.addInitScript(() => { const t = setInterval(() => { if (window.__app && __app.stage) { clearInterval(t); window.early = !document.querySelector('#dlgNew').open; __app.openFigs(); } }, 5); }); await h.p.reload(); await h.boot(); await h.until('!__app.stage.anims.size'); await h.p.waitForTimeout(300);
       const dlg = () => h.p.evaluate(() => [document.querySelector('#dlgNew').open, __app.figs.v.on].join()); let a = await dlg(); h.ok(a === 'false,true' && await h.p.evaluate(() => early), 'открыли просмотр, пока камера подлетает, — окна новой партии нет: ' + a);
-      await h.p.evaluate(() => __app.closeFigs()); await h.p.waitForTimeout(100); a = await dlg(); h.ok(a === 'true,false', 'закрыли — предложило партию: ' + a);
+      await h.p.evaluate(() => __app.closeFigs()); await h.until("document.querySelector('#dlgNew').open"); a = await dlg(); h.ok(a === 'true,false', 'закрыли — предложило партию: ' + a);
       await h.p.click('#dlgNew [data-close]'); await h.p.waitForTimeout(100); a = await dlg(); h.ok(a === 'false,false', 'закрыли и его — больше не выскакивает');
     }],
     ['просмотр и соперник', { moves: [], mode: 'bot' }, async (h) => {
       await h.p.evaluate(() => { __app.go('e2e4'); __app.openFigs(); }); h.ok(await h.until('__app.figs.v && __app.figs.v.on'), 'начатый ход доигран, просмотр открылся');
       await h.p.waitForTimeout(1500); await h.p.evaluate(() => { for (let i = 0; i < 60; i++) __app.stage.step(1 / 30); }); h.ok(await h.moves() === 'e2e4', 'пока смотрят фигуры, соперник не ходит');
       await h.p.click('#figClose'); h.ok(await h.until('__app.game.moves.length === 2 && __app.idle'), 'закрыли — соперник ответил'); await h.same('позиция верная');
+    }],
+    ['кино во время хода', { moves: 'e2e4 e7e5 g1f3 d7d6 d2d4 e5d4 b1c3 g8f6'.split(' '), set: { spin: 'off', kino: 'hits' } }, async (h) => {
+      const view = () => h.p.evaluate(() => { const s = __app.stage; s.step(0); return JSON.stringify([s.view(), s.camera.position.toArray().map((x) => +x.toFixed(4)), +s.camera.fov.toFixed(3), s.canvas.style.opacity, document.querySelector('#top').style.visibility, +(document.querySelector('#bottom').style.opacity || 1), [...s.all].every((p) => p.mesh.visible && !p.veil)]); });
+      // сыграть ход: сколько секунд он шёл, как низко спустилась и далеко ушла камера, прятались ли панели; tap — когда коснуться экрана
+      const play = (mv, o = {}) => h.p.evaluate(async ([mv, o]) => {
+        const s = __app.stage, c0 = s.camera.position.clone(), r = { t: 0, show: 0, film: false, cut: false, hid: false, low: 9, far: 0 }; let done = false;
+        s.still = !!o.still; if (o.kino) s.kino = o.kino;
+        __app.go(mv).then(() => { done = true; }); await new Promise((q) => setTimeout(q));
+        for (; r.t < 20 && !(done && __app.idle); r.t += 1 / 30) {
+          if (o.tap && r.t >= o.tap && !s.hurry) s.skip(); s.step(1 / 30);
+          if (s.film) { r.film = true; r.show = r.t; r.cut = r.cut || s.film.cut; r.low = Math.min(r.low, s.camera.position.y); }
+          r.far = Math.max(r.far, s.camera.position.distanceTo(c0)); r.hid = r.hid || document.querySelector('#top').style.visibility === 'hidden'; await new Promise((q) => setTimeout(q));
+        }
+        for (const k of ['t', 'show', 'low', 'far']) r[k] = +r[k].toFixed(2); return r;
+      }, [mv, o]);
+      const was = await view(); let r = await play('d1d4'); h.ok(r.film && r.cut && r.hid && r.low < 2 && r.t > 2.5 && r.t < 6, `взятие от себя: смена кадра, камера на высоте ${r.low}, панели ушли, ${r.t} с`);
+      let now = await view(); h.ok(now === was, 'после показа — тот же вид, всё на экране, затемнения нет' + (now === was ? '' : ` — ${was} → ${now}`)); await h.same('статуи на местах');
+      r = await play('b8c6'); h.ok(!r.film && r.far < .3, 'тихий ход при «Взятия» — без кино');
+      r = await play('d4f6'); h.ok(r.film && r.t < 6, `взятие наискосок, ${r.t} с`);
+      r = await play('d8f6', { tap: .8 }); h.ok(r.film && r.show < 1.4, `коснулись экрана на 0,8 с — показ закончился на ${r.show} с`); now = await view(); h.ok(now === was, 'вид прежний'); await h.same('статуи на местах');
+      r = await play('a2a3', { kino: 'all' }); h.ok(r.film && r.far > .5 && r.t < 3, `«Всегда» — камера провожает и тихий ход (${r.t} с)`);
+      r = await play('f6f3', { kino: 'off' }); h.ok(!r.film && r.far < .3, '«Нет» — взятие без кино');
+      r = await play('g2f3', { kino: 'all', still: true }); h.ok(!r.film && r.far < .3, '«Уменьшение движения» — камера стоит'); await h.same('статуи на местах');
+      await h.p.click('#openSet'); await h.p.click('[data-set="kino"] [data-v="off"]'); h.ok(await h.p.evaluate(() => __app.stage.kino === 'off' && JSON.parse(localStorage.getItem('app--:settings')).kino === 'off'), 'настройка «Кино» сохраняется'); await h.shot('kino-set'); await h.p.click('#dlgSet [data-close]');
     }],
     ['чёткий кадр в покое', { moves: ['e2e4'], d: 3 }, async (h) => {
       const at = (sharp) => h.p.waitForFunction((k) => __app.stage.sharp === k && (!k || !__app.stage.raf), sharp, { timeout: 20000 }).then(() => h.p.evaluate(() => __app.stage.canvas.width), () => 0);
