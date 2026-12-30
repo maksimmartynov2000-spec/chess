@@ -202,6 +202,22 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       r = await play('g2f3', { kino: 'all', still: true }); h.ok(!r.film && r.far < .3, '«Уменьшение движения» — камера стоит'); await h.same('статуи на местах');
       await h.p.click('#openSet'); await h.p.click('[data-set="kino"] [data-v="off"]'); h.ok(await h.p.evaluate(() => __app.stage.kino === 'off' && JSON.parse(localStorage.getItem('app--:settings')).kino === 'off'), 'настройка «Кино» сохраняется'); await h.shot('kino-set'); await h.p.click('#dlgSet [data-close]');
     }],
+    ['удар рукой, проход и размен', { moves: 'h2h4 g7g5 h4g5 a7a6 e2e4 a6a5 e4e5 d7d5'.split(' '), set: { spin: 'off', kino: 'hits' } }, async (h) => {
+      // сыграть ход по шагам: сколько он шёл, как поднялась рука, куда и откуда ударили, как развернулся нападающий
+      const play = (mv) => h.p.evaluate(async (mv) => {
+        const s = __app.stage, p = s.pieces.get(mv.slice(0, 2)), K = p.K, r = { t: 0, up: 0, turn: 0, hit: null }, sh = s.shatter.bind(s); let done = false; s.still = false;
+        s.shatter = (v, d, pt, ...o) => { const g = v.g.position; r.hit = { from: Math.hypot(pt.x - g.x, pt.z - g.z), y: pt.y / v.K.height }; return sh(v, d, pt, ...o); };
+        __app.go(mv).then(() => { done = true; }); await new Promise((q) => setTimeout(q));
+        for (; r.t < 20 && !(done && __app.idle); r.t += 1 / 30) { s.step(1 / 30); r.turn = Math.max(r.turn, Math.abs(p.turn)); if (p.mesh.geometry !== K.body) r.up = Math.max(r.up, p.mesh.material.userData.u.uBend.value.x); await new Promise((q) => setTimeout(q)); }
+        s.shatter = sh; r.back = p.mesh.geometry === K.body && p.mesh.material === K.mat[p.side] && p.turn === 0; r.t = +r.t.toFixed(2); return r;
+      }, mv);
+      let r = await play('e5d6'); h.ok(r.turn > 3 && r.back, 'взятие на проходе: пешка повернулась к той, которую бьёт, и встала прямо'); await h.same('статуи на местах');
+      const long = r.t; r = await play('c7d6'); h.ok(r.t < long - 1 && r.t < 3.2, `взяли в ответ сразу — показ короче: ${long} → ${r.t} с`); await h.same('статуи на местах');
+      r = await play('h1h7'); h.ok(r.up > 2, 'ладья подняла руку с булавой'); h.ok(r.hit && r.hit.from < .45 && r.hit.y > .5 && r.hit.y < 1.1, `булава попала по статуе: ${r.hit.from.toFixed(2)} от середины, на ${Math.round(r.hit.y * 100)} % высоты`);
+      h.ok(r.back, 'рука опустилась, модель обычная'); await h.same('статуи на местах');
+      const cut = await h.p.evaluate(async () => { const s = __app.stage; __app.go('h8h7'); for (let i = 0; i < 400; i++) { s.step(1 / 30); await new Promise((q) => setTimeout(q)); const p = s.pieces.get('h7'); if (p && p.mesh.geometry !== p.K.body && p.mesh.material.userData.u.uBend.value.x > 1.5) { s.setPosition(Object.fromEntries([...s.pieces].map(([q, x]) => [q, x.id])), true); return [p.mesh.geometry === p.K.body, p.turn]; } } return null; });
+      h.ok(cut && cut[0] && cut[1] === 0, 'прервали на замахе — рука и поворот вернулись');
+    }],
     ['чёткий кадр в покое', { moves: ['e2e4'], d: 3 }, async (h) => {
       const at = (sharp) => h.p.waitForFunction((k) => __app.stage.sharp === k && (!k || !__app.stage.raf), sharp, { timeout: 20000 }).then(() => h.p.evaluate(() => __app.stage.canvas.width), () => 0);
       await h.p.evaluate(() => { __app.stage.manual = false; __app.stage.wake(); }); h.ok(await at(true) === 1179, 'сцена замерла — рисует в полной плотности экрана и больше не тратит заряд');
