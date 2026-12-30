@@ -51,7 +51,7 @@ export class Stage {
     this.pieces = new Map(); this.all = new Set(); this.hurry = false; this.debris = new Set();
     this.awake = 0; this.live = 0; this.last = 0; this.shake = 0; this.frames = [];
     this.manual = false; this.lost = false; this.sharp = false; this.quiet = 0; this.turned = 0;
-    this.sound = () => {}; this.onPick = () => {};
+    this.sound = () => {}; this.onPick = () => {}; this.show = null; // show — открыт просмотр одной фигуры (js/viewer.js)
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
     canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.scene.environment = makeEnv(this.renderer); this.shadows = true; this.wake(); });
   }
@@ -134,7 +134,7 @@ export class Stage {
       const m = new T.Mesh(c.geo, [p.mat.b, p.cut.b]), s = 1.5; m.scale.setScalar(s); m.rotation.copy(e.set(i * 1.9 + .6, i * 2.7, i * 1.3 + 1.2));
       m.position.set(spot[i][0], 0, spot[i][1]); m.updateMatrixWorld(); const b = new T.Box3().setFromObject(m, true); m.position.y = FLOOR - b.min.y - .02; m.receiveShadow = true; g.add(m);
     });
-    this.scene.add(g);
+    this.scene.add(this.ruin = g);
   }
 
   // ---------- фигуры ----------
@@ -414,7 +414,7 @@ export class Stage {
 
   // Плотность точек: в движении — сколько успеваем, в покое — вся, какая есть у экрана, но не больше трёх
   density() {
-    const dpr = devicePixelRatio || 1, k = this.sharp ? Math.min(dpr, 3) : Math.min(dpr, this.eco ? 1.35 : 2) * this.scale;
+    const dpr = devicePixelRatio || 1, k = this.show ? Math.min(dpr, 3) * (this.sharp ? 1 : this.show.scale) : this.sharp ? Math.min(dpr, 3) : Math.min(dpr, this.eco ? 1.35 : 2) * this.scale;
     this.renderer.setPixelRatio(k); this.renderer.setSize(this.w, this.h, false);
   }
 
@@ -424,7 +424,7 @@ export class Stage {
   }
 
   shadowSize() {
-    const s = this.hall.key.shadow, n = this.eco || this.lean ? 1024 : 2048;
+    const s = this.hall.key.shadow, n = !this.show && (this.eco || this.lean) ? 1024 : 2048;
     if (s.mapSize.x !== n) { s.mapSize.set(n, n); if (s.map) { s.map.dispose(); s.map = null; } this.shadows = this.odd = true; } // odd: первый же кадр — с тенью, иначе она моргнёт
   }
 
@@ -454,6 +454,7 @@ export class Stage {
   }
 
   place() {
+    if (this.show) { this.show.place(); return; }
     const c = this.camera, v = this.fit(this.pol, this.az), d = v.d / this.zoom;
     const tgt = new V3(0, 0, 0);
     c.fov = v.fov; c.position.copy(tgt).addScaledVector(v.f, -d);
@@ -553,7 +554,7 @@ export class Stage {
     this.raf = 0;
     if (this.manual || document.visibilityState === 'hidden' || this.lost) return;
     const known = this.last > 0, raw_ = known ? now - this.last : 16.7;
-    const moving = this.anims.size > 0 || this.debris.size > 0 || Math.abs(this.vAz) + Math.abs(this.vPol) > .01 || this.shake > .001 || this.puffs.some((p) => p.visible) || this.grits.length > 0 || performance.now() - this.turned < 120;
+    const moving = !!(this.show && this.show.moving) || this.anims.size > 0 || this.debris.size > 0 || Math.abs(this.vAz) + Math.abs(this.vPol) > .01 || this.shake > .001 || this.puffs.some((p) => p.visible) || this.grits.length > 0 || performance.now() - this.turned < 120;
     const busy = moving || this.dirty, alive = now < this.live && this.hall.lit(this.camera);
     if (busy) this.quiet = now;
     if (!busy && !alive) {
@@ -566,7 +567,7 @@ export class Stage {
     if (this.eco && raw_ < 30) return;     // экономный режим — всегда 30
     if (this.sharp && (moving || !busy)) { this.sharp = false; this.frames = []; this.density(); }
     this.last = now;
-    if (moving && known && raw_ < 1000) { this.pacing.push(raw_); if (this.pacing.length > 600) this.pacing.shift(); }
+    if (moving && known && raw_ < 1000 && !this.show) { this.pacing.push(raw_); if (this.pacing.length > 600) this.pacing.shift(); }
     if (moving && !this.eco && !this.sharp) this.tune(raw_);
     this.step(Math.min(raw_, 50) / 1000);
   }
@@ -577,6 +578,7 @@ export class Stage {
     this.frames.push(ms); if (this.frames.length < 45) return;
     const s = this.frames.sort((a, b) => a - b), m = s[Math.floor(s.length * .6)]; this.frames = [];
     if (m <= 22) return;
+    if (this.show) { if (this.show.scale > .55) { this.show.scale = Math.max(.55, this.show.scale * .86); this.density(); } return; }
     if (this.scale > (this.lean ? .55 : .7)) { this.scale = Math.max(this.lean ? .55 : .7, this.scale * .86); this.density(); }
     else if (!this.lean) { this.lean = true; this.shadowSize(); } // тени вдвое мельче и через кадр
   }
@@ -595,6 +597,7 @@ export class Stage {
     else if (this.moved && !this.fingers) { this.moved = false; if (this.onView) this.onView(); } // вид повернули пальцем, и он успокоился
     this.shake *= Math.exp(-dt * 9);
     for (const s of this.puffs) if (s.visible) { const u = s.userData; u.t += dt; const k = u.t / u.life; if (k >= 1) { s.visible = false; continue; } s.position.addScaledVector(u.v, dt); u.v.multiplyScalar(Math.exp(-dt * 2.6)); s.scale.setScalar(u.size * (.5 + 1.2 * easeOut(k))); s.material.opacity = u.o * Math.min(1, k * 8) * (1 - k) ** 1.3; s.material.rotation += dt * .3; }
+    if (this.show) this.show.step(dt);
     this.moveGrit(dt); this.hall.update(dt); this.place(); this.draw();
   }
 
@@ -611,8 +614,9 @@ export class Stage {
 
   draw() {
     const m = new T.Matrix4(), s = new V3(), q = new Q4(); let i = 0;
-    for (const p of this.all) {
+    for (const p of this.show ? [this.show] : this.all) {
       const y = p.g.position.y, k = clamp(1 - Math.abs(y) * .8, 0, 1); if (i < 40) this.blobs.setMatrixAt(i++, m.compose(s.copy(p.g.position).setY(.002), q, new V3(k * p.K.radius / .39 || .001, 1, k * p.K.radius / .39 || .001)));
+      if (this.show) continue;
       p.badge.visible = this.badgeOn > .01 && y > -.6; p.badge.position.set(p.g.position.x, .35 + Math.max(0, y), p.g.position.z); p.badge.rotation.y = this.az;
     }
     this.blobs.count = i; this.blobs.instanceMatrix.needsUpdate = true;
