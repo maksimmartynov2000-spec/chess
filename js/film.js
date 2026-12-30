@@ -55,8 +55,11 @@ export class Film {
     return n + 1.6 * Math.abs(Math.sin(s.az + s.turn / 2)); // за доской лучше всего арка с окном и факелы — она у коротких сторон
   }
 
-  // Передняя из двух закрывает заднюю: за рослого нападающего лучше смотреть спереди, за низкого — из-за спины
-  cover(off) { const c = Math.cos(off), d = (this.p.K.height - this.v.K.height) * Math.sign(c); return Math.max(0, d + .15) * Math.max(0, Math.abs(c) - .55) * 2.6; }
+  // Передняя из двух закрывает заднюю, если выше неё, а вбок они почти не разошлись: за рослого нападающего смотрим спереди или сбоку
+  cover(off) {
+    const d = (this.p.K.height - this.v.K.height) * Math.sign(Math.cos(off)), side = Math.abs(Math.sin(off)) * Math.hypot(this.stand.x - this.v.g.position.x, this.stand.z - this.v.g.position.z);
+    return 3.2 * clamp((d + .15) / .45, 0, 1) * clamp(1 - side / .62, 0, 1);
+  }
 
   // 0 — не мешает, 1 — закрывает нападающего или жертву, 2 — стоит у самой камеры
   hides(q, C, A, B) {
