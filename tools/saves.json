@@ -40,7 +40,8 @@
       "#foeName": "Дед Мох",
       "#moves": "1. e4 e5 2. Кf3 Кc6",
       "#status": "Ваш ход",
-      "[data-set=effects] [aria-pressed=true]": "Быстрое"
+      "[data-set=effects] [aria-pressed=true]": "Быстрое",
+      "[data-set=kino] [aria-pressed=true]": "Взятия"
     }
   },
   {
@@ -87,6 +88,38 @@
     "видно": {
       "#foeName": "Дед Мох",
       "#status": "Ваш ход"
+    }
+  },
+  {
+    "что": "версия 11: кино во время хода выключено",
+    "данные": {
+      "game": {
+        "v": 1,
+        "mode": "bot",
+        "bot": "fitil",
+        "me": "w",
+        "moves": [
+          "e2e4",
+          "d7d5",
+          "e4d5",
+          "d8d5"
+        ],
+        "over": null,
+        "counted": false
+      },
+      "settings": {
+        "effects": "full",
+        "sound": "on",
+        "eco": "off",
+        "spin": "on",
+        "kino": "off"
+      },
+      "top": false
+    },
+    "видно": {
+      "#moves": "1. e4 d5 2. exd5 Фxd5",
+      "[data-set=kino] [aria-pressed=true]": "Нет",
+      "[data-set=effects] [aria-pressed=true]": "Полное"
     }
   }
 ]
