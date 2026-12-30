@@ -124,7 +124,7 @@ def hair():
         v, t, _ = thicken(C['V'], C['F'], .008, levels=0)
         P.append((v, t))
     V, T = hair_shell(P, top=top, eye=float(B['j_eye.L'][2]), ear=hv[hv[:, 0].argmax()], neck=float(B['j_neck01'][2]), yc=HAIR_Y, throat=-.015,
-                      band=(top - .066, top - .024, .0065))
+                      band=(top - .066, top - .024, .0065), fill=.011)
     log('волосы: треугольников', len(T))
     return {'V': V, 'F': T}
 
@@ -292,11 +292,12 @@ def low():
     face = np.exp(-(np.linalg.norm((V - [0, .09, top - .10]) / [.075, .06, .085], axis=1)) ** 2 * .9)
     hand = np.exp(-(np.linalg.norm((V - hands) / [.11, .06, .075], axis=1)) ** 2)
     crown_ = smooth(V[:, 2], top - .07, top - .04)
+    lips = np.exp(-(np.linalg.norm((V - [0, .115, float(B['j_eye.L'][2]) - .052]) / [.032, .030, .015], axis=1)) ** 4)      # рот: вблизи линия губ ровная
     zn = float(B['j_neck01'][2])
     shoulder = smooth(np.abs(V[:, 0]), .07, .11) * smooth(V[:, 2], zn - .20, zn - .14) * (1 - smooth(V[:, 2], zn + .01, zn + .04))      # контур плеч накидки — это силуэт
-    keep = np.clip(.10 - .08 * (V[:, 2] < TOP - .004) + .45 * face + .8 * hand + .45 * crown_ + .6 * shoulder, 0, .9)
+    keep = np.clip(.10 - .08 * (V[:, 2] < TOP - .004) + .45 * face + .35 * lips + .8 * hand + .45 * crown_ + .6 * shoulder, 0, .9)
     front = smooth(V[:, 1], -.05, .05)
-    dense = 1 + 1.6 * face + 1.0 * hand + .3 * crown_ + .9 * front * smooth(V[:, 2], .93, 1.0) * smooth(1.32 - V[:, 2], 0, .04) - .35 * (V[:, 2] < TOP - .004) - .3 * (1 - front) * (V[:, 2] < 1.2)
+    dense = 1 + 1.6 * face + 2.2 * lips + 1.0 * hand + .3 * crown_ + .9 * front * smooth(V[:, 2], .93, 1.0) * smooth(1.32 - V[:, 2], 0, .04) - .35 * (V[:, 2] < TOP - .004) - .3 * (1 - front) * (V[:, 2] < 1.2)
     log('поверхность камня: треугольников', len(T))
     v, t, uv = decimate_uv(Vf, T, TRIS, keep, dense, keep_factor=.35)
     return {'V': v, 'T': t, 'UV': uv}
@@ -359,6 +360,9 @@ def relief(P, pid, par, D, B):
     m = pid == PID['hair']
     uu = hair_flow(P[m], HAIR_Y - .03) + .0012 * np.sin(P[m][:, 2] * 55 + P[m][:, 0] * 31)
     h[m] = .0013 * np.cos(2 * np.pi * uu / .0072) + .0010 * np.cos(2 * np.pi * uu / .019 + 1.3)       # тонкие борозды и редкие глубокие
+    from scipy.spatial import cKDTree
+    head = (pid == PID['skin']) & (P[:, 2] > B['j_neck01'][2] + .05)
+    h[m] *= smooth(cKDTree(P[head]).query(P[m], distance_upper_bound=.02)[0], .003, .014)      # у самого лица борозд нет: на кромке они читаются чёрными штрихами
     # манжеты и ворот: сетка и ряд точек
     m = pid == PID['cuff']
     h[m] = lozenges(u[m], v[m], .020, .0024) * .0012; br[m] = .75
@@ -379,7 +383,7 @@ def bake():
     h, br, calm = relief(P, pid, G['par'], need('dress'), B)
     skirt = P[:, 2] < B['j_wrist.L'][2] - .06                       # следы времени на платье — ниже пояса, лиф чистый
     return bake_maps(G, need('solid')['d'], h, br, calm, ped=pid == PID['ped'], skin=pid == PID['skin'], bright=pid == PID['crown'], hair=pid == PID['hair'],
-                     worn=[(pid == PID['dress']) & skirt, pid == PID['sleeve'], pid == PID['cloak']], face=(pid == PID['skin']) & (P[:, 2] > B['j_neck01'][2] + .03))
+                     worn=[(pid == PID['dress']) & skirt, pid == PID['sleeve'], pid == PID['cloak']], face=(pid == PID['skin']) & (P[:, 2] > B['j_neck01'][2] + .03), blend=.013)
 
 
 def pack_():
