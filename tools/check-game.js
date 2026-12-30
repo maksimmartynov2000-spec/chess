@@ -170,7 +170,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       await h.p.emulateMedia({ reducedMotion: 'no-preference' }); await h.p.evaluate(() => localStorage.removeItem('app--:game')); // камера подлетает по-настоящему
       await h.p.addInitScript(() => { const t = setInterval(() => { if (window.__app && __app.stage) { clearInterval(t); window.early = !document.querySelector('#dlgNew').open; __app.openFigs(); } }, 5); }); await h.p.reload(); await h.boot(); await h.until('!__app.stage.anims.size'); await h.p.waitForTimeout(300);
       const dlg = () => h.p.evaluate(() => [document.querySelector('#dlgNew').open, __app.figs.v.on].join()); let a = await dlg(); h.ok(a === 'false,true' && await h.p.evaluate(() => early), 'открыли просмотр, пока камера подлетает, — окна новой партии нет: ' + a);
-      await h.p.evaluate(() => __app.closeFigs()); await h.p.waitForTimeout(100); a = await dlg(); h.ok(a === 'true,false', 'закрыли — предложило партию: ' + a);
+      await h.p.evaluate(() => __app.closeFigs()); await h.until("document.querySelector('#dlgNew').open"); a = await dlg(); h.ok(a === 'true,false', 'закрыли — предложило партию: ' + a);
       await h.p.click('#dlgNew [data-close]'); await h.p.waitForTimeout(100); a = await dlg(); h.ok(a === 'false,false', 'закрыли и его — больше не выскакивает');
     }],
     ['просмотр и соперник', { moves: [], mode: 'bot' }, async (h) => {

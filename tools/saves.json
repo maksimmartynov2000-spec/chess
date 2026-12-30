@@ -117,7 +117,7 @@
       "top": false
     },
     "видно": {
-      "#moves": "1. e4 d5 2. exd5 Фxd5",
+      "#moves": "1. e4 d5 2. exd5 Фxd5",
       "[data-set=kino] [aria-pressed=true]": "Нет",
       "[data-set=effects] [aria-pressed=true]": "Полное"
     }
