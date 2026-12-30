@@ -24,12 +24,25 @@ function canvasTex(size, draw) {
 function lighter(K) {
   const a = K.body, b = K.shadow; if (!b) return;
   const n = a.attributes.position.count, i = a.index.count, all = n + b.attributes.position.count;
-  for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2]]) {
+  for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2], ['bend', 2]]) {
+    if (!a.attributes[name]) continue;
     const x = a.attributes[name], y = b.attributes[name], c = new x.array.constructor(all * size); c.set(x.array); if (y) c.set(y.array, n * size);
     a.setAttribute(name, new T.BufferAttribute(c, size, x.normalized));
   }
   const ix = new (all > 65535 ? Uint32Array : Uint16Array)(i + b.index.count); ix.set(a.index.array); for (let k = 0; k < b.index.count; k++) ix[i + k] = b.index.array[k] + n;
   a.setIndex(new T.BufferAttribute(ix, 1)); a.setDrawRange(0, i); K.cast = [i, b.index.count]; K.shadow = null;
+  K.hull = b.attributes.position.array; // грубая оболочка: по ней ищем, где оружие коснулось жертвы
+  if (K.bend) { // у того, кто бьёт рукой, места вершин свои: тень руки считаем здесь, саму руку поворачивает шейдер
+    const g = new T.BufferGeometry(); for (const k in a.attributes) g.setAttribute(k, a.attributes[k]);
+    g.setAttribute('position', a.attributes.position.clone()); g.setIndex(a.index); g.setDrawRange(0, i);
+    K.swing = { geo: g, n, mat: {} };
+  }
+}
+
+// Точка руки после поворота: сначала локоть, потом плечо, оба вокруг оси вбок
+function bent({ C, E }, v, a, b) {
+  for (const [J, t] of [[E, b], [C, a]]) { const y = v.y - J.y, z = v.z - J.z, k = Math.cos(t), s = Math.sin(t); v.y = J.y + y * k - z * s; v.z = J.z + y * s + z * k; }
+  return v;
 }
 
 const TURN = { n: .8 }; // конь стоит вполоборота: прямо со спины его голову закрывает всадник, и фигуру не узнать
@@ -52,7 +65,7 @@ export class Stage {
     this.pieces = new Map(); this.all = new Set(); this.hurry = false; this.debris = new Set();
     this.awake = 0; this.live = 0; this.last = 0; this.shake = 0; this.frames = [];
     this.manual = false; this.lost = false; this.sharp = false; this.quiet = 0; this.turned = 0;
-    this.sound = () => {}; this.onPick = () => {}; this.onFilm = () => {}; this.film = null; this.slow = 9; this.still = false; this.kino = 'hits';
+    this.sound = () => {}; this.onPick = () => {}; this.onFilm = () => {}; this.film = null; this.slow = 9; this.shown = -1e9; this.still = false; this.kino = 'hits';
     this.show = null; // show — открыт просмотр одной фигуры (js/viewer.js)
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
     canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.scene.environment = makeEnv(this.renderer); this.shadows = true; this.wake(); });
@@ -145,7 +158,7 @@ export class Stage {
     const mesh = new T.Mesh(K.body, K.mat[side]); mesh.castShadow = mesh.receiveShadow = true; g.add(mesh);
     if (K.cast) { mesh.onBeforeShadow = (r, o, c, sc, geo) => geo.setDrawRange(K.cast[0], K.cast[1]); mesh.onAfterShadow = (r, o, c, sc, geo) => geo.setDrawRange(0, K.cast[0]); }
     const badge = new T.Mesh(this.badgeGeo, this.badgeMat[id]); badge.renderOrder = 20; badge.position.y = .5; badge.visible = false; this.scene.add(badge);
-    const p = { id, side, kind: id[1], K, g, mesh, badge, sq, face: (side === 'w' ? 0 : Math.PI) + (TURN[id[1]] || 0), blob: 1 };
+    const p = { id, side, kind: id[1], K, g, mesh, badge, sq, face: (side === 'w' ? 0 : Math.PI) + (TURN[id[1]] || 0), blob: 1, turn: 0 };
     g.rotation.y = p.face; g.position.copy(at(sq)); this.scene.add(g); this.all.add(p);
     return p;
   }
@@ -184,7 +197,7 @@ export class Stage {
     const kept = new Set(this.pieces.values());
     for (const p of [...this.all]) {
       if (!kept.has(p)) { this.drop(p); continue; }
-      p.g.position.copy(at(p.sq)); p.g.rotation.set(0, p.face, 0); if (p.own) { p.mesh.material = p.K.mat[p.side]; p.own.dispose(); p.own = null; }
+      p.g.position.copy(at(p.sq)); p.turn = 0; p.g.rotation.set(0, p.face, 0); this.arm(p); if (p.own) { p.mesh.material = p.K.mat[p.side]; p.own.dispose(); p.own = null; }
     }
   }
   // ---------- показ хода ----------
@@ -192,6 +205,7 @@ export class Stage {
   shoot(o) {
     if (this.still || this.effects === 'off' || !(this.kino === 'all' || (this.kino === 'hits' && !o.quiet))) return null;
     if (this.film) this.unroll();
+    o.short = !o.quiet && performance.now() - this.shown < 5000; // взяли в ответ сразу же — второй показ короче
     return (this.film = new Film(this, o));
   }
   unroll() { const f = this.film; this.film = null; if (f) { f.over = true; for (const q of this.all) this.unveil(q); f.ends.forEach((r) => r()); } this.dark(0); this.onFilm(0); }
@@ -206,7 +220,7 @@ export class Stage {
 
   remove(sq) { const p = this.pieces.get(sq); if (p) { this.drop(p); this.wake(); } }
   get moving() { return !!this.film || this.debris.size > 0 || [...this.anims].some((a) => !a.cam); }
-  get rate() { return this.effects === 'fast' && !this.film ? 1.9 : 1; }
+  get rate() { return this.film ? (this.film.short ? 1.7 : 1) : this.effects === 'fast' ? 1.9 : 1; }
 
   // ---------- ход ----------
   // m: { from, to, capture: клетка сбитой фигуры или null, promo: 'q' или null, rook: [откуда, куда] или null }
@@ -226,7 +240,7 @@ export class Stage {
     }
     const dir = b.clone().sub(a).setY(0), len = dir.length(); dir.normalize();
     const film = victim ? this.shootHit(p, victim, a, b, dir, len, m.capture !== m.to) : this.shoot({ p, a, b, quiet: true });
-    if (film) await this.wait(victim ? (film.cut ? .3 : .55) : .22);
+    if (film) await this.wait(victim ? (film.short ? .15 : film.cut ? .3 : .55) : .22);
     if (!victim) {
       if (hop) await this.leap(p, a, b); else await this.glide(p, a, b);
       if (m.rook) await this.castleRook(m.rook);
@@ -237,13 +251,15 @@ export class Stage {
       const hitDir = ep ? tgt.clone().sub(b).normalize() : dir;
       const gap = p.K.radius + victim.K.radius + .03;
       const stand = ep ? b : b.clone().addScaledVector(dir, -Math.min(gap, len));
-      if (stand.distanceTo(a) > .02) await this.glide(p, a, stand); else p.g.position.copy(stand);
+      // к кому бьёт рукой или назад, на проходе, — к тому сперва поворачивается
+      const yaw = p.K.bend || ep ? Math.atan2(-hitDir.x, -hitDir.z) - p.face : 0, turned = this.face(p, Math.atan2(Math.sin(yaw), Math.cos(yaw)));
+      if (stand.distanceTo(a) > .02) await Promise.all([turned, this.glide(p, a, stand)]); else { p.g.position.copy(stand); await turned; }
       await this.strike(p, victim, hitDir, stand, gap);
       if (film) await this.wait(.05);
-      if (!ep) await this.glide(p, p.g.position.clone(), b, (film ? .5 : .42) / this.rate, true, .5);
+      await Promise.all([this.face(p, 0), ep ? null : this.glide(p, p.g.position.clone(), b, (film ? .5 : .42) / this.rate, true, .5)]);
     }
     if (m.promo) await this.promote(p, m.promo);
-    if (film) { if (victim) await this.wait(.12); film.stop(); await film.done(); }
+    if (film) { if (victim) await this.wait(.12 / this.rate); film.stop(); await film.done(); if (victim) this.shown = performance.now(); }
   }
 
   shootHit(p, v, a, b, dir, len, ep) {
@@ -255,7 +271,7 @@ export class Stage {
   glide(p, a, b, sec, soft_, vol = 1) {
     const d = a.distanceTo(b); if (d < .001) return Promise.resolve();
     const full = !soft_, T0 = sec || (.34 + .27 * Math.sqrt(d) + .05 * d) / this.rate, lean = clamp(d * .05, .02, .07);
-    const ax = new V3(b.z - a.z, 0, a.x - b.x).normalize(), face = new Q4().setFromAxisAngle(UP, p.face), q = new Q4();
+    const ax = new V3(b.z - a.z, 0, a.x - b.x).normalize(), face = new Q4(), q = new Q4();
     if (vol) this.sound('slide', p.kind, T0, vol);
     let puff = 0;
     return this.tween(T0, (t) => {
@@ -264,7 +280,7 @@ export class Stage {
       const env = Math.sin(Math.PI * t);
       let ang = full ? lean * (t < .5 ? -Math.sin(t * 2 * Math.PI) * .8 : Math.sin((t - .5) * 2 * Math.PI)) : 0; // отстаёт на старте, клонится вперёд при остановке
       if (full) { ang += Math.sin(t * T0 * 68) * .006 * env; p.g.position.y = Math.abs(Math.sin(t * T0 * 41)) * .008 * env; }
-      q.setFromAxisAngle(ax, ang); p.g.quaternion.copy(q).multiply(face);
+      face.setFromAxisAngle(UP, p.face + p.turn); q.setFromAxisAngle(ax, ang); p.g.quaternion.copy(q).multiply(face);
       if (full && t - puff > .16 && t < .92) { puff = t; this.puff(p.g.position, .16, .3, 1); }
       if (t === 1) { p.g.position.copy(b); p.g.quaternion.copy(face); }
     }).then(() => { if (full) { this.puff(b, .3, .42, 3); this.sound('stop', p.kind); this.shake = Math.max(this.shake, .012); } });
@@ -296,7 +312,8 @@ export class Stage {
 
   // Удар: замах, рывок, касание
   async strike(p, v, dir, stand, gap) {
-    const R = this.rate, face = new Q4().setFromAxisAngle(UP, p.face), q = new Q4(), ax = new V3(dir.z, 0, -dir.x);
+    if (p.K.bend) return this.swing(p, v, dir, stand);
+    const R = this.rate, face = new Q4().setFromAxisAngle(UP, p.face + p.turn), q = new Q4(), ax = new V3(dir.z, 0, -dir.x);
     const back = stand.clone().addScaledVector(dir, -.16), hit = stand.clone().addScaledVector(dir, .07);
     const pose = (ang) => { q.setFromAxisAngle(ax, ang); p.g.quaternion.copy(q).multiply(face); p.g.position.y = Math.abs(Math.sin(ang)) * p.K.radius * .55; };
     this.sound('slide', p.kind, .3 / R, .5);
@@ -310,6 +327,54 @@ export class Stage {
     p.g.position.copy(stand); p.g.quaternion.copy(face);
   }
 
+  // Повернуться на месте: to — угол от обычного положения
+  face(p, to, sec) {
+    const from = p.turn, q = new Q4(), d = Math.abs(to - from); if (d < .01) return Promise.resolve();
+    return this.tween(sec || (.22 + .16 * d) / this.rate, (t) => { p.turn = lerp(from, to, ease(t)); p.g.quaternion.copy(q.setFromAxisAngle(UP, p.face + p.turn)); });
+  }
+
+  // Поднять руку с оружием: углы плеча и локтя, вперёд и вверх — плюс. Без углов — опустить и вернуть обычную модель
+  arm(p, a = 0, b = 0) {
+    const K = p.K, S = K.swing; if (!S) return;
+    if (!a && !b) { if (p.mesh.geometry !== K.body) { p.mesh.geometry = K.body; p.mesh.material = p.own || K.mat[p.side]; this.shadows = true; } return; }
+    const m = S.mat[p.side] || (S.mat[p.side] = K.make(p.side)), { C, E } = K.bend, u = m.userData.u;
+    p.mesh.geometry = S.geo; p.mesh.material = m; u.uBend.value.set(a, b); u.uShoulder.value.set(C.y, C.z); u.uElbow.value.set(E.y, E.z);
+    const src = K.body.attributes.position, dst = S.geo.attributes.position, w = K.body.attributes.bend, o = new V3();
+    for (let i = S.n; i < src.count; i++) if (w.getX(i)) { bent(K.bend, o.fromBufferAttribute(src, i), a, b * w.getY(i)); dst.setXYZ(i, o.x, o.y, o.z); }
+    dst.needsUpdate = true; this.shadows = true;
+  }
+
+  // Удар рукой: замах с доворотом корпуса, рука идёт сверху вниз и останавливается там, где оружие коснулось камня; оттуда и летят обломки
+  async swing(p, v, dir, stand) {
+    const R = this.rate, B = p.K.bend, ax = new V3(dir.z, 0, -dir.x), face = new Q4(), q = new Q4(), base = p.turn, hull = v.K.hull, tip = new V3(), o = new V3(), vq = v.g.quaternion.clone().invert();
+    const reach = B.C.distanceTo(B.tip), aim = Math.atan2(B.tip.x, reach); // оружие сбоку от середины: на столько довернуться, чтобы попасть
+    const UPA = 2.45, UPB = 1.45, LOA = .55;
+    // положение: k — 0 рука опущена, 1 — замах; s — 0 замах, 1 — рука внизу; push — подался вперёд
+    const pose = (a, b, twist, lean, push) => {
+      p.turn = base + twist; face.setFromAxisAngle(UP, p.face + p.turn); q.setFromAxisAngle(ax, lean); p.g.quaternion.copy(q).multiply(face);
+      p.g.position.copy(stand).addScaledVector(dir, push).setY(Math.abs(Math.sin(lean)) * p.K.radius * .55); this.arm(p, a, b);
+    };
+    const blow = (s) => pose(lerp(UPA, LOA, s), lerp(UPB, .1, Math.min(1, s * 1.7)), lerp(-.28, aim, Math.min(1, s * 1.5)), lerp(-.07, .15, Math.min(1, s * 1.6)), lerp(-.10, .06, Math.min(1, s * 1.6)));
+    const where = (s) => { blow(s); return p.g.localToWorld(bent(B, tip.copy(B.tip), lerp(UPA, LOA, s), lerp(UPB, .1, Math.min(1, s * 1.7)))); };
+    // где коснётся: идём по пути удара мелкими шагами, пока оружие не дойдёт до оболочки жертвы
+    let end = 1; const p0 = p.g.position.clone(), q0 = p.g.quaternion.clone();
+    find: for (let s = .2; s < 1; s += .02) {
+      o.copy(where(s)).sub(v.g.position).applyQuaternion(vq);
+      for (let i = 0; i < hull.length; i += 3) if ((hull[i] - o.x) ** 2 + (hull[i + 1] - o.y) ** 2 + (hull[i + 2] - o.z) ** 2 < (B.r * .8) ** 2) { end = s; break find; }
+    }
+    const point = where(end).clone(); p.turn = base; p.g.position.copy(p0); p.g.quaternion.copy(q0); this.arm(p);
+    this.sound('slide', p.kind, .42 / R, .5);
+    await this.tween(.46 / R, (t) => { const k = ease(t), e = ease(clamp(t * 1.5 - .5, 0, 1)); pose(UPA * k, UPB * e, -.28 * k, -.07 * k, -.10 * k); });
+    await this.tween(.1 / R, () => {});
+    await this.tween(.17 / R, (t) => blow(end * t * t));
+    this.shatter(v, dir, point, 1.1);
+    await this.tween(.06 / R, () => {}); // мгновение неподвижности в точке удара
+    const a1 = lerp(UPA, LOA, end), b1 = lerp(UPB, .1, Math.min(1, end * 1.7)), low = Math.min(a1, LOA + .25);
+    await this.tween(.16 / R, (t) => pose(lerp(a1, low, easeOut(t)), lerp(b1, .1, easeOut(t)), aim, .15, .06)); // проходит дальше, сквозь обломки
+    await this.tween(.42 / R, (t) => { const k = 1 - ease(t); pose(low * k, .1 * k, aim * k, .15 * k, .06 * k); });
+    p.turn = base; p.g.position.copy(stand); p.g.quaternion.setFromAxisAngle(UP, p.face + base); this.arm(p);
+  }
+
   shatter(v, dir, point, power = 1, down) {
     const R = this.rate, K = v.K, g = v.g, mats = [K.mat[v.side], K.cut[v.side]], list = [], rnd = Math.random;
     g.updateMatrixWorld();
@@ -318,14 +383,14 @@ export class Stage {
     for (const c of K.parts) {
       const m = new T.Mesh(c.geo, mats); m.castShadow = m.receiveShadow = true;
       m.position.copy(c.c).applyMatrix4(g.matrixWorld); m.quaternion.copy(g.quaternion); this.scene.add(m);
-      const o = m.position.clone().sub(point), dist = o.length(), k = power * clamp(1.5 - dist * .7, .35, 1.4), small = clamp(.018 / (c.vol + .006), .6, 1.7);
+      const o = m.position.clone().sub(point), dist = o.length(), k = power * clamp(1.65 - dist * .95, .35, 1.5), small = clamp(.018 / (c.vol + .006), .6, 1.7);
       const vel = o.normalize().multiplyScalar((down ? 1.5 : 1.1) * k * small).addScaledVector(dir, (down ? .5 : 1.7) * k * small);
       vel.y = Math.abs(vel.y) * .45 + (.4 + rnd() * 1.0) * k * small * (m.position.y > .3 ? 1 : .5);
       vel.x += (rnd() - .5) * .8; vel.z += (rnd() - .5) * .8;
       if (eye) { vel.addScaledVector(dir, -(down ? .3 : 1.0) * k * small).addScaledVector(eye, (.3 + rnd() * .9) * k * small).addScaledVector(side, (rnd() - .5) * 2.2 * k * small); if (c === hat) vel.copy(eye).multiplyScalar(2.3).addScaledVector(side, rnd() < .5 ? -.45 : .45).setY(3.1); }
-      list.push({ m, c, vel, home: m.position.clone(), spin: new V3(rnd() - .5, rnd() - .5, rnd() - .5).multiplyScalar(7 * k * small), rest: false, y: Math.max(c.h, .03), f: clamp(1.6 + rnd() * .5, 0, 3) });
+      list.push({ m, c, vel, home: m.position.clone(), spin: new V3(rnd() - .5, rnd() - .5, rnd() - .5).multiplyScalar(7 * k * small), rest: false, late: dist * .09, y: Math.max(c.h, .03), f: clamp(1.6 + rnd() * .5, 0, 3) });
     }
-    v.gone = g.position.clone(); this.drop(v); if (this.film) this.slow = 0; // удар: время почти замирает
+    v.gone = g.position.clone(); this.drop(v); if (this.film) this.slow = this.film.short ? .45 : 0; // удар: время почти замирает
     this.sound('break', v.kind, power);
     this.shake = Math.max(this.shake, (.05 + K.height * .05) * power);
     this.flash.position.copy(point); this.flash.visible = true;
@@ -345,7 +410,7 @@ export class Stage {
         }
         const near = occupied();
         for (const x of list) {
-          const m = x.m;
+          const m = x.m; if (t < HOLD + x.late) continue; // волна идёт от места удара: дальние куски отрываются позже
           if (!x.rest) {
             x.vel.y -= GR * dt; m.position.addScaledVector(x.vel, dt);
             const sp = x.spin.length(); if (sp > .001) { q.setFromAxisAngle(e.copy(x.spin).divideScalar(sp), sp * dt); m.quaternion.premultiply(q); }

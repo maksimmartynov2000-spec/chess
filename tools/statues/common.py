@@ -1693,7 +1693,7 @@ def shatter(V, T, UV, grid, field, count, seed=5, top=TOP):
             d = np.min([np.linalg.norm(pts - q, axis=1) for q in s], 0) * (.45 + .55 * rng.random(len(pts)))
             s.append(pts[d.argmax()])
         return s
-    seeds = np.array(far(up, count - 4) + far(down, 4))
+    seeds = np.array(far(up, count - 4) + far(down, 4) if len(down) else far(up, count))
     bl_reset()
     me = bpy.data.meshes.new('s')
     me.from_pydata(V.tolist(), [], T.tolist())
@@ -1752,10 +1752,12 @@ def weld(T, U):
     return a[first], inv.reshape(-1)
 
 
-def pack(name, body, parts, maps, shadow=None):
+def pack(name, body, parts, maps, shadow=None, bend=None):
     """Файл models/<имя>.bin: длина заголовка (uint32), JSON, затем по кускам — места uint16×3, развёртка uint16×2, номера uint16.
     body и parts: (треугольники M×3×3 в осях статуи, развёртка M×3×2, отметка скола M). maps — имена карт и вид материала, читает js/stone.js.
-    shadow — (V, T): грубая сетка для прохода теней, в файле кусок без развёртки: места uint16×3 и номера uint16; в заголовке — поле shadow."""
+    shadow — (V, T): грубая сетка для прохода теней, в файле кусок без развёртки: места uint16×3 и номера uint16; в заголовке — поле shadow.
+    bend — подвижная рука: {'W': веса углов M×3×2, 'S': веса вершин тени ×2, 'joints': суставы, 'tip': (середина оружия, радиус)}; в файле — uint8×2 на вершину
+    тела, потом тени: первый вес — вместе с плечом, второй — ещё и с локтем. Суставы и tip — в осях игры."""
     blob, head = bytearray(), {'parts': []}
     S = 2.1
 
@@ -1772,9 +1774,13 @@ def pack(name, body, parts, maps, shadow=None):
         blob.extend(q.tobytes()); blob.extend(w.tobytes()); blob.extend(i.astype(np.uint16).tobytes())
         while len(blob) % 4:
             blob.append(0)
+        if bend is not None and 'bend' not in head:                            # тело идёт первым
+            w = np.zeros((len(a), 2)); w[i] = bend['W'][o].reshape(-1, 2)
+            head['bend'] = w
         return p
     T, U, M = body
     head['body'] = put(T, U, M, np.array([0, .95, 0]))
+    weights = head.pop('bend', None)
     for T, U, M, vol in parts:
         P = T.reshape(-1, 3)
         c = (P.min(0) + P.max(0)) / 2
@@ -1790,6 +1796,12 @@ def pack(name, body, parts, maps, shadow=None):
         blob.extend(np.round((P / S + .5) * 65535).astype(np.uint16).tobytes()); blob.extend(np.asarray(shadow[1]).astype(np.uint16).tobytes())
         while len(blob) % 4:
             blob.append(0)
+    if bend is not None:
+        game = lambda q: [round(float(q[0]), 4), round(float(q[2]), 4), round(float(-q[1]), 4)]
+        head['bend'] = {'at': len(blob), 'joints': [game(q) for q in bend['joints']], 'tip': game(bend['tip'][0]) + [bend['tip'][1]]}
+        blob.extend(np.round(np.concatenate([weights, bend['S']]) * 255).astype(np.uint8).tobytes())
+        while len(blob) % 4:
+            blob.append(0)
     P = body[0].reshape(-1, 3)
     head['scale'] = S; head['height'] = round(float(P[:, 2].max()), 4); head['radius'] = round(float(np.hypot(P[:, 0], P[:, 1]).max()), 4)
     head.update(maps)
@@ -1799,22 +1811,35 @@ def pack(name, body, parts, maps, shadow=None):
     return head
 
 
-def write_statue(name, L, M, S, dmap, shards, look=2, shadow=2600, warp=None):
+def write_statue(name, L, M, S, dmap, shards, look=2, shadow=2600, warp=None, arm=None):
     """Файлы для сайта: models/<имя>.bin с обломками и две карты — <имя>-n.webp (нормали) и <имя>-d.webp (тень, бронза, рёбра; сторона dmap).
     L — лёгкая модель, M — карты bake_maps, S — поле сплошного камня, shards — число обломков, look — вид камня в js/stone.js,
     shadow — число треугольников сетки для теней: лёгкая модель, упрощённая ещё и вдавленная внутрь на 0,008, чтобы не давать пятен на самой фигуре;
-    warp(P) — последняя поправка размера: сдвигает готовые вершины модели, обломков и тени."""
+    warp(P) — последняя поправка размера: сдвигает готовые вершины модели, обломков и тени;
+    arm — рука с оружием отдельной замкнутой поверхностью: {'mov': треугольники руки, 'S': (поле тела, поле руки), 'shards': обломков у руки,
+    'tris': треугольников тени у руки, 'weights': f(P) → веса ×2, 'joints', 'tip'}. Тело и рука колются порознь: пересекаясь, они не дали бы закрыть сколы."""
     from PIL import Image
     Image.fromarray(M['n'][::-1]).save(OUT / f'{name}-n.webp', quality=92, method=6)
     Image.fromarray(M['d'][::-1]).resize((dmap, dmap), Image.LANCZOS).save(OUT / f'{name}-d.webp', quality=86, method=6)
     V, T, UV = L['V'], L['T'], L['UV']
-    parts = shatter(V, T, UV, Grid(), S, shards)
-    sv, st = decimate(V, T, shadow)
+    bend = None
+    if arm:
+        mv = arm['mov']; n = arm['shards']
+        parts = shatter(V, T[~mv], UV[~mv], Grid(), arm['S'][0], shards - n) + shatter(V, T[mv], UV[mv], Grid(), arm['S'][1], n)
+        parts.sort(key=lambda t: -t[3])
+        a, b = decimate(V, T[~mv], shadow - arm['tris']), decimate(V, T[mv], arm['tris'])
+        sv, st = np.concatenate([a[0], b[0]]), np.concatenate([a[1], b[1] + len(a[0])])
+        W = arm['weights'](V)[T] * mv[:, None, None]
+        SW = np.concatenate([np.zeros((len(a[0]), 2)), arm['weights'](b[0])])
+        bend = {'W': W, 'S': SW, 'joints': arm['joints'], 'tip': arm['tip']}
+    else:
+        parts = shatter(V, T, UV, Grid(), S, shards)
+        sv, st = decimate(V, T, shadow)
     sv = sv - vert_normals(sv, st) * .008
     if warp:
         V, sv = warp(V), warp(sv)
         parts = [(warp(p[0].reshape(-1, 3)).reshape(-1, 3, 3), *p[1:]) for p in parts]
-    head = pack(name, (V[T], UV, np.zeros(len(T), int)), parts, {'look': look}, (sv, st))
+    head = pack(name, (V[T], UV, np.zeros(len(T), int)), parts, {'look': look}, (sv, st), bend)
     nt = sum(len(p[0]) for p in parts)
     log('тело', len(T), 'треугольников; обломков', len(parts), 'в них', nt, f'(×{nt / len(T):.2f})', 'тень', len(st), 'высота', head['height'], 'радиус', head['radius'])
     return {'ok': np.array(1)}

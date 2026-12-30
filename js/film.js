@@ -15,9 +15,9 @@ export const SHOT = { off: [2.1, 2.7], pol: 1.41, wide: 1.05, turn: .1 };
 const CUT = 1.6; // дальше такого поворота (около 90°) камера не летит, а меняет кадр через короткое затемнение
 
 export class Film {
-  // stage — сцена; o: { p — кто ходит, v — кого бьют, a — откуда, stand — откуда бьёт, b — куда встанет, quiet — тихий ход }
+  // stage — сцена; o: { p — кто ходит, v — кого бьют, a — откуда, stand — откуда бьёт, b — куда встанет, quiet — тихий ход, short — показать быстрее }
   constructor(stage, o) {
-    Object.assign(this, o); this.stage = stage; this.k = 0; this.goal = 1; this.t = 0; this.fade = 0; this.cut = false; this.in = o.quiet ? .5 : .9; this.out = o.quiet ? .55 : .8; this.ends = [];
+    Object.assign(this, o); this.stage = stage; this.k = 0; this.goal = 1; this.t = 0; this.fade = 0; this.cut = false; this.in = o.quiet ? .5 : o.short ? .4 : .9; this.out = o.quiet ? .55 : o.short ? .4 : .8; this.ends = [];
     this.tgt = o.a.clone().setY(o.p.K.height * .5); this.dir = new V3();
     const w = stage.w, h = stage.h; this.asp = w / h; this.tall = clamp((h / w - 1.2) / .7, 0, 1);
     this.fov = lerp(34, 50, this.tall) * (o.quiet ? .8 : 1);
@@ -28,7 +28,7 @@ export class Film {
     } else {
       // центр кадра ближе к жертве: она на переднем плане и крупнее, в её сторону летят обломки
       const d = o.v.g.position.clone().sub(o.stand).setY(0).normalize(), face = Math.atan2(-d.x, -d.z);
-      this.mid = o.stand.clone().lerp(o.v.g.position, .6); this.top = Math.max(o.p.K.height, o.v.K.height) * (o.p.kind === 'n' ? 1.15 : 1); this.mid.y = this.top * .46;
+      this.mid = o.stand.clone().lerp(o.v.g.position, .6); this.top = Math.max(o.p.K.height, o.v.K.height) * (o.p.kind === 'n' || o.p.K.bend ? 1.15 : 1); this.mid.y = this.top * .46;
       this.low = lerp(.04, .05, this.tall);
       let best = null;
       for (const m of [1, -1]) for (const e of [0, .25, .5, .75, 1]) {
