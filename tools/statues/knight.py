@@ -19,9 +19,9 @@ NMAP, DMAP = 1536, 960
 SHARDS = 18
 YAW = -30                          # фигура повёрнута на постаменте: конь смотрит вперёд и влево — сзади видны и голова коня (слева), и меч (справа)
 SC = .70                           # высота коня в холке (стоящего) в единицах статуи
-ORG = (.117, -.162)                # куда встаёт начало осей коня, чтобы вся фигура была в круге
+ORG = (.103, -.170)                # куда встаёт начало осей коня, чтобы вся фигура была в круге
 RH = .985                         # рост всадника
-HAND_R = (.165, .075, .070)        # правая кисть от плечевого сустава: вправо, вперёд, вверх (в единицах статуи) — рука с мечом поднята вправо и вверх
+HAND_R = (.150, .115, -.060)       # правая кисть от плечевого сустава: вправо, вперёд, вверх (в единицах статуи) — рука с мечом поднята вправо и вверх
 HAND_L = (.070, .215, -.215)       # левая: у холки, держит повод; на предплечье щит
 SHOULDERS = 1.15                   # всадник шире в плечах
 ARGS = [a for a in sys.argv[1:] if not a.startswith('--')]
@@ -158,12 +158,7 @@ def armor():
     zn = (neck - root) @ ru                                          # высота основания шеи над тазом
     zw = zn * .36                                                    # пояс
     tor = w('torso')
-    t = .014 * tor + .017 * w('neck') - .02 * w('head')
-    t += tor * .011 * np.exp(-((zc - zn * .70) / (zn * .22)) ** 2) * smooth(yf, -.02, .05)          # выпуклая грудь кирасы
-    t += tor * .004 * np.exp(-(xl / .011) ** 2) * smooth(yf, .0, .04) * smooth(zc, zw, zw + .04)   # ребро посередине груди
-    t += tor * .004 * (zc < zw + .055)                                # нижняя пластина кирасы поверх верхней
-    below = np.clip(zw - zc, 0, 1)
-    t += tor * (np.minimum(below * .45, .026) + .004 * saw(below / .026) * (below > 0))              # юбка лат: полосы внахлёст, книзу шире
+    t = .006 * tor + .006 * w('neck') - .02 * w('head')              # под пластинами — тонкий поддоспешник: пластины лежат поверх отдельными твёрдыми деталями (plates)
     for s in 'LR':
         hip, kn, an, toe = B['j_upperleg01.' + s], B['j_lowerleg01.' + s], B['j_foot.' + s], B['j_toe1-1.' + s]
         sh, el, wr = B['j_upperarm01.' + s], B['j_lowerarm01.' + s], B['j_wrist.' + s]
@@ -172,56 +167,110 @@ def armor():
         sf = (P - an) @ unit(toe - an)
         sa = (P - sh) @ unit(el - sh) / np.linalg.norm(el - sh)
         sv = (P - el) @ unit(wr - el) / np.linalg.norm(wr - el)
-        t += w('thigh' + s) * (.013 + .0035 * saw((st - .70) / .10) * (st > .70))
-        t += w('shin' + s) * (.012 + .0035 * (1 - saw(ss / .075)) * (ss < .15) + .003 * (ss > .86))
-        t += w('foot' + s) * (.010 + .003 * saw(sf / .021))
-        t += w('arm' + s) * (.0105 + .003 * saw((sa - .62) / .13) * (sa > .62))
-        t += w('fore' + s) * (.011 + .003 * (1 - saw(sv / .12)) * (sv < .12))
+        t += w('thigh' + s) * .006
+        t += w('shin' + s) * .006
+        t += w('foot' + s) * (.010 + .004 * saw(sf / .021))
+        t += w('arm' + s) * .005
+        t += w('fore' + s) * .005
         t += w('hand' + s) * .010
     A = d - .012
     A[I] = d[I] - t
     return {'d': A.astype(F32), 'lo': g.lo, 'n': g.n, 'h': np.array(h)}
 
 
+def torso_frame(B):
+    """Оси туловища всадника: начало в тазу, вверх по позвоночнику, вперёд, влево; высота основания шеи; ширина и глубина груди."""
+    root, neck = B['j_root'], B['j_neck01']
+    ru = unit(neck - root); rf = unit(FWD - ru * (FWD @ ru)); rl = np.cross(ru, rf)
+    zn = float((neck - root) @ ru)
+    q = B['V'][B['w_torso'] > .7] - root; zc = q @ ru
+    q = q[(zc > zn * .48) & (zc < zn * .90)]
+    hw, y0, y1 = float(np.abs(q @ rl).max()), float((q @ rf).min()), float((q @ rf).max())
+    return dict(o=root, u=ru, f=rf, l=rl, zn=zn, hw=hw, y0=y0, y1=y1, ym=(y0 + y1) / 2, zw=zn * .36, zt=zn * .95)
+
+
+def cuirass(B):
+    """Кираса — две твёрдые пластины поверх тела: нагрудник с ребром посередине и наспинник чуть уже (по бокам нагрудник лежит внахлёст).
+    Бочонком: у пояса уже, на груди полнее; сверху срез по ключицам, проймы вырезаны, по поясу отогнутый край."""
+    T = torso_frame(B)
+    o, u, f, l = (T[k].astype(F32) for k in 'oufl')
+    zw, zt, hw, ym = T['zw'], T['zt'], T['hw'], T['ym']
+    bF, bB = T['y1'] - ym + .018, ym - T['y0'] + .014
+    sh = [B['j_upperarm01.' + s_].astype(F32) for s_ in 'LR']
+
+    def fn(p):
+        q = p - o
+        zc, yy, xl = q @ u, q @ f - F32(ym), q @ l
+        s_ = np.clip((zc - F32(zw)) / F32(zt - zw), 0, 1)
+        prof = np.where(s_ < .55, F32(.86) + F32(.14) * (1 - (1 - s_ / F32(.55)) ** 2), 1 - F32(.06) * ((s_ - F32(.55)) / F32(.45)) ** 2)
+        prof = prof + F32(.045) * np.exp(-((zc - F32(zw)) / F32(.009)) ** 2)                               # отогнутый край по поясу
+        front = yy > 0
+        a = (F32(hw + .016) - np.where(front, 0, F32(.006))) * prof
+        b = np.where(front, F32(bF), F32(bB)) * prof
+        keel = F32(.014) * np.clip(1 - np.abs(xl) / F32(.055), 0, 1) ** F32(1.3) * front                # ребро посередине груди
+        ye = yy - keel
+        k0 = np.sqrt((xl / a) ** 2 + (ye / b) ** 2); k1 = np.sqrt((xl / (a * a)) ** 2 + (ye / (b * b)) ** 2)
+        d = k0 * (k0 - 1) / np.maximum(k1, 1e-6)
+        top = F32(zt) - F32(.30) * np.abs(xl)
+        d = np.maximum(d, np.maximum(F32(zw) - zc, zc - top))
+        for c in sh:
+            d = np.maximum(d, F32(.050) - np.linalg.norm(p - c, axis=1))                                    # проймы
+        return d * F32(.85)
+    c = T['o'] + T['u'] * (zw + zt) / 2
+
+    def lame(i):                                                                                         # юбка: пять твёрдых полос внахлёст до самого седла, книзу шире
+        z1, z0 = zw - .029 * i + .007, zw - .029 * (i + 1)
+
+        def fn2(p):
+            q = p - o
+            zc, yy, xl = q @ u, q @ f - F32(ym), q @ l
+            k = F32(.875 + .04 * i) + F32(.035) * np.clip((F32(z1) - zc) / F32(z1 - z0), 0, 1)
+            a, b = F32(hw + .016) * k, np.where(yy > 0, F32(bF), F32(bB)) * k
+            k0 = np.sqrt((xl / a) ** 2 + (yy / b) ** 2); k1 = np.sqrt((xl / (a * a)) ** 2 + (yy / (b * b)) ** 2)
+            return np.maximum(k0 * (k0 - 1) / np.maximum(k1, 1e-6), np.maximum(F32(z0) - zc, zc - F32(z1))) * F32(.85)
+        return Fn(fn2, c - .32, c + .22)
+    return Fn(fn, c - .2, c + .2), [lame(i) for i in range(5)], T
+
+
 def plates(B):
-    """Накладные пластины лат по суставам всадника: наплечники в три полосы, налокотники и наколенники с крылом, раструбы рукавиц, набедренные щитки,
-    ожерелье, острые носки сабатонов."""
-    S = Shape()
-    k = .0015
+    """Латы — твёрдые детали поверх тела, каждая своей формой, стыки ступеньками: кираса (нагрудник и наспинник), латный ворот, наплечники в три пластины
+    внахлёст, наручи с налокотником, рукавицы с раструбом, набедренники, наколенник с крылом, поножи, острый носок сабатона. Список (имя, тело, сглаживание)."""
+    L = []
+    add = lambda name, prim, k=0.: L.append((name, prim, k))
+    cu, fauld, T = cuirass(B)
+    add('cuirass', cu)
+    for fl in fauld:
+        add('fauld', fl)
+    neck, ru = B['j_neck01'], T['u']
+    add('gorget', RCone(neck + ru * .030, neck + ru * .006, .050, .055))                              # латный ворот: два кольца, не шире головы
+    add('gorget', RCone(neck + ru * .008, neck - ru * .016, .060, .066))
     for s, out in (('L', LEFT), ('R', -LEFT)):
         sh, el, wr = B['j_upperarm01.' + s], B['j_lowerarm01.' + s], B['j_wrist.' + s]
         hip, kn, an, toe = B['j_upperleg01.' + s], B['j_lowerleg01.' + s], B['j_foot.' + s], B['j_toe1-1.' + s]
         ua, fa = unit(el - sh), unit(wr - el)
-        c0 = sh + UP * .004 + out * .008                                                           # оплечье плоское, в три полосы: шаром оно читается как второй шлем
-        S.add(Ell(c0, (.031, .050, .052), UP, out), k)
-        S.add(Ell(c0 + ua * .026 + out * .006, (.030, .046, .048), ua, out), k)
-        S.add(Ell(c0 + ua * .052 + out * .004, (.028, .042, .044), ua, out), k)
-        S.add(Ell(el, (.036, .034, .034), ua + fa), k)                                          # налокотник
-        S.add(Ell(el + out * .028, (.030, .008, .032), ua + fa, out), k)
-        S.add(RCone(wr - fa * .078, wr - fa * .004, .040, .029), k)                              # раструб рукавицы
-        S.add(Ell(wr + fa * .030, (.037, .030, .033), fa), .004)                                 # кулак
+        add('pauldron0' + s, Ell(sh + UP * .014 + out * .004, (.022, .050, .054), UP, out))          # плоская верхняя пластина
+        for i, R_ in enumerate((.057, .050, .043)):                                                   # три пластины внахлёст вниз по плечу
+            add(f'pauldron{i + 1}' + s, Ell(sh + ua * (.014 + .027 * i), (.026, R_, R_), ua))
+        add('arm' + s, RCone(sh + ua * .080, el - ua * .020, .041, .037))                            # наруч плеча
+        add('couter' + s, Ell(el, (.044, .042, .042), ua + fa))                                       # налокотник с крылом
+        add('couter' + s, Ell(el + out * .030, (.031, .008, .033), ua + fa, out))
+        add('fore' + s, RCone(el + fa * .034, wr - fa * .070, .036, .029))                           # наруч предплечья
+        add('cuff' + s, RCone(wr - fa * .078, wr - fa * .004, .042, .030))                           # раструб рукавицы
+        add('fist' + s, Ell(wr + fa * .030, (.037, .030, .033), fa), .004)
         th, sn = unit(kn - hip), unit(an - kn)
         kf = unit(th - sn)
-        S.add(Ell(kn + kf * .010, (.042, .040, .043), kf, out), k)                               # наколенник
-        S.add(Ell(kn + out * .040 + kf * .004, (.034, .008, .036), kf, out), k)
         tn = unit(UP - th * (UP @ th))
-        S.add(Ell(hip + th * .085 + tn * .040 + out * .012, (.075, .046, .014), th, out), k)     # набедренный щиток
+        add('tasset' + s, Ell(hip + th * .080 + tn * .050 + out * .012, (.078, .050, .014), th, out))   # набедренник: пластина от юбки на бедро
+        add('cuisse' + s, RCone(hip + th * .105, kn - th * .050, .073, .051))                        # набедренная пластина
+        add('poleyn' + s, RCone(kn - th * .052, kn - th * .026, .061, .061))                         # наколенник: полоса сверху, чашка, крыло, полоса снизу
+        add('poleyn' + s, Ell(kn + kf * .012, (.050, .048, .051), kf, out))
+        add('poleyn' + s, Ell(kn + out * .044 + kf * .004, (.036, .008, .038), kf, out))
+        add('poleyn' + s, RCone(kn + sn * .026, kn + sn * .050, .061, .061))
+        add('greave' + s, RCone(kn + sn * .046, kn + sn * .105, .051, .056))                         # поножи: по икре шире, к щиколотке сходятся
+        add('greave' + s, RCone(kn + sn * .105, an - sn * .012, .056, .036))
         ft = unit(toe - an)
-        S.add(RCone(toe - ft * .01, toe + ft * .055 - UP * .004, .021, .006), .006)              # острый носок сабатона
-    neck, root = B['j_neck01'], B['j_root']
-    ru = unit(neck - root)
-    S.add(RCone(neck - ru * .012, neck + ru * .030, .064, .050), k)                               # ожерелье
-    # кираса: гладкая выпуклая скорлупа на груди и спине вместо облегающей тело, с ребром посередине груди
-    rf = unit(FWD - ru * (FWD @ ru)); rl = np.cross(ru, rf)
-    zn = (neck - root) @ ru
-    tv = B['V'][(B['w_torso'] > .7)]
-    q = tv - root; zc = q @ ru
-    q = q[(zc > zn * .48) & (zc < zn * .86)]
-    hw, y0, y1 = np.abs(q @ rl).max(), (q @ rf).min(), (q @ rf).max()
-    c = root + ru * (zn * .66) + rf * ((y0 + y1) / 2)
-    S.add(Ell(c, (zn * .43, hw + .013, (y1 - y0) / 2 + .021), ru, rl), .006)
-    S.add(Ell(c + rf * ((y1 - y0) / 2 + .017), (zn * .32, .007, .012), ru, rl), .008)
-    return S
+        add('toe' + s, RCone(toe - ft * .01, toe + ft * .055 - UP * .004, .021, .006), .006)         # острый носок сабатона
+    return L, T
 
 
 class Groove:
@@ -237,27 +286,28 @@ class Groove:
 
 
 def helmet_prim(B):
-    """Шлем: купол с гребнем, забрало клювом со смотровой щелью, назатыльник, круглые заклёпки-оси у висков."""
+    """Шлем: круглый купол с гребнем, забрало клином со смотровой прорезью, подбородник сходится к вороту, заклёпки-оси у висков."""
     hc = (B['j_head'] + B['j_headtop']) / 2 + FWD * .010 + UP * .004
     S = Shape()
-    S.add(Ell(hc + UP * .010, (.080, .067, .078), UP, LEFT))
-    S.add(Ell(hc + UP * .016, (.093, .0085, .088), UP, LEFT), .006)                               # гребень
-    va = Ell(hc + FWD * .020 + UP * .028, (.082, .070, .100), UP, LEFT)
-    vb = Ell(hc + FWD * .020 - UP * .050, (.082, .070, .100), UP, LEFT)
+    S.add(Ell(hc + UP * .010, (.078, .067, .077), UP, LEFT))
+    S.add(Ell(hc + UP * .017, (.094, .0085, .090), UP, LEFT), .004)                               # гребень
     f, u, l = FWD.astype(F32), UP.astype(F32), LEFT.astype(F32)
+    z0 = -.014
 
-    def visor(p):
+    def visor(p):                                                                                 # клин: ребро посередине и ребро по высоте глаз, грани плоские
         q = p - hc.astype(F32)
-        return smax(smax(va(p), vb(p), .004), F32(.012) - q @ f, .006)
-    S.add(Fn(visor, hc - .13, hc + .13), .0015)
-    S.add(RCone(hc - UP * .058, hc - UP * .092, .066, .080), .004)                                # назатыльник и подбородник
+        x, y, z = np.abs(q @ l), q @ f, q @ u - F32(z0)
+        d = (y + F32(1.25) * x + F32(.50) * np.abs(z) - F32(.114)) / F32(1.677)
+        return np.maximum(np.maximum(d, F32(.012) - y), np.maximum(np.abs(z) - F32(.050), np.linalg.norm(q, axis=1) - F32(.112)))
+    S.add(Fn(visor, hc - .13, hc + .13))
+    S.add(RCone(hc - UP * .040, hc - UP * .074, .062, .054))                                      # подбородник: книзу уже
     for sg in (-1, 1):
-        S.add(Ell(hc + LEFT * (sg * .068) + FWD * .012 - UP * .008, (.017, .007, .017), UP, LEFT), .001)
+        S.add(Ell(hc + LEFT * (sg * .066) + FWD * .012 - UP * .010, (.016, .007, .016), UP, LEFT), .001)
 
     def slit(p):
         q = p - hc.astype(F32)
-        return np.maximum(np.maximum(np.abs(q @ u - F32(.006)) - F32(.0042), F32(.030) - q @ f), np.abs(q @ l) - F32(.052))
-    return Groove(S, slit, .009), hc
+        return np.maximum(np.maximum(np.abs(q @ u - F32(z0 + .020)) - F32(.0036), F32(.034) - q @ f), np.abs(q @ l) - F32(.050))
+    return Groove(S, slit, .010), hc
 
 
 def armor_grid():
@@ -294,7 +344,7 @@ def sword_prim(B):
     """Меч в поднятой правой руке: клинок вверх, немного вперёд и наружу — с просветом от шлема и плюмажа. Толще настоящего; его остриё — верх фигуры."""
     w, e = B['j_wrist.R'], B['j_lowerarm01.R']
     hand = w + unit(w - e) * .030
-    a = unit(UP * .84 + FWD * .42 - LEFT * .14)
+    a = unit(UP * .96 + FWD * .22 - LEFT * .14)
     b = unit(np.cross(a, FWD - LEFT * .6)); c = np.cross(a, b)
     g0 = hand + a * .042
     L = (HEIGHT - .004 - g0[2]) / a[2]
@@ -303,8 +353,9 @@ def sword_prim(B):
     def blade(p):
         q = p - g0.astype(F32)
         qa, qb, qc = q @ a.astype(F32), np.abs(q @ b.astype(F32)), np.abs(q @ c.astype(F32))
-        wd = .030 * np.clip((L - qa) / .09, 0, 1) ** .7 + .001; th = .012
+        wd = .037 * np.clip((L - qa) / .09, 0, 1) ** .7 + .001; th = .0145
         d = (qb * th + qc * wd - wd * th) / np.hypot(wd, th)
+        d = np.maximum(d, qb - wd * .8)                                                          # кромка срезана: тоньше двух шагов сетки она выходит пилой
         return np.maximum(d, np.maximum(-qa, qa - L))
     tip = g0 + a * L
     S.add(Fn(blade, np.minimum(g0, tip) - .035, np.maximum(g0, tip) + .035))
@@ -394,10 +445,13 @@ def groups():
     for p, k, sg in stirrups(B).ops:
         G['saddle'].ops.append((p, k, sg))
     g, A = armor_grid()
-    S = Shape().add(Vox(g, A['d']))
-    for p, k, sg in plates(B).ops:
-        S.ops.append((p, k, sg))
+    under = Vox(g, A['d'])
+    S = Shape().add(under)
+    PL, T = plates(B)
+    for name, prim, k in PL:
+        S.add(prim, k)
     G['armor'] = S
+    FR.update(under=under, plates=PL, torso=T)
     G['helmet'], hc = helmet_prim(B)
     G['plume'], pl = plume_prim(hc + UP * .092 - FWD * .02)
     G['sword'], sw = sword_prim(B)
@@ -482,6 +536,12 @@ def show_draft(name='fig'):
     (WORK / 't').mkdir(parents=True, exist_ok=True)
     look(F_, lo, h, WORK / f't/{name}-a.png', views=((0, 8), (180, 8), (180 - YAW - 90, 8)), size=(430, 720), center=(0, 0, .88), span=1.80, colors=cols)
     look(F_, lo, h, WORK / f't/{name}-b.png', views=((180 - YAW + 90, 8), (150, 35), (30, 30)), size=(430, 720), center=(0, 0, .88), span=1.80, colors=cols)
+    if '--rider' in sys.argv:                                       # всадник крупно: спереди, со спины, с двух боков
+        G = groups()
+        lo2, hi2, h2 = np.array([-.36, -.36, .84]), np.array([.42, .50, 1.70]), .003
+        ks = [k for k in ('armor', 'helmet', 'plume', 'sword', 'shield', 'saddle', 'horse', 'cloth', 'mane') if k in G]
+        look([field(G[k], lo2, hi2, h2) for k in ks], lo2, h2, WORK / f't/{name}-r.png', views=((YAW, 8), (YAW + 180, 14), (YAW + 115, 12), (YAW - 80, 10)),
+             size=(520, 640), center=(.06, .06, 1.27), span=.92, colors=[COL.get(k, (.6, .6, .6)) for k in ks])
 
 
 # ---------- сплошной камень и лёгкая модель ----------
@@ -590,12 +650,29 @@ def strands(P, chains, width=.011, twist=.6):
     return out
 
 
+def helmet_holes(x, y, z):
+    """Дыхательные отверстия на нижних гранях забрала: место в осях шлема (влево, вперёд, вверх от его середины) → 0…1."""
+    k = .0125
+    dots = bump(np.hypot((x / k - np.round(x / k)) * k, ((z + .036) / k - np.round((z + .036) / k)) * k), .0040)
+    return dots * (y > .03) * (z < -.024) * (z > -.050) * (np.abs(x) > .006) * (np.abs(x) < .046)
+
+
+def armor_parts(P):
+    """Для точек лат: какая деталь здесь снаружи (0 — поддоспешник, i + 1 — пластина i из FR['plates']) и расстояние до следующей по близости детали:
+    у края соседней пластины оно мало — там стык."""
+    Pf = P.astype(F32)
+    D = np.stack([FR['under'](Pf)] + [prim(Pf) for _, prim, _ in FR['plates']], 1)
+    o = np.argsort(D, 1)[:, :2]
+    return o[:, 0], D[np.arange(len(P)), o[:, 1]]
+
+
 def relief(P, pid, names):
     """Резьба по частям: высота, доля бронзы и спокойствие камня по точкам карты."""
     n = len(P)
     h, br, soft = np.zeros(n), np.zeros(n), np.full(n, .5)
     is_ = lambda *a: np.isin(pid, [names.index(x) for x in a if x in names])
     H = HORSE
+    B_ = need('rider')
     to_h = lambda p: ((p - O3) @ RH3.T / SC).astype(F32)             # точки статуи → в оси коня (поза)
     soft[is_('ped', 'rock')] = 0
     soft[is_('horse', 'hoof')] = .88
@@ -630,13 +707,13 @@ def relief(P, pid, names):
     m = is_('strap')
     q = to_h(P[m]); c = H.can(q)
     v, a = (x.astype(np.float64) for x in H.strap_co(c))
-    bc, _ = H.buckle_at()
-    rb = np.linalg.norm(q.astype(np.float64) - bc, axis=1)
+    pa, py, pt, pe = (x.astype(np.float64) for x in H.plaque_co(q))
+    on = (pe < .003) & (pa > -.03)                                   # бляха спереди: плоская, с ободком, умбоном и двумя заклёпками
     chest = c[:, 0] > -.1
-    stud = bump(np.hypot(((a / (2 * np.pi / 22)) % 1 - .5) * .045, v), .013) * chest * (rb > .06)
+    stud = bump(np.hypot(((a / (2 * np.pi / 22)) % 1 - .5) * .045, v), .013) * chest * ~on
     back = bump(np.hypot((c[:, 0] / .05 % 1 - .5) * .05, c[:, 1]), .012) * ~chest
-    h[m] = .0014 * (stud + back) + .0010 * np.maximum(bump(v - .019, .004), bump(v + .019, .004)) * chest + .0020 * (bump(rb - .034, .008) + bump(rb, .012)) * (rb < .055)
-    br[m] = np.maximum(np.maximum(.6, .9 * np.maximum(stud, back)), 1.0 * (rb < .054))
+    h[m] = .0014 * (stud + back) + .0010 * np.maximum(bump(v - .019, .004), bump(v + .019, .004)) * chest + (.0016 * bump(pe + .010, .005) + .0022 * bump(np.hypot(py, pt), .018) + .0014 * bump(np.hypot(np.abs(py) - .055, pt), .008)) * on
+    br[m] = np.maximum(np.maximum(.6, .9 * np.maximum(stud, back)), 1.0 * on)
     # налобник: ребро, розетка в бронзе; уздечка по морде
     m = is_('chanfron', 'horse')
     q = (to_h(P[m]).astype(np.float64) - H.J['poll']) / hz.HS
@@ -682,15 +759,44 @@ def relief(P, pid, names):
     m = is_('helmet')
     q = P[m] - FR['hc']
     x, y, z = q @ LEFT, q @ FWD, q @ UP
-    comb = (np.abs(x) < .0135) & (z > .0) & (y < .085)
-    holes = bump(np.hypot((x / .011 - np.round(x / .011)) * .011, ((z + .030) / .011 - np.round((z + .030) / .011)) * .011), .0033) * (y > .03) * (z < -.014) * (z > -.047) * (np.abs(x) > .008) * (np.abs(x) < .046)
-    riv = bump(np.hypot(np.abs(x) - .068, np.hypot(y - .012, z + .008)), .014)
-    h[m] = -.0016 * holes + .0010 * bump(np.abs(x) - .011, .003) * (z > .02) + .0008 * bump(z + .058, .004)
+    comb = (np.abs(x) < .0135) & (z > 0) & ((z > .048) | (y < 0))
+    holes = helmet_holes(x, y, z)
+    riv = bump(np.hypot(np.abs(x) - .066, np.hypot(y - .012, z + .010)), .014)
+    h[m] = -.0022 * holes + .0010 * bump(np.abs(x) - .011, .003) * (z > .048) + .0010 * bump(z + .042, .004) * (y < .03)
     br[m] = np.maximum(1.0 * comb, 1.0 * (riv > .5))
+    # латы: солнце на нагруднике, шов, ремни и пряжки на наспиннике, валики по краям кирасы, бронзовые кромки наплечников
+    m = is_('armor'); T = FR['torso']
+    idx, d2 = armor_parts(P[m])
+    nm = np.array(['under'] + [n_ for n_, _, _ in FR['plates']])[idx]
+    q = P[m] - T['o']
+    zc, yy, xl = q @ T['u'], q @ T['f'] - T['ym'], q @ T['l']
+    cu = nm == 'cuirass'; front = cu & (yy > 0); bk = cu & (yy <= 0)
+    zs_, Rs = T['zn'] * .66, .054
+    sun = sun_sign(xl, zc - zs_, Rs, width=.28) * front
+    boss = bump(np.hypot(xl, zc - zs_), Rs * .35) * front
+    hh = .0030 * sun + .0030 * boss
+    bb = np.maximum(smooth(sun, .15, .4), 1.0 * (boss > .2))
+    top = T['zt'] - .30 * np.abs(xl)
+    hh += .0012 * cu * (bump(zc - T['zw'] - .016, .004) + bump(top - zc - .008, .004))
+    for s_ in 'LR':
+        hh += .0012 * cu * bump(np.linalg.norm(P[m] - B_['j_upperarm01.' + s_], axis=1) - .058, .004)
+    hh -= .0020 * bk * bump(xl, .0045)                              # шов посередине спины
+    for zb in (T['zn'] * .50, T['zn'] * .76):                       # два ремня через спину, на каждом пряжка
+        hh += .0015 * bk * bump(zc - zb, .011) * (np.abs(xl) > .006)
+        bq = np.maximum(np.abs(xl - .036), np.abs(zc - zb))
+        hh += .0018 * bk * bump(bq - .012, .004)
+        bb = np.maximum(bb, 1.0 * bk * (bq < .017))
+    for i, (n_, prim, _) in enumerate(FR['plates']):                 # кромки пластин наплечников
+        if n_.startswith('pauldron'):
+            mm = idx == i + 1
+            qq = (P[m][mm] - prim.c) @ prim.M.T
+            rho = np.hypot(qq[:, 1] / prim.r[1], qq[:, 2] / prim.r[2])
+            bb[mm] = np.maximum(bb[mm], .95 * smooth(rho, .70, .80))
+            hh[mm] += .0010 * bump(rho - .80, .05)
+    h[m], br[m] = hh, bb
     # стремена — бронза
     m = is_('saddle')
-    B = need('rider')
-    dst = np.minimum(np.linalg.norm(P[m] - B['j_toe1-1.L'], axis=1), np.linalg.norm(P[m] - B['j_toe1-1.R'], axis=1))
+    dst = np.minimum(np.linalg.norm(P[m] - B_['j_toe1-1.L'], axis=1), np.linalg.norm(P[m] - B_['j_toe1-1.R'], axis=1))
     br[m] = .9 * (dst < .10)
     return h, br, soft
 
@@ -720,6 +826,17 @@ def shade_of(P, pid, names):
     s3 = .45 * (1 - smooth(sc, .03, .14)) * (sc > 0) * (rho < .45)
     s4 = .45 * (1 - smooth(e, 0, .09)) * (e > -.01) * (sc < .02) * (c[:, 0] > -.52)
     s[m] = np.maximum(s[m], np.maximum(s3, s4))
+    # латы: тень в стыках пластин и на поддоспешнике между ними, шов на спине; шлем: прорезь и дыхательные отверстия
+    m = is_('armor'); T = FR['torso']
+    idx, d2 = armor_parts(P[m])
+    q = P[m] - T['o']
+    seam = (idx > 0) & (q @ T['f'] - T['ym'] <= 0) & (np.array(['under'] + [n_ for n_, _, _ in FR['plates']])[idx] == 'cuirass')
+    s[m] = np.maximum(s[m], np.clip(.58 * (1 - smooth(d2, .001, .017)) + .30 * (idx == 0) + .35 * seam * bump(q @ T['l'], .005), 0, .66))
+    m = is_('helmet')
+    q = P[m] - FR['hc']
+    x, y, z = q @ LEFT, q @ FWD, q @ UP
+    slit = (np.abs(z - .006) < .0045) & (y > .034) & (np.abs(x) < .05)
+    s[m] = np.maximum(s[m], np.maximum(.6 * helmet_holes(x, y, z), .6 * slit))
     return s
 
 

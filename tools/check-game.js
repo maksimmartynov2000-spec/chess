@@ -166,6 +166,13 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       await h.p.click('#figClose'); const now = await board(); h.ok(now === was, 'закрыли — та же позиция, тот же вид доски, свет и тени прежние' + (now === was ? '' : ` — ${was} → ${now}`)); await h.same('фигуры на доске на местах');
       const m0 = await mem(); for (let i = 0; i < 10; i++) { await h.p.click('#openSet'); await h.p.click('#dlgSet [data-figs]'); await h.p.click(`#figRow [data-k="${['king', 'queen', 'rook', 'bishop', 'knight', 'pawn'][i % 6]}"]`); await mem(); await h.p.keyboard.press('Escape'); } const m1 = await mem(); h.ok(m0 === m1, `десять раз открыли и закрыли, память не растёт (${m0} → ${m1})`);
     }],
+    ['просмотр до первой партии', { moves: ['e2e4'] }, async (h) => { // окно новой партии не выскакивает поверх просмотра фигур
+      await h.p.emulateMedia({ reducedMotion: 'no-preference' }); await h.p.evaluate(() => localStorage.removeItem('app--:game')); // камера подлетает по-настоящему
+      await h.p.addInitScript(() => { const t = setInterval(() => { if (window.__app && __app.stage) { clearInterval(t); window.early = !document.querySelector('#dlgNew').open; __app.openFigs(); } }, 5); }); await h.p.reload(); await h.boot(); await h.until('!__app.stage.anims.size'); await h.p.waitForTimeout(300);
+      const dlg = () => h.p.evaluate(() => [document.querySelector('#dlgNew').open, __app.figs.v.on].join()); let a = await dlg(); h.ok(a === 'false,true' && await h.p.evaluate(() => early), 'открыли просмотр, пока камера подлетает, — окна новой партии нет: ' + a);
+      await h.p.evaluate(() => __app.closeFigs()); await h.p.waitForTimeout(100); a = await dlg(); h.ok(a === 'true,false', 'закрыли — предложило партию: ' + a);
+      await h.p.click('#dlgNew [data-close]'); await h.p.waitForTimeout(100); a = await dlg(); h.ok(a === 'false,false', 'закрыли и его — больше не выскакивает');
+    }],
     ['просмотр и соперник', { moves: [], mode: 'bot' }, async (h) => {
       await h.p.evaluate(() => { __app.go('e2e4'); __app.openFigs(); }); h.ok(await h.until('__app.figs.v && __app.figs.v.on'), 'начатый ход доигран, просмотр открылся');
       await h.p.waitForTimeout(1500); await h.p.evaluate(() => { for (let i = 0; i < 60; i++) __app.stage.step(1 / 30); }); h.ok(await h.moves() === 'e2e4', 'пока смотрят фигуры, соперник не ходит');

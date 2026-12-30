@@ -218,7 +218,9 @@ document.querySelectorAll('dialog').forEach((d) => {
 const seg = (box, v, cb) => { box.querySelectorAll('button').forEach((b) => { b.setAttribute('aria-pressed', String(b.dataset.v === v)); if (cb) b.onclick = () => { seg(box, b.dataset.v); cb(b.dataset.v); }; }); };
 
 let pick = { mode: 'bot', bot: 'fitil', side: 'w', ...store.get('pick', {}) };
+let asked = false; // окно новой партии уже показывали
 function openNew() {
+  asked = true;
   const score = store.get('score', {});
   const row = (id, face, name, title, about) => `<button type="button" class="foe" data-id="${id}" aria-pressed="${id === (pick.mode === 'friend' ? 'friend' : pick.bot)}"><span class="face b">${svg(face)}</span><span><b>${name} <em>· ${title}</em></b><small>${about}</small></span></button>`;
   $('#foes').innerHTML = BOTS.map((b) => row(b.id, FACE[b.id], b.name, b.level, b.about + (score[b.id] ? ` Счёт: ${score[b.id][0]} побед, ${score[b.id][1]} ничьих, ${score[b.id][2]} поражений.` : ''))).join('') + row('friend', 'queen', 'Вдвоём', 'одно устройство', 'По очереди, доска поворачивается.');
@@ -326,7 +328,10 @@ async function begin() {
   $('#splash').classList.add('go'); setTimeout(() => $('#splash').remove(), 800);
   if (fresh && !s.isTop && !calm) { const p = s.view(); s.setView({ az: p.az + .55, pol: 1.34, zoom: 1.35 }); await s.fly(p, 2.4); }
   splash = false; render(); if (figs.wait) { openFigs(figs.wait); figs.wait = null; }
-  if (first && !game.moves.length) openNew(); else if (!over()) wakeBot();
+  if (first && !game.moves.length) { // первый запуск: предложить партию, но не поверх того, что человек успел открыть сам
+    for (;;) { await figs.shut; const d = document.querySelector('dialog[open]'); if (!d) break; await new Promise((r) => d.addEventListener('close', r, { once: true })); }
+    if (!asked && !game.moves.length) openNew();
+  } else if (!over()) wakeBot();
 }
 window.__app = { figs, openFigs, closeFigs, get stage() { return stage; }, get game() { return game; }, get chess() { return chess; }, get idle() { return !!stage && !splash && !playing && !thinking && !stage.moving; }, go, onPick, engine, newGame, undo };
 begin();

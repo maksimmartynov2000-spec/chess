@@ -516,9 +516,25 @@ def brooch(c, n):
     return sdf_mesh(fn, c - .035, c + .035, .0009)
 
 
+def lay_hem(D, a=150, b=168, rows=16, base=.199):
+    """Край камзола у острия меча при укладке завернулся: столбцы a…b разгладить по соседям и положить на постамент, как остальной подол."""
+    D = dict(D); cols = 176
+    V = D['V'].reshape(-1, cols, 3).copy(); n = len(V)
+    w = np.zeros(V.shape[:2])
+    w[n - rows:, a:b + 1] = smooth(np.arange(rows), 0, 6)[:, None] * np.minimum(smooth(np.arange(a, b + 1), a - 1, a + 3), smooth(-np.arange(a, b + 1.), -b - 1, -b + 3))
+    w = w[..., None]
+    for _ in range(80):
+        side = (np.roll(V, 1, 1) + np.roll(V, -1, 1)) / 2
+        up = V.copy(); up[1:-1] = (V[:-2] + V[2:]) / 2; up[-1] = 2 * V[-2] - V[-3]
+        V = V + w * (.5 * side + .5 * up - V) * .8
+        V[-1, :, 2] += w[-1, :, 0] * (base - V[-1, :, 2])
+    D['V'] = V.reshape(-1, 3)
+    return D
+
+
 def high():
     """Тяжёлая модель: все части с нормалями, номером части и развёрткой для узора. Корона и меч — отдельные тела."""
-    B, D, Sl, Ck, Hr, C = need('body'), need('dress'), need('sleeves'), need('cloak'), need('hair'), need('crown')
+    B, D, Sl, Ck, Hr, C = need('body'), lay_hem(need('dress')), need('sleeves'), need('cloak'), need('hair'), need('crown')
     Bd, Fu, Sw = need('beard'), need('fur'), need('sword')
     g = Grid(); d3 = need('g3')['d']
     M = Heavy()
@@ -726,7 +742,7 @@ def bake():
     hairy = (pid == PID['hair']) | (pid == PID['beard'])
     face = (pid == PID['skin']) & (P[:, 2] > B['j_neck01'][2] + .03)
     Mp = bake_maps(G, need('solid')['d'], h, br, calm, ped=pid == PID['ped'], skin=pid == PID['skin'], bright=pid == PID['crown'], hair=hairy,
-                   worn=[(pid == PID['dress']) & skirt, pid == PID['sleeve'], pid == PID['cloak']], face=face)
+                   worn=[(pid == PID['dress']) & skirt, pid == PID['sleeve'], pid == PID['cloak']], face=face, seed=29)
     mask, hit = G['mask'], G['hit']; d = Mp['d'].astype(np.float32)
 
     def put(ch, fn):
