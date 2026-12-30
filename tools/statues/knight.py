@@ -588,6 +588,20 @@ def low():
     names = list(G)
     for n_, w in (('sword', .75), ('hoof', .5), ('shield', .3), ('plume', .3), ('mane', .25)):
         keep = np.maximum(keep, w * (pid == names.index(n_)))
+    # вблизи: наколенники и край набедренника без граней, зубцы попоны и воротника ровные; за это платят скала и постамент
+    P_ = plates(B)[0]
+    plate = np.full(len(V), 9., F32)
+    for n_, prim, k_ in P_:
+        if n_[:-1] in ('poleyn', 'tasset', 'couter'):
+            near_ = np.linalg.norm(V - (np.asarray(prim.lo) + prim.hi) / 2, axis=1) < .16
+            plate[near_] = np.minimum(plate[near_], prim(V[near_].astype(F32)))
+    keep = np.maximum(keep, .60 * (np.abs(plate) < .006))
+    on = np.nonzero(pid == names.index('cloth'))[0]
+    c = HORSE.can(((V[on] - O3) @ RH3.T / SC).astype(F32)).astype(np.float64)
+    sc, th, rho = (x.astype(np.float64) for x in HORSE.collar_co(c.astype(F32)))
+    e_ = np.minimum(np.abs((c[:, 2] - HORSE.hem(c.astype(F32))) * .62), np.where(sc < .05, np.abs((.225 + .075 * (1 - 2 * np.abs(th * 11 / (2 * np.pi) - np.floor(th * 11 / (2 * np.pi)) - .5)) - rho) * .66), 9))
+    keep[on] = np.maximum(keep[on], .45 * (e_ < .012))
+    keep = np.where((pid == names.index('rock')) | (V[:, 2] < TOP - .004), keep * .35, keep)
     dense = 1 + 1.2 * np.exp(-(np.linalg.norm(V - pts[0][0], axis=1) / .17) ** 2) + .8 * np.exp(-(np.linalg.norm(V - pts[-3][0], axis=1) / .12) ** 2) - .4 * (V[:, 2] < TOP - .004) - .3 * (pid == names.index('rock'))
     log('поверхность камня: треугольников', len(T))
     v, t, uv = decimate_uv(V, T, TRIS, np.clip(keep, 0, .9), dense, keep_factor=.35)

@@ -383,7 +383,7 @@ def bake():
     h, br, calm = relief(P, pid, G['par'], need('dress'), B)
     skirt = P[:, 2] < B['j_wrist.L'][2] - .06                       # следы времени на платье — ниже пояса, лиф чистый
     return bake_maps(G, need('solid')['d'], h, br, calm, ped=pid == PID['ped'], skin=pid == PID['skin'], bright=pid == PID['crown'], hair=pid == PID['hair'],
-                     worn=[(pid == PID['dress']) & skirt, pid == PID['sleeve'], pid == PID['cloak']], face=(pid == PID['skin']) & (P[:, 2] > B['j_neck01'][2] + .03))
+                     worn=[(pid == PID['dress']) & skirt, pid == PID['sleeve'], pid == PID['cloak']], face=(pid == PID['skin']) & (P[:, 2] > B['j_neck01'][2] + .03), blend=.013)
 
 
 def pack_():

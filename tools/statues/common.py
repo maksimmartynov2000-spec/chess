@@ -1606,7 +1606,7 @@ def stone_marks(P, N, cur, part, seed, cracks=3, chips=3):
     return h
 
 
-def bake_maps(G, S, h, br, calm, ped, skin, bright, hair, worn=(), face=None, seed=7):
+def bake_maps(G, S, h, br, calm, ped, skin, bright, hair, worn=(), face=None, seed=7, blend=.006):
     """Карты по точкам bake_places: нормали с резьбой и следами камня (оси игры); тень в складках, бронза, рёбра и ямки.
     h — высота резьбы (в единицах статуи), br — доля бронзы, calm — спокойствие камня (1 — гладко, как кожа; 0 — весь мелкий рельеф).
     Отметки точек: ped — постамент (резец, сколы на рёбрах), skin — кожа (светлее, без стёртых рёбер и следов времени), bright — сплошная светлая бронза,
@@ -1625,8 +1625,8 @@ def bake_maps(G, S, h, br, calm, ped, skin, bright, hair, worn=(), face=None, se
     from scipy.spatial import cKDTree
     seam = np.zeros(len(P))
     if hair.any() and skin.any():
-        seam[hair] = smooth(.006 - cKDTree(P[skin]).query(P[hair], distance_upper_bound=.007)[0], 0, .003)
-        seam[skin] = smooth(.006 - cKDTree(P[hair]).query(P[skin], distance_upper_bound=.007)[0], 0, .003)
+        seam[hair] = smooth(blend - cKDTree(P[skin]).query(P[hair], distance_upper_bound=blend + .001)[0], 0, blend / 2)       # blend — ширина этой полосы
+        seam[skin] = smooth(blend - cKDTree(P[hair]).query(P[skin], distance_upper_bound=blend + .001)[0], 0, blend / 2)
     lump, chis, pore, crack = stone_relief(P, seed=seed)
     cur = curvature(g, S, P)
     rough = 1 - calm
