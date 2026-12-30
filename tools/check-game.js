@@ -143,11 +143,47 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       const air = await h.p.evaluate(() => [...document.querySelectorAll('.act')].map((b) => { const a = b.getBoundingClientRect(), r = document.createRange(); r.selectNodeContents(b.querySelector('span')); const t = r.getBoundingClientRect(); return Math.floor(Math.min(t.left - a.left, a.right - t.right)); }));
       h.ok(air.length === 4 && Math.min(...air) >= 6, `у каждого слова есть воздух до рамки (${air.join(', ')} px)`);
     }],
+    ['просмотр фигур', { moves: ['e2e4', 'e7e5'], w: 375, h: 667 }, async (h) => {
+      const st = () => h.p.evaluate(() => { const v = __app.figs.v, s = __app.stage, c = s.camera.position; return { on: v.on, kind: v.kind, side: v.side, yaw: v.yaw, pol: v.pol, zoom: v.zoom, y: v.y, name: document.querySelector('#figName').textContent, far: Math.hypot(c.x - .5, c.y - Math.min(Math.max(c.y, 0), v.K ? v.K.height : 0), c.z - .5) }; });
+      const step = (n = 40) => h.p.evaluate((n) => { for (let i = 0; i < n; i++) __app.stage.step(1 / 60); }, n), mem = () => h.p.evaluate(() => { shot(); const s = __app.stage, i = s.renderer.info; return [i.memory.geometries, i.memory.textures, i.programs.length, s.scene.children.length].join('/'); });
+      const board = () => h.p.evaluate(() => { const s = __app.stage, c = s.hall.key; s.step(0); return JSON.stringify([__app.chess.fen(), s.view(), s.camera.position.toArray(), s.camera.fov, c.position.toArray(), c.shadow.camera.left, c.shadow.normalBias, c.shadow.mapSize.x, s.marks.visible, [...s.all].every((p) => p.g.visible)]); });
+      // палец: пути точек — [[x, y], …] для каждого
+      const drag = (...ways) => h.p.evaluate((w) => { const e = document.querySelector('#figPad'), ev = (t, i, p) => e.dispatchEvent(new PointerEvent(t, { pointerId: i + 1, clientX: p[0], clientY: p[1], bubbles: true })); w.forEach((q, i) => ev('pointerdown', i, q[0])); for (let k = 1; k < w[0].length; k++) w.forEach((q, i) => ev('pointermove', i, q[k])); w.forEach((q, i) => ev('pointerup', i, q[q.length - 1])); }, ways);
+      const was = await board();
+      await h.p.click('#game'); await h.p.click('#dlgGame [data-figs]'); await step(2); let a = await st(); h.ok(a.on && a.name === 'Король' && a.side === 'w', 'открылся из окна «Партия»: ' + a.name);
+      await h.shot('figs'); const cut = await h.p.evaluate(() => { const s = __app.stage, v = s.camera.position.clone(), K = __app.figs.v.K, y = (h) => (1 - v.set(.5, h, .5).project(s.camera).y) / 2 * s.h; return [y(K.height), y(0), document.querySelector('#figTop').getBoundingClientRect().bottom, document.querySelector('#figRow').getBoundingClientRect().top]; });
+      h.ok(cut[0] > cut[2] && cut[1] < cut[3], `фигура целиком между плашками (${cut.map(Math.round).join(', ')})`);
+      const size = await h.p.evaluate(() => [...document.querySelectorAll('#figRow button, #figSide button, #figClose')].map((b) => { const r = b.getBoundingClientRect(); return Math.min(r.width, r.height); })); h.ok(size.length === 9 && Math.min(...size) >= 44, `кнопки не мельче пальца (${Math.min(...size)})`);
+      for (const [k, n] of [['pawn', 'Пешка'], ['bishop', 'Слон'], ['rook', 'Ладья'], ['queen', 'Ферзь'], ['knight', 'Конь']]) { await h.p.click(`#figRow [data-k="${k}"]`); await step(1); const b = await st(); if (b.name !== n || b.kind !== k) h.ok(false, `вместо «${n}» — «${b.name}»`); }
+      await drag([[150, 300], [180, 300], [210, 330]]); let b = await st(); h.ok(b.yaw > Math.PI + .6 && b.pol < 1.4, `палец крутит и наклоняет (${b.yaw.toFixed(2)}, ${b.pol.toFixed(2)})`);
+      await h.p.click('#figSide [data-v="b"]'); a = await st(); h.ok(a.side === 'b' && Math.abs(a.yaw - b.yaw) < .01, 'тёмный камень — поворот тот же');
+      await drag([[180, 300], [100, 220], [20, 140]], [[200, 320], [280, 400], [360, 480]]); await step(3); b = await st(); h.ok(b.zoom > 5.9 && b.far > .9, `щипок приближает до ${b.zoom.toFixed(1)}, внутрь статуи камера не входит (${b.far.toFixed(2)})`);
+      const down = (x) => Array.from({ length: 31 }, (_, i) => [x, 300 + i * 3]); await drag(down(130), down(240)); await step(3); a = await st(); h.ok(a.y > b.y + .02 && Math.abs(a.zoom - b.zoom) < .3, 'два пальца сдвигают взгляд вдоль статуи');
+      const tap = () => drag([[190, 240]]); await tap(); await tap(); await step(); a = await st(); h.ok(a.zoom === 1, 'двойное касание — обратно, целиком'); await tap(); await tap(); await step(); a = await st(); h.ok(a.zoom > 3 && a.y > 0, 'ещё раз — крупно туда, куда показали'); await h.shot('figs-near');
+      const spin = await h.p.evaluate(() => { const v = __app.figs.v, s = __app.stage, run = () => { const a = v.yaw; for (let i = 0; i < 60; i++) s.step(1 / 60); return +(v.yaw - a).toFixed(2); }; v.kind = ''; v.pick('king', 'b'); const calm = run(); v.still = false; v.kind = ''; v.pick('king', 'b'); return [calm, run()]; }); h.ok(spin[0] === 0 && spin[1] > .3, `сама поворачивается, а при «Уменьшении движения» стоит (${spin.join(', ')})`);
+      await drag([[190, 300]]); a = await st(); await step(30); b = await st(); h.ok(a.yaw === b.yaw, 'тронули — остановилась');
+      const back = await h.p.evaluate(async () => { const m = window.magic, s = JSON.parse(JSON.stringify(m.save())); __app.closeFigs(); m.restore(s); await new Promise((r) => setTimeout(r, 60)); return [s.fig, m.save().fig, m.busy()]; }); h.ok(JSON.stringify(back[0]) === JSON.stringify(back[1]) && back[2] === false, 'после обновления просмотр открыт там же');
+      await h.p.click('#figClose'); const now = await board(); h.ok(now === was, 'закрыли — та же позиция, тот же вид доски, свет и тени прежние' + (now === was ? '' : ` — ${was} → ${now}`)); await h.same('фигуры на доске на местах');
+      const m0 = await mem(); for (let i = 0; i < 10; i++) { await h.p.click('#openSet'); await h.p.click('#dlgSet [data-figs]'); await h.p.click(`#figRow [data-k="${['king', 'queen', 'rook', 'bishop', 'knight', 'pawn'][i % 6]}"]`); await mem(); await h.p.keyboard.press('Escape'); } const m1 = await mem(); h.ok(m0 === m1, `десять раз открыли и закрыли, память не растёт (${m0} → ${m1})`);
+    }],
+    ['просмотр до первой партии', { moves: ['e2e4'] }, async (h) => { // окно новой партии не выскакивает поверх просмотра фигур
+      await h.p.emulateMedia({ reducedMotion: 'no-preference' }); await h.p.evaluate(() => localStorage.removeItem('app--:game')); // камера подлетает по-настоящему
+      await h.p.addInitScript(() => { const t = setInterval(() => { if (window.__app && __app.stage) { clearInterval(t); window.early = !document.querySelector('#dlgNew').open; __app.openFigs(); } }, 5); }); await h.p.reload(); await h.boot(); await h.until('!__app.stage.anims.size'); await h.p.waitForTimeout(300);
+      const dlg = () => h.p.evaluate(() => [document.querySelector('#dlgNew').open, __app.figs.v.on].join()); let a = await dlg(); h.ok(a === 'false,true' && await h.p.evaluate(() => early), 'открыли просмотр, пока камера подлетает, — окна новой партии нет: ' + a);
+      await h.p.evaluate(() => __app.closeFigs()); await h.p.waitForTimeout(100); a = await dlg(); h.ok(a === 'true,false', 'закрыли — предложило партию: ' + a);
+      await h.p.click('#dlgNew [data-close]'); await h.p.waitForTimeout(100); a = await dlg(); h.ok(a === 'false,false', 'закрыли и его — больше не выскакивает');
+    }],
+    ['просмотр и соперник', { moves: [], mode: 'bot' }, async (h) => {
+      await h.p.evaluate(() => { __app.go('e2e4'); __app.openFigs(); }); h.ok(await h.until('__app.figs.v && __app.figs.v.on'), 'начатый ход доигран, просмотр открылся');
+      await h.p.waitForTimeout(1500); await h.p.evaluate(() => { for (let i = 0; i < 60; i++) __app.stage.step(1 / 30); }); h.ok(await h.moves() === 'e2e4', 'пока смотрят фигуры, соперник не ходит');
+      await h.p.click('#figClose'); h.ok(await h.until('__app.game.moves.length === 2 && __app.idle'), 'закрыли — соперник ответил'); await h.same('позиция верная');
+    }],
     ['чёткий кадр в покое', { moves: ['e2e4'], d: 3 }, async (h) => {
       const at = (sharp) => h.p.waitForFunction((k) => __app.stage.sharp === k && (!k || !__app.stage.raf), sharp, { timeout: 20000 }).then(() => h.p.evaluate(() => __app.stage.canvas.width), () => 0);
       await h.p.evaluate(() => { __app.stage.manual = false; __app.stage.wake(); }); h.ok(await at(true) === 1179, 'сцена замерла — рисует в полной плотности экрана и больше не тратит заряд');
       await h.p.evaluate(() => { __app.stage.look({ az: 1, sec: 1.5 }); }); const w = await at(false); h.ok(w > 0 && w <= 786, `в движении точек меньше (${w})`);
-      h.ok(await at(true) === 1179, 'остановилась — снова чётко'); await h.p.evaluate(() => { __app.stage.manual = true; });
+      h.ok(await at(true) === 1179, 'остановилась — снова чётко');
+      await h.p.evaluate(() => { __app.openFigs(); }); const f = await at(false); h.ok(f === 1179, `в просмотре фигур плотность полная и в движении (${f})`); await h.p.evaluate(() => __app.closeFigs()); h.ok(await at(true) === 1179, 'закрыли просмотр — доска снова чёткая и замерла'); await h.p.evaluate(() => { __app.stage.manual = true; });
     }],
     ['плавность', { moves: ['e2e4'] }, async (h) => {
       const o = await h.p.evaluate(() => { const s = __app.stage, seen = [], see = () => { const v = `${s.scale < 1 ? 'мельче точки' : 'всё полное'}${s.lean ? ', проще тени' : ''}`; if (seen.at(-1) !== v) seen.push(v); };

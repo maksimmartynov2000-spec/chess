@@ -5,6 +5,7 @@ import { Sound } from './sound.js';
 import { BOTS, botById, Engine, botMove } from './bots.js';
 import { svg, ICON } from './icons.js';
 import { LETTER } from './stone.js';
+import { Viewer, FIGURES } from './viewer.js';
 
 const M = window.magic, { store, $, toast } = M;
 const NAME = { w: 'Светлые', b: 'Тёмные' }, RU = { p: '', n: 'К', b: 'С', r: 'Л', q: 'Ф', k: 'Кр' }, VAL = { p: 1, n: 3, b: 3, r: 5, q: 9 };
@@ -164,8 +165,9 @@ async function answer(next, g) {
   if (!u) { // движок не ответил — перезапускаем один раз, иначе честно говорим
     engine.stop(); try { u = await botMove(engine, bot(), new Chess(chess.fen())); } catch (e) { u = null; }
     if (g !== gen) return;
-    if (!u) { thinking = false; render(); toast('Соперник не отвечает. Закройте приложение и откройте заново — партия сохранена.', 6000); return; }
+    if (!u) { await figs.shut; thinking = false; render(); toast('Соперник не отвечает. Закройте приложение и откройте заново — партия сохранена.', 6000); return; }
   }
+  await figs.shut; if (g !== gen) return; // смотрят фигуры — соперник подождёт с ходом
   thinking = false; go(u);
 }
 function wakeBot() { const n = nextBot(); if (n) answer(n, gen); }
@@ -199,7 +201,7 @@ async function finish() {
   }
   render(); call(chess.isCheckmate() ? 'Мат' : r.win ? 'Партия окончена' : 'Ничья', 1900); sound.play('end');
   if (stage && r.win) { const k = chess.board().flat().find((p) => p && p.type === 'k' && p.color !== r.win); if (k) await stage.fall(k.square); } else await new Promise((q) => setTimeout(q, 900));
-  if (g === gen) showEnd();
+  await figs.shut; if (g === gen) showEnd();
 }
 function showEnd() {
   const r = result(); $('#hEnd').textContent = won(r);
@@ -216,7 +218,9 @@ document.querySelectorAll('dialog').forEach((d) => {
 const seg = (box, v, cb) => { box.querySelectorAll('button').forEach((b) => { b.setAttribute('aria-pressed', String(b.dataset.v === v)); if (cb) b.onclick = () => { seg(box, b.dataset.v); cb(b.dataset.v); }; }); };
 
 let pick = { mode: 'bot', bot: 'fitil', side: 'w', ...store.get('pick', {}) };
+let asked = false; // окно новой партии уже показывали
 function openNew() {
+  asked = true;
   const score = store.get('score', {});
   const row = (id, face, name, title, about) => `<button type="button" class="foe" data-id="${id}" aria-pressed="${id === (pick.mode === 'friend' ? 'friend' : pick.bot)}"><span class="face b">${svg(face)}</span><span><b>${name} <em>· ${title}</em></b><small>${about}</small></span></button>`;
   $('#foes').innerHTML = BOTS.map((b) => row(b.id, FACE[b.id], b.name, b.level, b.about + (score[b.id] ? ` Счёт: ${score[b.id][0]} побед, ${score[b.id][1]} ничьих, ${score[b.id][2]} поражений.` : ''))).join('') + row('friend', 'queen', 'Вдвоём', 'одно устройство', 'По очереди, доска поворачивается.');
@@ -256,10 +260,45 @@ function apply() {
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sound.sleep(); else { if (sound.ctx && sound.on) sound.unlock(); if (stage) { stage.last = 0; stage.wake(); } } });
 
+// ---------- просмотр фигур ----------
+// Партия под ним стоит как была: начатый ход доигрывается до открытия, соперник ходит после закрытия (figs.shut)
+const FIG = { king: 'Король', queen: 'Ферзь', rook: 'Ладья', bishop: 'Слон', knight: 'Конь', pawn: 'Пешка' };
+const figs = { v: null, shut: Promise.resolve(), done: null, kind: 'king', side: 'w', wait: null };
+function figRoom() {
+  if (!figs.v || !figs.v.on) return;
+  figs.v.room = { top: $('#figTop').getBoundingClientRect().bottom + 6, bottom: innerHeight - $('#figRow').getBoundingClientRect().top + 8 }; stage.wake();
+}
+function figShow(kind, side) {
+  figs.kind = kind; figs.side = side; $('#figName').textContent = FIG[kind];
+  $('#figRow').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.k === kind)));
+  if (figs.v.on) figs.v.pick(kind, side);
+}
+async function openFigs(v) {
+  if (!stage || figs.done) return;
+  figs.shut = new Promise((r) => { figs.done = r; });
+  while (playing) { stage.hurry = true; await new Promise((r) => setTimeout(r, 30)); }
+  if (!figs.v) figs.v = new Viewer(stage, $('#figPad'));
+  if (v) { figs.kind = v.kind; figs.side = v.side; }
+  document.body.classList.add('figs');
+  $('#figRow').innerHTML = FIGURES.map((k) => `<button type="button" data-k="${k}" aria-label="${FIG[k]}">${svg(k)}</button>`).join('');
+  seg($('#figSide'), figs.side, (s) => { sound.play('tap'); figShow(figs.kind, s); });
+  figShow(figs.kind, figs.side); figs.v.open(figs.kind, figs.side, calm, v); figRoom(); $('#figName').focus({ preventScroll: true });
+}
+function closeFigs() {
+  if (!figs.v || !figs.v.on) return;
+  figs.v.close(); document.body.classList.remove('figs'); layout(); render(); const r = figs.done; figs.done = null; r();
+}
+$('#figRow').onclick = (e) => { const b = e.target.closest('[data-k]'); if (b) { sound.play('tap'); figShow(b.dataset.k, figs.side); } };
+$('#figClose').onclick = closeFigs;
+document.querySelectorAll('[data-figs]').forEach((b) => { b.onclick = () => { sound.unlock(); b.closest('dialog').close(); openFigs(); }; });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeFigs(); });
+
 // ---------- для обновления: когда нельзя мешать и что вернуть ----------
 M.busy = () => splash || playing || thinking || !!document.querySelector('dialog[open]') || sound.playing || !!(stage && stage.moving);
-M.save = () => ({ view: stage ? stage.view() : pending });
-M.restore = (s) => { if (s && s.view) { if (stage) { stage.setView(s.view); render(); } else pending = s.view; } };
+M.save = () => ({ view: stage ? stage.view() : pending, fig: figs.v && figs.v.on ? figs.v.state() : figs.wait });
+M.restore = (s) => {
+  if (s && s.fig && FIG[s.fig.kind] && ['w', 'b'].includes(s.fig.side)) { if (stage && !splash) openFigs(s.fig); else figs.wait = s.fig; }
+  if (s && s.view) { if (stage) { stage.setView(s.view); render(); } else pending = s.view; } };
 
 // ---------- запуск ----------
 $('#splashIcon').setAttribute('d', ICON.knight);
@@ -280,7 +319,7 @@ async function begin() {
     console.error(e); $('.intro').style.visibility = ''; $('#oops').textContent = navigator.onLine === false ? 'Нет интернета, а приложение ещё не скачалось целиком. Откройте его с интернетом один раз.' : 'Зал не открылся. Закройте приложение и откройте снова. Партия сохранена.';
     return;
   }
-  stage = s; window.addEventListener('resize', () => { s.resize(); layout(); });
+  stage = s; window.addEventListener('resize', () => { s.resize(); layout(); figRoom(); });
   s.setPosition(boardMap(), true); s.az = seat(game.me === 'w' && (game.mode !== 'friend' || chess.turn() === 'w' || set.spin !== 'on')); s.onView = keepView;
   if (over() && result().win && chess.isCheckmate()) { const k = chess.board().flat().find((p) => p && p.type === 'k' && p.color === chess.turn()); if (k) s.remove(k.square); }
   render(); layout(); s.pol = store.get('top', false) ? .02 : s.home; if (eye) s.setView({ az: s.az, pol: eye.pol, zoom: eye.zoom });
@@ -289,8 +328,11 @@ async function begin() {
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   $('#splash').classList.add('go'); setTimeout(() => $('#splash').remove(), 800);
   if (fresh && !s.isTop && !calm) { const p = s.view(); s.setView({ az: p.az + .55, pol: 1.34, zoom: 1.35 }); await s.fly(p, 2.4); }
-  splash = false; render();
-  if (first && !game.moves.length) openNew(); else if (!over()) wakeBot();
+  splash = false; render(); if (figs.wait) { openFigs(figs.wait); figs.wait = null; }
+  if (first && !game.moves.length) { // первый запуск: предложить партию, но не поверх того, что человек успел открыть сам
+    for (;;) { await figs.shut; const d = document.querySelector('dialog[open]'); if (!d) break; await new Promise((r) => d.addEventListener('close', r, { once: true })); }
+    if (!asked && !game.moves.length) openNew();
+  } else if (!over()) wakeBot();
 }
-window.__app = { get stage() { return stage; }, get game() { return game; }, get chess() { return chess; }, get idle() { return !!stage && !splash && !playing && !thinking && !stage.moving; }, go, onPick, engine, newGame, undo };
+window.__app = { figs, openFigs, closeFigs, get stage() { return stage; }, get game() { return game; }, get chess() { return chess; }, get idle() { return !!stage && !splash && !playing && !thinking && !stage.moving; }, go, onPick, engine, newGame, undo };
 begin();

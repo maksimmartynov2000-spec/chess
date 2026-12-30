@@ -2,8 +2,8 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2026-12-29·29327bbf">
-<meta name="app-version" content="7">
+<meta name="app-build" content="2026-12-31·01400659">
+<meta name="app-version" content="9">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070d1c">
@@ -17,7 +17,7 @@
 <title>Волшебные шахматы</title>
 <!--
   Экран и стили — здесь, игра — в js/: app.js (партия и окна), stage.js (движение и разрушение), hall.js (зал), stone.js (камень),
-  bots.js (соперники), sound.js (звук), icons.js (знаки фигур). Статуи и картинки собирают скрипты из tools/models/.
+  viewer.js (просмотр фигур), bots.js (соперники), sound.js (звук), icons.js (знаки фигур). Статуи и картинки собирают скрипты из tools/models/.
   Метка сборки (app-build) должна оставаться в самом начале файла: её ставит tools/stamp.py — ту же, что в sw.js.
 -->
 <script>
@@ -84,6 +84,17 @@
 
   #say { position: fixed; z-index: 3; left: 16px; right: 16px; width: fit-content; max-width: 560px; margin: 0 auto; transform: translateY(-8px); padding: 9px 18px; border-radius: 12px; background: #f1e4c4; color: #1b1a2b; font: italic 19px/1.3 var(--serif); opacity: 0; pointer-events: none; transition: opacity .3s, transform .3s; box-shadow: 0 6px 24px rgba(0, 0, 0, .5); border: 1px solid #b98a45; text-align: center; }
   #say.on { opacity: 1; transform: none; }
+
+  /* просмотр фигур: сцена та же, поверх неё — поле для пальцев, название и выбор */
+  #figs { position: fixed; inset: 0; z-index: 4; display: none; } .figs #figs { display: block; } .figs .bar, .figs #say, .figs #call { visibility: hidden; }
+  #figPad { position: absolute; inset: 0; touch-action: none; }
+  .fbar { position: absolute; left: 0; right: 0; padding: 0 calc(12px + env(safe-area-inset-right)) 0 calc(12px + env(safe-area-inset-left)); pointer-events: none; } .fbar > * { pointer-events: auto; }
+  #figTop { top: 0; padding-top: calc(8px + env(safe-area-inset-top)); } #figTop .plate { padding-left: 18px; } #figTop h2 { flex: 1; font-size: 24px; line-height: 1.2; color: var(--gold2); outline: none; }
+  #figLow { bottom: 0; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+  #figLow > div { max-width: 560px; margin: 8px auto 0; } #figLow .seg { background: var(--panel); }
+  #figRow { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+  #figRow button { min-width: 0; height: 56px; padding: 0; border: 1px solid var(--line); border-radius: 13px; background: var(--panel); display: grid; place-items: center; font-size: 32px; color: var(--muted); }
+  #figRow button[aria-pressed="true"] { background: var(--ribbon); color: var(--gold2); border-color: var(--gold); }
 
   /* лента */
   .ribbon { position: relative; display: inline-block; background: var(--ribbon); color: var(--gold2); font-family: var(--serif); letter-spacing: .06em; text-transform: uppercase; padding: 12px 34px; clip-path: polygon(0 0, 100% 0, calc(100% - 16px) 50%, 100% 100%, 0 100%, 16px 50%); }
@@ -178,6 +189,7 @@
   <button type="button" class="icon x" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   <p id="gameInfo"></p>
   <button type="button" class="btn" id="toNew">Новая партия</button>
+  <button type="button" class="btn sec" data-figs>Фигуры</button>
   <button type="button" class="btn sec" id="resign">Сдаться</button>
 </dialog>
 
@@ -193,6 +205,8 @@
   <p class="hint">30 кадров вместо 60, картинка чуть проще. Меньше греется и дольше держит заряд.</p>
   <h3>Вдвоём: поворачивать доску после хода</h3>
   <div class="seg" data-set="spin"><button type="button" data-v="on">Да</button><button type="button" data-v="off">Нет</button></div>
+  <h3>Рассмотреть вблизи</h3>
+  <button type="button" class="btn sec" data-figs>Фигуры</button>
   <p class="foot"><span id="pace"></span><br>Версия <span id="ver"></span> · <button type="button" id="checkupd">проверить обновление</button><br><button type="button" id="openAbout">О приложении и лицензиях</button></p>
 </dialog>
 
@@ -219,6 +233,14 @@
     <p><b>Трёхмерная графика</b> — three.js 0.188.0, лицензия MIT: <a href="licenses/three-MIT.txt" target="_blank" rel="noopener">текст</a>.</p>
   </div>
 </dialog>
+
+<div id="figs" role="dialog" aria-modal="true" aria-labelledby="figName">
+  <div id="figPad"></div>
+  <div id="figTop" class="fbar"><div class="plate"><h2 id="figName" tabindex="-1"></h2>
+    <button type="button" class="icon" id="figClose" aria-label="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
+  <div id="figLow" class="fbar"><div id="figRow"></div>
+    <div class="seg" id="figSide"><button type="button" data-v="w">Светлые</button><button type="button" data-v="b">Тёмные</button></div></div>
+</div>
 
 <div id="splash">
   <div class="frame"></div>
