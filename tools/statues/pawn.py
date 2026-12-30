@@ -493,10 +493,11 @@ def low():
     sh = (np.abs(q @ Fr['h_n'] + (q @ Fr['h_s']) ** 2 / (2 * SH_R)) < SH_T) & (np.abs(q @ Fr['h_s']) < SH_W + .01)
     rim = sh & (np.minimum(np.minimum(shield_w(q @ Fr['h_t']) - np.abs(q @ Fr['h_s']), SH_UP - q @ Fr['h_t']), q @ Fr['h_t'] + SH_DN) < .02)
     shoulder = smooth(np.abs(V[:, 0]), .08, .13) * smooth(z, M['shoulder'] - .09, M['shoulder'] - .05) * (1 - smooth(z, M['shoulder'] + .02, M['shoulder'] + .04))
+    knee = sum(np.exp(-(np.linalg.norm((V - B['j_lowerleg01.' + s] - [0, .035, .004]) / [.050, .045, .055], axis=1)) ** 4) for s in 'LR')      # наколенники: вблизи граней не видно
     ped = z < PTOP - .004
-    keep = np.clip(.10 - .08 * ped + .5 * face + .7 * hand + .5 * helm + .45 * blade + .45 * rim + .4 * shoulder, 0, .9)
+    keep = np.clip(.10 - .08 * ped + .55 * knee + .5 * face + .7 * hand + .5 * helm + .45 * blade + .45 * rim + .4 * shoulder, 0, .9)
     front = smooth(V[:, 1], -.05, .05)
-    dense = np.where(ped, .42 * (.55 + .45 * front) * np.where(z < .003, .4, 1), 1 + 1.6 * face + .7 * hand + .25 * helm + .25 * (1 - front) + .3 * (sh & ~ped))      # спина — главный вид: ей места на карте больше, чем переду
+    dense = np.where(ped, .42 * (.55 + .45 * front) * np.where(z < .003, .4, 1), 1 + 1.6 * face + .7 * hand + .25 * helm + .25 * (1 - front) + .3 * (sh & ~ped) + .5 * knee)      # спина — главный вид: ей места на карте больше, чем переду
     log('поверхность камня: треугольников', len(T))
     v, t, uv = decimate_uv(V, T, TRIS, keep, dense, keep_factor=.35)
     return {'V': v, 'T': t, 'UV': uv}
