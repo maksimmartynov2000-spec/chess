@@ -1020,7 +1020,7 @@ def hair_flow(P, yb, r=.065, sway=.010):
 
 
 def hair_shell(parts, top, eye, ear, neck, yc=.018, open_w=.052, peak=.035, skull=.009, mass=.028, over_ear=0, tip=.045, lock=.036, edge=.008, throat=-.006,
-               band=None, lam=.052, wave=(.003, .0055), h=.0015):
+               band=None, lam=.052, wave=(.003, .0055), h=.0015, fill=0):
     """Волосы одной цельной оболочкой, как в камне: лежат на голове, от ушей вниз становятся толще и закрывают шею сзади и с боков,
     ниже основания шеи сходят на нет (там их закрывает накидка). Лицо, шея и грудь спереди открыты; по краям лица — две широкие пряди до ключиц.
     parts — замкнутые сетки (V, T), на которые ложатся волосы: тело и одежда. top — макушка, eye — высота глаз, ear — точка уха,
@@ -1028,6 +1028,7 @@ def hair_shell(parts, top, eye, ear, neck, yc=.018, open_w=.052, peak=.035, skul
     вершина пробора надо лбом, skull и mass — толщина на черепе и у шеи, tip — на сколько ниже основания шеи кончаются передние пряди,
     lock — их ширина у шеи, throat — насколько вырез у шеи у́же open_w (меньше полуширины шеи — пряди лежат на ней без щели), edge — ширина кромки, на которой оболочка сходит на нет (край волос лежит на коже, без стенки и щели),
     band = (низ, верх, толщина) — под обручем короны оболочка не толще заданного. lam — шаг мягких волн, wave — их размах на черепе и у шеи.
+    fill — щели у́же двух fill между кромкой волос и лицом залиты камнем: вблизи там не должно быть чёрной прорези.
     Мелких борозд здесь нет: их даёт карта нормалей по hair_flow. Возвращает V, T."""
     from scipy.ndimage import distance_transform_edt as edt, gaussian_filter
     ex, ey, ez = abs(float(ear[0])), float(ear[1]), float(ear[2])
@@ -1067,6 +1068,13 @@ def hair_shell(parts, top, eye, ear, neck, yc=.018, open_w=.052, peak=.035, skul
     f = np.maximum(f, -(d + .005))                                  # в толщу головы не уходят
     f = np.maximum(f, .002 - th)                                    # где оболочка сошла на нет, её нет вовсе
     f = f + .003 * np.exp(-(X / .006) ** 2) * smooth(Z, zp - .015, zp) * smooth(Y, yb, yb + .02)      # пробор
+    if fill:
+        r, H = fill / h, f < 0
+        U = H | occ
+        extra = (edt(edt(~U) <= r) > r) & ~U & (edt(~H) <= r + 1) & (Z > neck + .02) & (Y > ey - .02)      # только у кромки: глаза, губы и шея прежние
+        low_ = edt(~(extra | H)) <= 2.5                                # и чуть вглубь щеки, чтобы заливка не висела плёнкой
+        E = extra | (low_ & occ & (edt(~extra) <= 3))
+        f = np.minimum(f, g.sdf(E, blur=1.0))
     return g.mesh(gaussian_filter(f.astype(np.float32), 1.3))
 
 
@@ -1598,7 +1606,7 @@ def stone_marks(P, N, cur, part, seed, cracks=3, chips=3):
     return h
 
 
-def bake_maps(G, S, h, br, calm, ped, skin, bright, hair, worn=(), face=None, seed=7):
+def bake_maps(G, S, h, br, calm, ped, skin, bright, hair, worn=(), face=None, seed=7, blend=.006):
     """Карты по точкам bake_places: нормали с резьбой и следами камня (оси игры); тень в складках, бронза, рёбра и ямки.
     h — высота резьбы (в единицах статуи), br — доля бронзы, calm — спокойствие камня (1 — гладко, как кожа; 0 — весь мелкий рельеф).
     Отметки точек: ped — постамент (резец, сколы на рёбрах), skin — кожа (светлее, без стёртых рёбер и следов времени), bright — сплошная светлая бронза,
@@ -1617,8 +1625,8 @@ def bake_maps(G, S, h, br, calm, ped, skin, bright, hair, worn=(), face=None, se
     from scipy.spatial import cKDTree
     seam = np.zeros(len(P))
     if hair.any() and skin.any():
-        seam[hair] = smooth(.006 - cKDTree(P[skin]).query(P[hair], distance_upper_bound=.007)[0], 0, .003)
-        seam[skin] = smooth(.006 - cKDTree(P[hair]).query(P[skin], distance_upper_bound=.007)[0], 0, .003)
+        seam[hair] = smooth(blend - cKDTree(P[skin]).query(P[hair], distance_upper_bound=blend + .001)[0], 0, blend / 2)       # blend — ширина этой полосы
+        seam[skin] = smooth(blend - cKDTree(P[hair]).query(P[skin], distance_upper_bound=blend + .001)[0], 0, blend / 2)
     lump, chis, pore, crack = stone_relief(P, seed=seed)
     cur = curvature(g, S, P)
     rough = 1 - calm
