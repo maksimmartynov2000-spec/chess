@@ -27,17 +27,36 @@ function rimmed(g, at) {
   const N = new Float32Array((n + m) * 3); N.set(g.attributes.normal.array); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('uv', new T.BufferAttribute(uv, 2, true)); g.setAttribute('normal', new T.BufferAttribute(N, 3)); g.setAttribute('rim', new T.BufferAttribute(rim, 3)); g.setIndex(new T.BufferAttribute(ix, 1)); return g;
 }
 
-function parse(buf) {
+// Короны короля и ферзя крупнее, чем вылеплены: с места игрока видна почти одна макушка, по ней их и узнают. Места вершин растягиваются при загрузке — одинаково у статуи, у её тени
+// и у каждого обломка, поэтому форма до удара и после него одна, а models/*.bin не меняются. pos — места, c — от чего они отсчитаны. Возвращает, насколько вершина принадлежит кресту короля: его откидывает к игроку tip
+const smooth = (x, a, b) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+const CROSS = [0, 1.815, -.02]; // где крест короля держится за корону
+export const GROW = 1.4; // во сколько раз он крупнее, пока откинут к игроку
+const CROWN = {
+  king: (x, y, z) => { // крест: ножка тоньше, перекладина шире. Прямой — вдвое шире вылепленного: крупнее он вблизи тяжелит лицо; на доске cross в js/stage.js добавляет ещё GROW
+    const w = Math.abs(x) < .06 && Math.abs(z + .02) < .055 ? smooth(y, 1.795, 1.835) : 0, arm = smooth(y, 1.856, 1.868), top = smooth(y, 1.902, 1.912);
+    const to = [x * (1.8 + 1.1 * arm - .6 * top), 1.812 + (y - 1.80) * 1.6 + Math.max(0, y - 1.865) * .4, z + (z + .022) * (.8 + .4 * arm)], go = (v, i) => v + (CROSS[i] + (to[i] - CROSS[i]) / GROW - v) * w; return w && [go(x, 0), go(y, 1), go(z, 2), w]; },
+  queen: (x, y, z) => { const w = .16 * smooth(y, 1.555, 1.60) + .46 * smooth(y, 1.60, 1.70); return w && [x + x * w, y + Math.max(0, y - 1.58) * .12, z + (z + .025) * w, 0]; },
+};
+const bulk = (p, ix) => { let v = 0; for (let t = 0; t < ix.length; t += 3) { const [a, b, c] = [ix[t] * 3, ix[t + 1] * 3, ix[t + 2] * 3]; v += p[a] * (p[b + 1] * p[c + 2] - p[b + 2] * p[c + 1]) + p[a + 1] * (p[b + 2] * p[c] - p[b] * p[c + 2]) + p[a + 2] * (p[b] * p[c + 1] - p[b + 1] * p[c]); } return v / 6; }; // объём куска
+function crown(kind, pos, c = [0, 0, 0]) {
+  const f = CROWN[kind], tip = new Uint8Array(pos.length / 3); if (f) for (let i = 0; i < pos.length; i += 3) { const q = f(pos[i] + c[0], pos[i + 1] + c[1], pos[i + 2] + c[2]); if (q) { for (let j = 0; j < 3; j++) pos[i + j] = q[j] - c[j]; tip[i / 3] = q[3] * 255; } }
+  return tip;
+}
+
+function parse(buf, kind) {
   const n = new DataView(buf).getUint32(0, true);
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
   const base = 4 + n, S = head.scale;
-  const geo = (p, o = [0, 0, 0]) => {
+  const geo = (p, o = [0, 0, 0]) => { // у обломка (есть vol) места отсчитаны от его середины
     const g = new T.BufferGeometry();
     const q = new Uint16Array(buf, base + p.at, p.v * 3), pos = new Float32Array(p.v * 3);
     for (let i = 0; i < pos.length; i++) pos[i] = (q[i] / 65535 - .5) * S + o[i % 3];
+    const ix = new Uint16Array(buf, base + p.at + p.v * 10, p.i), part = 'vol' in p, grown = part && CROWN[kind], v = grown && bulk(pos, ix), tip = crown(kind, pos, part ? p.c : undefined); if (kind === 'king' && !part) g.setAttribute('tip', new T.BufferAttribute(tip, 1, true));
+    if (grown) { p.vol += bulk(pos, ix) - v; for (let i = 0; i < pos.length; i += 3) p.r = Math.max(p.r, Math.hypot(pos[i], pos[i + 1], pos[i + 2])); } // кусок с короной стал тяжелее и шире
     g.setAttribute('position', new T.BufferAttribute(pos, 3));
     g.setAttribute('uv', new T.BufferAttribute(new Uint16Array(buf, base + p.at + p.v * 6, p.v * 2), 2, true));
-    g.setIndex(new T.BufferAttribute(new Uint16Array(buf, base + p.at + p.v * 10, p.i), 1));
+    g.setIndex(new T.BufferAttribute(ix, 1));
     g.computeVertexNormals();
     if (p.outer < p.i) { g.addGroup(0, p.outer, 0); g.addGroup(p.outer, p.i - p.outer, 1); }
     return g;
@@ -46,7 +65,7 @@ function parse(buf) {
   if (head.shadow) {
     const p = head.shadow, q = new Uint16Array(buf, base + p.at, p.v * 3), pos = new Float32Array(p.v * 3);
     for (let i = 0; i < pos.length; i++) pos[i] = (q[i] / 65535 - .5) * S + p.c[i % 3];
-    shadow = new T.BufferGeometry();
+    const tip = crown(kind, pos); shadow = new T.BufferGeometry(); if (kind === 'king') shadow.setAttribute('tip', new T.BufferAttribute(tip, 1, true));
     shadow.setAttribute('position', new T.BufferAttribute(pos, 3));
     shadow.setIndex(new T.BufferAttribute(new Uint16Array(buf, base + p.at + p.v * 6, p.i), 1));
   }
@@ -61,8 +80,9 @@ function parse(buf) {
     const names = b.names || ['a0', 'a1', 'a2'].slice(0, b.n);
     bend = { J, A: b.axes.map(v3), move: b.move || J.map(() => 0), tipw: b.tipw || J.map(() => 1), id: Object.fromEntries(names.map((k, i) => [k, i])), tips: b.tips.map((q) => ({ at: v3(q.slice(0, 3)), r: q[3] })), eyes: b.eyes, shed: b.shed && b.shed.map(v3), nose: b.nose && b.nose.map(v3) };
   }
+  let top = 0; for (let P = body.attributes.position, i = 0; i < P.count; i++) top = Math.max(top, P.getY(i)); // top — до верха креста; height — рост, как вылеплен: по нему кадры кино и касания
   return {
-    height: head.height, radius: head.radius, look: head.look || 1, body, shadow, bend,
+    height: head.height, top, radius: head.radius, look: head.look || 1, body, shadow, bend,
     parts: solid(head.parts.map((p) => ({ geo: rimmed(geo(p), p.c), c: new T.Vector3(...p.c), r: p.r, h: p.h, vol: p.vol, w: p.w }))),
   };
 }
@@ -96,7 +116,8 @@ const KEY3 = `vec3(${new T.Vector3(...KEY).normalize().toArray().map((x) => x.to
 const OWN = .008; export const own = (k) => 1 + ((k * .618034 + .13) % 1 - .5) * OWN;
 
 // fine — тонкая отделка камня (прожилки, сколы, поры); на слабом устройстве и в экономном режиме выключена
-export const shared = { pool: { value: 1 }, fine: { value: 1 }, fire: { value: 1 }, fireDir: { value: new T.Vector3(.85, .25, -.45).normalize() }, grain: { value: null } };
+// tip — как откинут крест короля каждой стороны (js/stage.js, cross): общий на все её материалы и на тень
+export const shared = { tip: { w: { value: new T.Quaternion() }, b: { value: new T.Quaternion() } }, pool: { value: 1 }, fine: { value: 1 }, fire: { value: 1 }, fireDir: { value: new T.Vector3(.85, .25, -.45).normalize() }, grain: { value: null } };
 
 function stone(side, normal, data) {
   const c = SIDES[side];
@@ -144,12 +165,17 @@ const SIDES2 = {
   b: { stone: 0x525d6d, deep: 0x090c13, dust: 0x656e72, edge: 0xc6d1de, gild: 0xb8803c, vein: 0xa2afc0, vk: .28, thin: 0, metal: .05, rough: .56, rim: 0xff9238, rimK: .42, moon: .62, lift: 1.24, face: 1, wear: .40, env: .9, eye: 0x3fa4ff },
 };
 
+// Откинуть крест: вокруг места, где он держится, у основания плавно. uTip — поворот; его длина — во сколько раз крест крупнее
+const TIP = `float tn = length(uTip); vec4 tq = normalize(mix(vec4(0., 0., 0., 1.), uTip / tn, tip)); const vec3 T0 = vec3(${CROSS.map((x) => x.toFixed(4)).join(', ')}); vec3 td = (transformed - T0) * mix(1., tn, tip); transformed = T0 + td + 2. * cross(tq.xyz, cross(tq.xyz, td) + tq.w * td);`;
+// Тень короля — с таким же крестом
+export const kingShade = (side) => new T.ShaderMaterial({ uniforms: { uTip: shared.tip[side] }, vertexShader: `attribute float tip; uniform vec4 uTip; void main() { vec3 transformed = position; ${TIP} gl_Position = projectionMatrix * modelViewMatrix * vec4(transformed, 1.); }`, fragmentShader: 'void main() { gl_FragColor = vec4(1.); }' });
+
 function stone2(side, normal, data, kind) {
   const c = SIDES2[side];
   const m = new T.MeshStandardMaterial({ color: 0xffffff, normalMap: normal, normalMapType: T.ObjectSpaceNormalMap, roughness: c.rough, metalness: c.metal, envMapIntensity: c.env });
   const u = {
     tData: { value: data }, cStone: { value: new T.Color(c.stone) }, cDeep: { value: new T.Color(c.deep) }, cDust: { value: new T.Color(c.dust) }, cEdge: { value: new T.Color(c.edge) }, cVein: { value: new T.Color(c.vein) }, uVein: { value: c.vk }, uThin: { value: c.thin }, uMoon: { value: c.moon }, uLift: { value: c.lift }, uFace: { value: c.face }, uWear: { value: c.wear }, uSoft: { value: kind === 'queen' ? 1 : kind === 'king' ? .8 : 0 },   // uSoft — ткань вместо лат: россыпь раковин на ней похожа на пузырьки, поэтому камень ровнее, а сколы редкие
-    cGild: { value: new T.Color(c.gild) }, cRim: { value: new T.Color(c.rim) }, uRim: { value: c.rimK }, uFire: shared.fire, uFireDir: shared.fireDir, uGlow: { value: 0 }, tGrain: shared.grain, uPool: shared.pool, uFine: shared.fine,
+    cGild: { value: new T.Color(c.gild).multiplyScalar(kind === 'bishop' ? .42 : 1) }, cRim: { value: new T.Color(c.rim) }, uRim: { value: c.rimK }, uFire: shared.fire, uFireDir: shared.fireDir, uGlow: { value: 0 }, tGrain: shared.grain, uPool: shared.pool, uFine: shared.fine, uTip: shared.tip[side],
     uLive: { value: 0 }, uAng: { value: Array(8).fill(0) }, uJoint: { value: Array.from({ length: 8 }, () => new T.Vector3()) }, uAxis: { value: new Float32Array(32) }, // подвижные части: углы, места и оси суставов
     uEyes: { value: 0 }, uEye: { value: new Float32Array(16).fill(-9) }, uSlit: { value: [1, 1, 1, 1] }, cEye: { value: new T.Color(c.eye) }, // глаза: яркость, места и радиусы, во сколько раз сплющены, цвет
   };
@@ -157,10 +183,11 @@ function stone2(side, normal, data, kind) {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-        varying vec3 vObj; varying vec4 vTurn; varying vec2 vOwn; attribute vec4 bend, bend2; attribute vec3 rim; uniform float uLive, uAng[8], uPool, uLift; uniform vec3 uJoint[8]; uniform vec4 uAxis[8];\n${POOL}`)
+        varying vec3 vObj; varying vec4 vTurn; varying vec2 vOwn; attribute vec4 bend, bend2; attribute vec3 rim; attribute float tip; uniform vec4 uTip; uniform float uLive, uAng[8], uPool, uLift; uniform vec3 uJoint[8]; uniform vec4 uAxis[8];\n${POOL}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vObj = position; if (rim.x > 5.) vObj += rim - 10.; vTurn = vec4(0., 0., 0., 1.);   // rim есть только у кусков
         if (uLive < 0.) vTurn = bend;
+        if (tip > 0.) { ${TIP} vTurn = tq; }   // крест короля; у обломков метки нет, там он прямой
         if (uLive > 0.) for (int i = 7; i >= 0; i--) { // от концов к корню: кисть, локоть, плечо, торс; повороты копятся кватернионом
           float a = uAng[i] * (i < 4 ? bend[i] : bend2[i - 4]); if (uAxis[i].w > .5) { transformed += uAxis[i].xyz * a; continue; }
           vec4 q = vec4(uAxis[i].xyz * sin(a * .5), cos(a * .5)); vec3 o = transformed - uJoint[i];
@@ -282,7 +309,7 @@ export async function loadPieces(renderer, tick) {
     const [buf, n, d] = await Promise.all([
       fetch(`models/${k}.bin`).then((r) => { if (!r.ok) throw new Error(k); return r.arrayBuffer(); }), tex(`models/${k}-n.webp`), tex(`models/${k}-d.webp`)]);
     tick();
-    const p = parse(buf);
+    const p = parse(buf, k); if (k === 'king' && p.look === 2) p.shade = { w: kingShade('w'), b: kingShade('b') };
     p.make = (side) => (p.look === 2 ? stone2 : stone)(side, n, d, k);
     p.mat = { w: p.make('w'), b: p.make('b') };
     p.cut = cut;
