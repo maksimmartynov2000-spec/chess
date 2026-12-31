@@ -167,7 +167,7 @@ function danger() {
 // Сделать ход: правила и сохранение — сразу, картинка догоняет
 async function go(uci) {
   const g = gen, m = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
-  game.moves.push(uci); save();
+  game.moves.push(uci); count(); save();
   playing = true; render();
   const cap = m.captured ? (m.isEnPassant() ? m.to[0] + m.from[1] : m.to) : null, r = m.to[1];
   const rook = m.isKingsideCastle() ? ['h' + r, 'f' + r] : m.isQueensideCastle() ? ['a' + r, 'd' + r] : null;
@@ -230,9 +230,10 @@ function rec(r) {
   const o = { i: game.id, b: game.b, e: Date.now(), m: game.mode, f: game.bot, c: game.me, r: r.win || '', y: r.key, h: game.moves.join(' '), a: +document.querySelector('meta[name="app-version"]').content };
   if (game.mode === 'bot') o.l = [bot().depth, bot().noise, bot().miss, bot().ms || 0]; return o;
 }
+function count() { if (over() && !game.counted) { shelves.record(shelves.on, rec(result())); game.counted = true; } } // сразу, до показа: закроют игру посреди него — победа не пропадёт
 async function finish() {
   const r = result(), g = gen;
-  if (!game.counted) { shelves.record(shelves.on, rec(r)); game.counted = true; save(); }
+  count(); save();
   let told = false; const say = () => { if (!told && g === gen) { told = true; call(chess.isCheckmate() ? 'Мат' : r.win ? 'Партия окончена' : 'Ничья', 1900); sound.play(chess.isCheckmate() ? 'mate' : 'end'); } };
   render(); if (stage && r.win) { const k = chess.board().flat().find((p) => p && p.type === 'k' && p.color !== r.win); if (k) await stage.fall(k.square, chess.isCheckmate() ? danger().by : null, say); say(); } else { say(); await new Promise((q) => setTimeout(q, 900)); }
   await figs.shut; if (g === gen) showEnd();
@@ -315,16 +316,18 @@ const viewing = () => !!(figs.v && figs.v.on), free = () => !splash && !playing 
 const settleBoard = () => { if (stale && stage) { stale = false; place(); stage.az = home_(); stage.wake(); } };
 const home_ = () => seat(game.me === 'w' && (game.mode !== 'friend' || chess.turn() === 'w' || set.spin !== 'on'));
 function reload() { // партия и настройки с открытой полки — на экран
-  const was = JSON.stringify([game.moves, game.over, game.mode, game.bot, game.me]); reset(); load(); readMine(); store.set('settings', set); drawSet(); apply();
-  const same = was === JSON.stringify([game.moves, game.over, game.mode, game.bot, game.me]);
+  const look = (g) => JSON.stringify([g.moves, g.over, g.mode, g.bot, g.me]), r = shelves.game(shelves.on), same = look(r ? r.game : blank()) === look(game);
+  if (same) { game = r ? r.game : blank(); kept = mark(); } else { reset(); load(); } // партия та же (пришли счёт или настройки) — начатый ход и раздумья соперника не прерываем
+  readMine(); store.set('settings', set); drawSet(); apply();
   if (!same) { stale = true; if (!splash && !viewing()) settleBoard(); }
   render(); return !same;
 }
+const rouse = () => { if (!splash && !over() && !thinking && !playing) wakeBot(); };
 const cloud = new Cloud(shelves, {
   busy: () => !free(),
-  fresh: (id) => { if (id === shelves.on && reload()) { if ($('#dlgEnd').open) $('#dlgEnd').close(); if (!splash) toast('Партия с другого устройства', 2600); } if (id === shelves.on && !splash && !over()) wakeBot(); },
+  fresh: (id) => { if (id === shelves.on && reload()) { if ($('#dlgEnd').open) $('#dlgEnd').close(); if (!splash) { toast('Партия с другого устройства', 2600); rouse(); } } },
   ask: (id, g) => { if (id !== shelves.on) return; other_ = g && keyOf(g) !== passed ? g : null; if ($('#dlgWhich').open && (!other_ || keyOf(g) !== asking)) $('#dlgWhich').close(); }, // пока вопрос висел, партия там поменялась — спросим заново
-  open: (id, first) => { reset(); if (first) first(); other_ = null; shelves.open(id); reload(); if (!over()) wakeBot(); },
+  open: (id, first) => { reset(); if (first) first(); other_ = null; shelves.open(id); reload(); rouse(); },
   changed: () => which()
 });
 $('#openCloud').onclick = () => { $('#dlgSet').close(); cloud.window(); open_('#dlgCloud'); };
@@ -333,7 +336,7 @@ function which() { // спросить, когда человеку не меш�
   clearTimeout(whichTm); if (!other_) return;
   if (!free() || document.hidden || document.querySelector('dialog[open]')) { whichTm = setTimeout(which, 700); return; }
   const there = other_, here = game, card = (g, t) => `<div class="face ${other(g.me)}">${svg(g.mode === 'friend' ? 'king' : FACE[g.bot])}</div><div><b>${t}</b><small>${g.mode === 'friend' ? 'Партия вдвоём' : botById(g.bot).name}. Ходов: ${Math.ceil(g.moves.length / 2)}.${g.t ? ` ${when(g.t)}` : ''}</small></div>`;
-  const pickG = (g, o) => { other_ = null; $('#dlgWhich').close(); shelves.settle(shelves.on, g, o); reload(); cloud.touch(); if (!over()) wakeBot(); };
+  const pickG = (g, o) => { other_ = null; $('#dlgWhich').close(); shelves.settle(shelves.on, g, o); reload(); cloud.touch(); rouse(); };
   for (const [k, g, o, t] of [['here', here, there, 'Которая открыта здесь'], ['there', there, here, 'С другого устройства']]) { const b = $(`#dlgWhich [data-g=${k}]`); b.innerHTML = card(g, t); b.onclick = () => pickG(g, o); }
   asking = keyOf(there); open_('#dlgWhich');
 }
