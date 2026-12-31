@@ -273,26 +273,26 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       const w = await shows({ one: true, still: true }); h.ok(w.every((r) => r.a === 0 && r.b === 0 && r.face === 0 && r.back), '«Уменьшение движения» — никто не оживает'); await h.same('статуи на местах');
     }]),
     ...[['bk', 'слон и король'], ['n', 'рыцарь'], ['prq', 'пешка, ладья, королева']].map(([who, names]) => ['не задевает соседей: ' + names, { moves: [], set: { spin: 'off', kino: 'hits' } }, async (h) => {
-      // жертва и нападающий тесно окружены пешками; в каждом кадре — вершины нападающего против их вершин по сетке 5 сотых клетки. Растворившиеся не в счёт.
+      // жертва и нападающий тесно окружены пешками; в каждом кадре — вершины нападающего: какие ушли внутрь соседа, то есть под его ближайшую вершину против её нормали. С кино и без него. Растворившиеся не в счёт.
       // Подставки — кругами: по диагонали между двумя статуями проход на сантиметр уже их, поэтому допуск 0,03
       const bad = await h.p.evaluate(async (who) => {
-        const s = __app.stage, home = Object.fromEntries([...s.pieces].map(([q, p]) => [q, p.id])), V3 = s.camera.position.constructor, o = new V3(), out = [], F = 'abcdefgh', key = () => `${Math.floor(o.x * 20)},${Math.floor(o.y * 20)},${Math.floor(o.z * 20)}`;
+        const s = __app.stage, home = Object.fromEntries([...s.pieces].map(([q, p]) => [q, p.id])), V3 = s.camera.position.constructor, o = new V3(), nn = new V3(), out = [], F = 'abcdefgh', key = () => `${Math.floor(o.x * 20)},${Math.floor(o.y * 20)},${Math.floor(o.z * 20)}`;
         const all = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]], D = { p: [[1, 1], [-1, 1]], n: [[1, 2], [2, 1], [2, -1], [1, -2], [-1, -2], [-2, -1], [-2, 1], [-1, 2]], r: all.filter(([x, y]) => !(x * y)), b: all.filter(([x, y]) => x * y) };
-        for (const A of who) for (const [dx, dz] of D[A] || all) {
-          const v = [3, 4], a = [3 - dx, 4 - dz], sq = ([x, y]) => F[x] + (y + 1), map = { [sq(a)]: 'w' + A, [sq(v)]: 'bp' }, N = [], grid = new Map(), hits = {};
+        for (const film of [true, false]) for (const A of who) for (const [dx, dz] of D[A] || all) {
+          s.still = !film; const v = [3, 4], a = [3 - dx, 4 - dz], sq = ([x, y]) => F[x] + (y + 1), map = { [sq(a)]: 'w' + A, [sq(v)]: 'bp' }, N = [], grid = new Map(), hits = {};
           for (const [cx, cy] of [v, a]) for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) { const k = sq([cx + i, cy + j]); if (!map[k]) { map[k] = 'bp'; N.push(k); } }
           s.setPosition(map, true); s.shown = -1e9; const P = s.pieces.get(sq(a)); let done = false;
-          for (const k of N) { const q = s.pieces.get(k), B = q.K.body.attributes.position; q.g.updateMatrixWorld(); for (let i = 0; i < q.K.n; i++) { q.g.localToWorld(o.fromBufferAttribute(B, i)); grid.set(key(), k); } }
+          for (const k of N) { const q = s.pieces.get(k), { position: B, normal: N3 } = q.K.body.attributes; q.g.updateMatrixWorld(); for (let i = 0; i < q.K.n; i++) { nn.fromBufferAttribute(N3, i).transformDirection(q.g.matrixWorld); q.g.localToWorld(o.fromBufferAttribute(B, i)); const c = key(); if (!grid.has(c)) grid.set(c, []); grid.get(c).push([k, o.x, o.y, o.z, nn.x, nn.y, nn.z]); } }
           s.play({ from: sq(a), to: sq(v), capture: sq(v) }).then(() => { done = true; }); await new Promise((q) => setTimeout(q));
-          for (let t = 0; t < 10 && !(done && !s.film); t += 1 / 15) {
-            s.step(1 / 15); P.g.updateMatrixWorld(); const pos = s.shape(P.K, P.ang || P.K.bend.J.map(() => 0), 0, P.K.n, 2, new Float32Array(Math.ceil(P.K.n / 2) * 3), 0), n = {};
-            for (let i = 0; i < pos.length; i += 3) { P.g.localToWorld(o.fromArray(pos, i)); if (o.y < P.g.position.y + .14) continue; const k = grid.get(key()); if (k && !s.brushed.has(s.pieces.get(k))) n[k] = (n[k] || 0) + 1; } for (const k in n) if (n[k] > 3) hits[k] = Math.max(hits[k] || 0, n[k]);
+          for (let t = 0; t < 10 && !(done && !s.film); t += 1 / 20) {
+            s.step(1 / 20); P.g.updateMatrixWorld(); const pos = s.shape(P.K, P.ang || P.K.bend.J.map(() => 0), 0, P.K.n, 2, new Float32Array(Math.ceil(P.K.n / 2) * 3), 0), n = {};
+            for (let i = 0; i < pos.length; i += 3) { P.g.localToWorld(o.fromArray(pos, i)); if (o.y < P.g.position.y + .14) continue; const c = grid.get(key()); if (!c) continue; let b = null, m = 1; for (const w of c) { const d = (o.x - w[1]) ** 2 + (o.y - w[2]) ** 2 + (o.z - w[3]) ** 2; if (d < m) { m = d; b = w; } } if ((o.x - b[1]) * b[4] + (o.y - b[2]) * b[5] + (o.z - b[3]) * b[6] < -.004 && !s.brushed.has(s.pieces.get(b[0]))) n[b[0]] = (n[b[0]] || 0) + 1; } for (const k in n) if (n[k] > 3) hits[k] = Math.max(hits[k] || 0, n[k]);
             for (const k of N) { const q = s.pieces.get(k), g = P.g.position, d = P.K.radius + q.K.radius - Math.hypot(g.x - q.g.position.x, g.z - q.g.position.z); if (d > .03 && g.y < .14 && !s.brushed.has(q)) hits[k + ' подставка'] = +d.toFixed(2); } await new Promise((q) => setTimeout(q));
           }
-          for (const k in hits) out.push(`${A} ${sq(a)}${sq(v)}: ${k}, ${hits[k]}`); if ([...s.all].some((x) => !x.g.visible || !x.mesh.visible || x.veil)) out.push(`${A} ${sq(a)}${sq(v)}: сосед не вернулся`); for (let i = 0; i < 40; i++) s.step(1 / 20);
+          for (const k in hits) out.push(`${A} ${sq(a)}${sq(v)}${film ? '' : ' без кино'}: ${k}, ${hits[k]}`); if ([...s.all].some((x) => !x.g.visible || !x.mesh.visible || x.veil)) out.push(`${A} ${sq(a)}${sq(v)}: сосед не вернулся`); for (let i = 0; i < 40; i++) s.step(1 / 20);
         }
-        s.setPosition(home, true); return out;
-      }, who); h.ok(!bad.length, 'ни оружие, ни постамент не проходят сквозь соседние статуи' + (bad.length ? ' — ' + bad.join('; ') : '')); await h.same('статуи на местах');
+        s.still = true; s.setPosition(home, true); return out;
+      }, who); h.ok(!bad.length, 'с кино и без него ни оружие, ни постамент не проходят сквозь соседние статуи' + (bad.length ? ' — ' + bad.join('; ') : '')); await h.same('статуи на местах');
     }]),
     ['треугольники на показах взятия', { moves: [], set: { spin: 'off', kino: 'hits' } }, async (h) => {
       // вся расстановка на доске, пара посередине; тяжелее всего — сразу после удара и когда камера уже вернулась к доске, а обломки ещё лежат. Последняя пара: взяли и тут же взяли в ответ

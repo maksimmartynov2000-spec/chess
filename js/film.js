@@ -86,7 +86,7 @@ export class Film {
 
   // Пробуждение отдельным кадром, лицом к зрителю: heading — куда стоит нападающий, дальше склейка на общий кадр
   wake({ p, a, v, heading: head }) {
-    const to = clamp(near(0, Math.atan2(a.x - v.g.position.x, a.z - v.g.position.z) - head), -.7, .7), knight = p.kind === 'n', size = Math.max(lerp(.66, .62, this.tall) * p.K.height / 1.5, knight ? .40 / this.asp : 0); let best = null; // рыцарь с конём шире остальных
+    const to = clamp(near(0, Math.atan2(a.x - v.g.position.x, a.z - v.g.position.z) - head), -.7, .7), knight = p.kind === 'n', size = Math.max(lerp(.66, .62, this.tall) * p.K.height / 1.5, knight ? .43 / this.asp : 0); let best = null; // рыцарь с конём шире остальных
     for (const e of knight ? [.3, .5, .7, .9] : [.3, -.3, .5, -.5]) {
       const az = head + Math.PI + to * .5 + e, tgt = a.clone().setY(p.K.height * (knight ? .66 : .72)), C = new V3(Math.sin(az), 0, Math.cos(az)).multiplyScalar(size / Math.tan(this.fov * Math.PI / 360)).add(tgt); let cost = Math.abs(to * .5 + e) + (knight ? 2 * clamp(.3 - to * .5 - e, 0, 1) : e < 0 ? .5 : 0) + Math.random() * .2; // оружие у всех справа: слева оно не закрывает лица
       for (const q of this.stage.all) if (q !== p && this.hides(q, C, tgt, tgt)) cost += q === v ? 2 : .3;
@@ -144,9 +144,12 @@ export class Film {
     const m = this.mix({ az: this.shot.az, pol: this.shot.pol, fov: this.fov, d: 1, sx: 0, sy: 0 }); return new V3(Math.sin(m.pol) * Math.sin(m.az), Math.cos(m.pol), Math.sin(m.pol) * Math.cos(m.az)).multiplyScalar(m.d).add(m.tgt);
   }
 
+  // Рыцарь просыпается и тут же поворачивается: кадр ведёт за мордой коня, иначе она уходит за край
+  nose(tgt, L) { const p = this.p; if (!L.wake || p.kind !== 'n') return tgt; const h = p.face + p.turn + p.K.bend.fwd; tgt.x -= Math.sin(h) * .17; tgt.z -= Math.cos(h) * .17; return tgt; }
+
   // Смешать обычный вид с кадром показа. v — обычный: { az, pol, d, fov, sx, sy }
   mix(v) {
-    if (this.look && this.k === 1) { const L = this.look, u = L.t / L.sec, size = L.size * lerp(1.06, .94, Math.min(u, 1.3)); return { az: L.az + L.turn * u, pol: 1.5, fov: L.fov, d: size / Math.tan(L.fov * Math.PI / 360), sx: 0, sy: 0, tgt: this.dir.copy(L.tgt), k: 1 }; }
+    if (this.look && this.k === 1) { const L = this.look, u = L.t / L.sec, size = L.size * lerp(1.06, .94, Math.min(u, 1.3)); return { az: L.az + L.turn * u, pol: 1.5, fov: L.fov, d: size / Math.tan(L.fov * Math.PI / 360), sx: 0, sy: 0, tgt: this.nose(this.dir.copy(L.tgt), L), k: 1 }; }
     const k = ease(this.k), kp = this.quiet ? k : ease(clamp((this.k - .4) / .6, 0, 1)), s = this.shot, // к доске опускается в самом конце: до того летит выше фигур
       u = 1 - Math.exp(-this.t * .5), size = this.size * lerp(1.12, .95, u) * lerp(1, .52, ease(this.near)), tan = (f) => Math.tan(f * Math.PI / 360);
     const fov = lerp(v.fov, this.fov, k), H = Math.exp(lerp(Math.log(v.d * tan(v.fov)), Math.log(size), k)), az = near(v.az, s.az + s.turn * u);
