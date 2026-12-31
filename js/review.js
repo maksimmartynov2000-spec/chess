@@ -111,7 +111,7 @@ export class Review {
     else if (busy) t = 'Смотрю партию. Ходы пока можно листать.';
     else if (o.won === null) { t = 'Разобрать ошибки можно, когда партия закончится.'; B = 'Вернуться к партии'; }
     else if (this.fail) { t = 'Разобрать не получилось. Закройте и попробуйте ещё раз.'; B = 'Готово'; }
-    else if (!bad.length) { const u = this.res.turning; if (this.at === this.n) { h = 'Крупных ошибок нет'; t = (o.mode === 'friend' ? 'Обе стороны играли ровно.' : 'Вы ни разу не отдали большой перевес.') + (u && u.side !== o.me && o.mode !== 'friend' ? ` Партию решила ошибка соперника: ${this.label(u.ply)}.` : ''); } if (this.items.length) A = 'Сильный ход'; B = 'Готово'; }
+    else if (!bad.length) { const u = this.res.turning; if (this.at === this.n) { h = 'Крупных ошибок нет'; t = (this.res.count ? 'Были только мелкие неточности.' : o.mode === 'friend' ? 'Обе стороны играли ровно.' : 'Вы ни разу не отдали большой перевес.') + (u && u.side !== o.me && o.mode !== 'friend' ? ` Партию решила ошибка соперника: ${this.label(u.ply)}.` : ''); } if (this.items.length) A = 'Сильный ход'; B = 'Готово'; }
     else { A = next ? (next.t === 'good' ? 'Сильный ход' : next.ply >= this.at ? 'Следующая ошибка' : 'К ошибке') : 'К первой ошибке'; }
     $('#revHead').textContent = h; $('#revSide').textContent = side_; $('#revText').textContent = t.replace(/([.!?…])\.$/, '$1'); $('#revHead').className = x && x.t === 'bad' && !this.alt && !this.far ? 'bad' : '';
     for (const [id, v] of [['#revA', A], ['#revB', B]]) { $(id).textContent = v; $(id).classList.toggle('hid', !v); } $('#revLoad').classList.toggle('hid', !busy || !!(A && B)); this.bar();
