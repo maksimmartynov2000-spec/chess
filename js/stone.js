@@ -5,12 +5,12 @@ import * as T from '../lib/three.js';
 // Выбрали — оставить один столбец и убрать переключатель
 export const BOLD = window.__look === 'bold';
 export const LOOK = Object.fromEntries(Object.entries({
-  amb: [1, 1.45], moon: [.50, .80], glow: [.74, 1.20], fire: [1.25, 2.4],   // запечённый свет зала: рассеянный, луна, свечение окон, факелы
-  haze: [2.6, 1.9], glass: [1.25, 1.45], cloth: [4.6, 7], shine: [.42, .85], floor: [.42, .80],   // дымка, стекло, полотнища, отражение окна на полу, луна на полу
-  beam: [1, 1.7], over: [1, 1.2], dust: [1, 1.5], calm: [.45, 0],   // лучи в хорах и над доской, пыль, насколько тише огонь в кадре игры
-  dais: [.17, .25], ember: [2.6, 5], power: [28, 42], warm: [.80, 1.15], key: [5.0, 5.3],   // помост, тепло на нём, свет факелов, их отсвет с другой стороны, луна
+  amb: [1, 1.75], moon: [.50, 1], glow: [.74, 1.55], fire: [1.25, 4.2],   // запечённый свет зала: рассеянный, луна, свечение окон, факелы
+  haze: [2.6, 1.9], glass: [1.25, 1.45], cloth: [4.6, 7], shine: [.42, 1.1], floor: [.42, 1],   // дымка, стекло, полотнища, отражение окна на полу, луна на полу
+  beam: [1, 2.1], over: [1, 1.2], dust: [1, 1.5], calm: [.45, 0],   // лучи в хорах и над доской, пыль, насколько тише огонь в кадре игры
+  dais: [.17, .26], ember: [2.6, 13], power: [28, 52], warm: [.80, 1.5], key: [5.0, 5.3],   // помост, тепло на нём, свет факелов, их отсвет с другой стороны, луна
   poolLo: [.46, .42], poolHi: [1.16, 1.27], ownLo: [.52, .54], ownHi: [1.05, 1.08],   // лунные пятна на доске и на статуях: в тени и на свету
-  chipAt: [.56, .47], chipUp: [2.2, 3.6], edge: [.40, .54], pore: [.45, .60], gold: [1, 1.35],   // сколы: сколько их и как глубоки; рёбра, поры, бронза и золото
+  chipAt: [.56, .47], chipUp: [2.2, 3.6], edge: [.40, .54], pore: [.45, .60], gold: [1, 1.6],   // сколы: сколько их и как глубоки; рёбра, поры, бронза и золото
 }).map(([k, v]) => [k, v[+BOLD]]));
 
 export const KINDS = ['pawn', 'knight', 'bishop', 'rook', 'queen', 'king'];
@@ -144,7 +144,7 @@ const SIDES2 = {
   b: { stone: 0x525d6d, deep: 0x090c13, dust: 0x656e72, edge: 0xc6d1de, gild: 0x9a652c, vein: 0xa2afc0, vk: .28, thin: 0, metal: .05, rough: .56, rim: 0xff9238, rimK: .42, env: .9, eye: 0x3fa4ff },
 };
 
-if (BOLD) { Object.assign(SIDES2.w, { stone: 0xd4bc90, vein: 0x553f2c, vk: .85, thin: .36, gild: 0xc48630, rimK: .36 }); Object.assign(SIDES2.b, { stone: 0x404d64, vein: 0x9fb0c8, vk: .36, gild: 0xb87a34, rimK: .62, env: 1.1 }); }
+if (BOLD) { Object.assign(SIDES2.w, { stone: 0xd4bc90, vein: 0x4c3624, vk: .95, thin: .36, gild: 0xc48630, rimK: .36 }); Object.assign(SIDES2.b, { stone: 0x404d64, vein: 0x9fb0c8, vk: .36, gild: 0xb87a34, rimK: .62, env: 1.1 }); }
 
 function stone2(side, normal, data) {
   const c = SIDES2[side];
