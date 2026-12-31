@@ -1791,8 +1791,8 @@ ROBE = ['yaw', 'pitch', 'hy', 'hp', 'a0', 'a1', 'a2']       # суставы ф�
 
 
 def robe_weights(P, k, arm, waist, neck, chin, fore=.5):
-    """Веса ожившей фигуры в длинной одежде по суставам ROBE: P — точки, k — часть (0 — тело, 1 — рука), arm — веса руки. Торс поворачивается над складками юбки
-    (waist — от и до по высоте), голова — над воротом (neck); граница головы наклонная, fore — насколько: подбородок идёт за головой целиком, затылок — от шеи. Ниже chin голова ничего за собой не тянет: у слона там книга."""
+    """Веса ожившей фигуры в длинной одежде по суставам ROBE: P — точки, k — часть (0 — тело, 1 — рука), arm — веса руки. Торс поворачивается не в одном месте, а по всей юбке
+    (waist — от и до по высоте), иначе плащ ломается на талии, голова — над воротом (neck); граница головы наклонная, fore — насколько: подбородок идёт за головой целиком, затылок — от шеи. Ниже chin голова ничего за собой не тянет: у слона там книга."""
     w = np.zeros((len(P), 4)); w[:, :2] = 1 if k else smooth(P[:, 2], *waist)[:, None]
     if not k:
         w[:, 2:] = (smooth(P[:, 2] + fore * P[:, 1], *neck) * smooth(P[:, 2], *chin))[:, None]
@@ -1804,7 +1804,7 @@ def robe_arm(B, k, L, S, arm_weights, waist, neck, nape, eye, brow, joints, tips
     eye — (сдвиг от середины глаза вперёд, радиус), brow — (высота, радиус) венца, с которого сыплется пыль, more — ещё точки пыли; joints и tips уже в размерах статуи."""
     at = lambda q: fig(np.asarray(q, float), k); zs = lambda q: tuple(float(at([0, 0, z])[2]) for z in q); x, up = (1, 0, 0), (0, 0, 1); wa, ne, ch = zs(waist), zs(neck), zs(chin or (neck[0] - .09, neck[0] - .05))
     dust = [at(B['j_upperarm01.' + s] + [0, 0, .06]) for s in 'LR'] * 2 + [at([np.sin(t) * brow[1], np.cos(t) * brow[1] + B['j_headtop'][1], brow[0]]) for t in np.arange(8) / 8 * 2 * np.pi]
-    mid = at([0, B['j_root'][1] * .5, (waist[0] + waist[1]) / 2])
+    mid = at([0, B['j_root'][1] * .5, waist[1] - .12])
     return {'mov': L['mov'], 'S': [S['body'], S['arm']], 'shards': shards, 'tris': tris, 'weights': lambda P, i: robe_weights(P, i, arm_weights(P, bool(i)), wa, ne, ch), 'names': ROBE,
             'joints': [mid, mid, at(nape), at(nape), *joints], 'axes': [up, x, up, x, *(axes or [x] * 3)], 'tips': tips, 'tipw': [1, 1, 0, 0, 1, 1, 1],
             'eyes': [(at(B['j_eye.' + s] + [0, eye[0], -.001]), eye[1] * k) for s in 'LR'], 'shed': dust + [at(q) for q in more]}

@@ -793,7 +793,7 @@ def pack_():
     C, E = (fig((B[f'j_{b}.L'] * [-1, 1, 1] + B[f'j_{b}.R']) / 2 * [0, 1, 1], k) for b in ('upperarm01', 'lowerarm01'))
     Sw = need('sword'); top, low_ = float(Sw['V'][:, 2].max()), float(Sw['V'][:, 2].min()); at = lambda s: fig([0, SWORD_Y, top + (low_ - top) * s], k)
     return write_statue(NAME, L, need('bake'), S['d'], DMAP, SHARDS, shadow=SHADOW, warp=grow, arm=robe_arm(
-        B, k, L, S, arm_weights, waist=(.86, .99), neck=(1.375, 1.445), nape=(0, .0, 1.425), eye=(.016, .0105), brow=(1.60, .085), joints=[C, E, at(.03)],
+        B, k, L, S, arm_weights, waist=(.45, 1.02), neck=(1.375, 1.445), nape=(0, .0, 1.425), eye=(.016, .0105), brow=(1.60, .085), joints=[C, E, at(.03)],
         tips=[(at(s), .035) for s in (.78, .92, .64, .5, .36)], shards=[SHARDS - 6, 6], tris=[SHADOW - 700, 700], more=[B['j_wrist.L'], B['j_wrist.R']]))
 
 

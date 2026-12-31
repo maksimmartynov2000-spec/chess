@@ -73,16 +73,17 @@ const BLOW = {
 };
 
 // Как статуя просыпается перед взятием (только в кино). Кто бьёт: rise, yaw, pitch — торс в замахе и в конце удара: приподняться, довернуться, откинуться (плюс — назад);
-// кого бьют: guard — поза защиты, half — полширины крупного кадра с лицом. look — насколько поворачивается голова (без него .8). n0 — голова коня. slit — глаза сплющены: у ладьи они светят сквозь щель шлема
+// кого бьют: guard — поза защиты, half — полширины крупного кадра с лицом. look — насколько поворачивается голова (без него .8), free — с какого угла жертва поворачивается вся (без него .6). n0 — голова коня. slit — глаза сплющены: у ладьи они светят сквозь щель шлема
 const STIR = .6; // какая доля этой позы набрана ещё до замаха, при пробуждении
 const WAKE = {
   r: { slit: 3.4, rise: [.035, 0], pitch: [.16, -.16], l0: [.10, 0], half: .16, guard: { rise: .02, l0: .55, pitch: .12 } },
-  n: { slit: [3, 3, 1.4, 1.4], pitch: [.10, -.12], n0: [.24, -.05], look: .7, half: .31, guard: { a0: .5, a1: .5, a2: 0, pitch: .12, n0: .28 } },
+  n: { slit: [3, 3, 1.4, 1.4], pitch: [.10, -.12], n0: [.24, -.05], look: .7, half: .25, free: .1, guard: { a0: .5, a1: .5, a2: 0, pitch: .12, n0: .28 } },
   b: { slit: 1.1, pitch: [.10, -.12], look: .5, guard: { a0: .7, a1: .3, a2: -.6, pitch: .10 } },
   k: { slit: 1.1, pitch: [.10, -.12], look: .45 }, // короля не бьют, защищаться ему не от кого
   q: { slit: 1.1, pitch: [.08, -.12], look: .5, guard: { a0: .1, a1: 1.45, a2: .2, pitch: .10 } },
   p: { slit: 1.1, pitch: [.12, -.14], half: .17, guard: { l0: 1.35, l1: -1.2, pitch: .10 } },
 };
+const EARLY = .2; // за сколько до крупного плана жертва начинает поворачиваться
 const stepTime = (d) => .34 + .27 * Math.sqrt(d) + .05 * d; // сколько фигура идёт это расстояние
 const STAND = .72; // на таком расстоянии от жертвы конь опускается и всадник рубит
 const TURN = { n: .8 }; // конь стоит вполоборота: прямо со спины его голову закрывает всадник, и фигуру не узнать
@@ -297,7 +298,7 @@ export class Stage {
       const gap = p.K.radius + victim.K.radius + .03;
       const stand = ep ? b : b.clone().addScaledVector(dir, -Math.min(gap, len));
       // к кому бьёт рукой или назад, на проходе, — к тому сперва поворачивается
-      const far = stand.distanceTo(a), walk = Math.min(stepTime(far), 1.15), seen = !film ? null : meet ? this.wait(Math.max(0, walk - .26)).then(() => this.meet(film, victim, p, stand)) : this.wait(.12 / this.rate).then(() => { if (this.film === film) this.notice(victim, p); });
+      const far = stand.distanceTo(a), walk = Math.min(stepTime(far), 1.15), seen = !film ? null : meet ? this.wait(Math.max(0, walk - .26 - (victim.K.bend && Math.abs(this.turnTo(victim, stand)) > .35 ? EARLY : 0))).then(() => this.meet(film, victim, p, stand)) : this.wait(.12 / this.rate).then(() => { if (this.film === film) this.notice(victim, p); });
       const yaw = p.K.bend || ep ? Math.atan2(-hitDir.x, -hitDir.z) - p.face : 0, turned = this.face(p, Math.atan2(Math.sin(yaw), Math.cos(yaw)));
       if (far > .02) await Promise.all([turned, seen, this.glide(p, a, stand, film ? walk / this.rate : 0)]); else { p.g.position.copy(stand); await Promise.all([turned, seen]); }
       await this.strike(p, victim, hitDir, stand, gap);
@@ -376,7 +377,8 @@ export class Stage {
       const ang = t < CUT ? M.up.map((x) => x * k) : this.blow(M, cut(t)); return act(ang, lerp(STIR, 1, k), cut(t));
     };
     if (v.life) { this.gaze(v, { ...v.life, look: 1 }, v.ang); this.guard(v, 1); }
-    const { end, at: point } = this.reach(p, v, CUT, .008, fly); p.g.position.copy(a); pose(0, .07); if (v.life) this.guard(v, 0); act(null, STIR);
+    let got = this.reach(p, v, CUT, .008, fly); for (let i = 0, more = 0; i < 2 && !got.hit; i++) { more = Math.min(.14, more + got.d); c.copy(b).addScaledVector(dir, more - STAND); got = this.reach(p, v, CUT, .008, fly); } // не дотянулся — приземляется ближе
+    const { end, at: point } = got; p.g.position.copy(a); pose(0, .07); if (v.life) this.guard(v, 0); act(null, STIR);
     if (v.life) this.tween(.5 / R, (t) => this.guard(v, ease(t)));
     await this.tween((.56 + .05 * a.distanceTo(b)) / R * end, (t) => fly(t * end));
     this.shatter(v, dir, point, 1.15); if (L) L.at.copy(b).addScaledVector(dir, 3).setY(p.K.height * .86); // проносится сквозь обломки и смотрит вперёд
@@ -481,19 +483,26 @@ export class Stage {
   // Лицо жертвы крупно, полсекунды: глаза загорелись, она заметила нападающего. from — откуда он ударит
   async meet(film, v, p, from) {
     if (this.film !== film || !v.K.bend || !v.K.bend.eyes) return;
-    const turn = this.notice(v, p, .4, from), E = v.K.bend.eyes, n = E.length, to = wrap(Math.atan2(v.g.position.x - from.x, v.g.position.z - from.z) - v.face - v.K.bend.fwd - turn), max = (WAKE[v.kind] || 0).look || .8, yaw = clamp(to * .35, -.35, .35);
+    const turn = this.turnTo(v, from), early = Math.abs(turn) > .35; // большой поворот начинается ещё до склейки, глаза загораются уже крупно
+    if (early) { this.face(v, turn, .34 / this.rate); await this.wait(EARLY); if (this.film !== film) return; }
+    this.notice(v, p, .4, from, early); const E = v.K.bend.eyes, n = E.length, to = wrap(Math.atan2(v.g.position.x - from.x, v.g.position.z - from.z) - v.face - v.K.bend.fwd - turn), max = (WAKE[v.kind] || 0).look || .8, yaw = clamp(to * .35, -.35, .35);
     const hy = clamp(to - yaw, -max, max), B = v.K.bend, ang = B.J.map(() => 0), all = ang.map((x, i) => (B.J[i] && ['yaw', 'hy'].some((k) => B.id[k] === i) ? 1 : 0)); ang[B.id.yaw] = yaw; ang[B.id.hy] = hy;
-    const mid = (L) => L.reduce((s, e) => s.add(new V3(e[0], e[1], e[2]).multiplyScalar(1 / L.length)), new V3()), at = bent(B, mid(E.slice(0, 2)), ang, all); if (n > 2) at.lerp(mid(E.slice(2)), .45); // у рыцаря — между прорезью шлема и мордой коня
+    const mid = (L) => L.reduce((s, e) => s.add(new V3(e[0], e[1], e[2]).multiplyScalar(1 / L.length)), new V3()), at = bent(B, mid(E.slice(0, 2)), ang, all); if (n > 2) at.lerp(mid(E.slice(2)), .3); // у рыцаря видна и голова коня
     at.applyAxisAngle(UP, v.face + turn).add(v.g.position); at.y -= .02;
-    film.face({ at, half: (WAKE[v.kind] || 0).half || .14, head: v.face + turn + B.fwd + yaw + hy, from });
+    film.face({ at, half: (WAKE[v.kind] || 0).half || .14, head: v.face + turn + B.fwd + yaw + hy, body: v.face + turn + B.fwd, from });
     await this.wait(.5); film.back();
   }
 
-  // Жертва заметила: глаза, взгляд, при нужде поворот на постаменте. Возвращает угол, на который повернётся
-  notice(v, p, sec = .5, from = p.g.position) {
-    if (!v.K.bend || !v.K.bend.eyes) return 0;
-    const d = from.clone().sub(v.g.position), to = wrap(Math.atan2(-d.x, -d.z) - v.face - v.K.bend.fwd), turn = clamp(to - clamp(to, -.6, .6), -1.2, 1.2);
-    this.rouse(v, p, sec, .35); v.life.back = Math.abs(to - turn) < 1.3 ? 1 : .35; v.life.at.copy(from).setY(p.K.height * .86); this.face(v, turn, sec / this.rate); return turn;
+  // На сколько жертве повернуться на постаменте, чтобы увидеть того, кто ударит с места from
+  turnTo(v, from) {
+    const to = wrap(Math.atan2(v.g.position.x - from.x, v.g.position.z - from.z) - v.face - v.K.bend.fwd), free = (WAKE[v.kind] || {}).free ?? .6; return clamp(to - clamp(to, -free, free), -1.4, 1.4);
+  }
+
+  // Жертва заметила: глаза, взгляд, при нужде поворот на постаменте (turned — уже поворачивается)
+  notice(v, p, sec = .5, from = p.g.position, turned = false) {
+    if (!v.K.bend || !v.K.bend.eyes) return;
+    const turn = this.turnTo(v, from), to = wrap(Math.atan2(v.g.position.x - from.x, v.g.position.z - from.z) - v.face - v.K.bend.fwd);
+    this.rouse(v, p, sec, .35); v.life.back = Math.abs(to - turn) < 1.3 ? 1 : .35; v.life.at.copy(from).setY(p.K.height * .86); if (!turned) this.face(v, turn, sec / this.rate);
   }
 
   // Поза, в которой жертву застанет удар: щит вверх, корпус назад; k — насколько уже встала в неё
@@ -535,9 +544,11 @@ export class Stage {
       p.g.position.copy(stand).addScaledVector(dir, push).setY(Math.abs(Math.sin(lean * (W ? .55 : 1))) * p.K.radius * .55);
       return W ? this.stir(p, k, down, twist, ang) : this.arm(p, ang);
     };
-    const blow = (s) => { const k = Math.min(1, s * 1.6); return pose(this.blow(M, s), lerp(M.twist, aim, k), lerp(M.lean[0], M.lean[1], k), lerp(M.push[0], M.push[1], k), 1, k); };
+    let more = 0; // не дотянулась — подаётся вперёд ещё на столько
+    const blow = (s) => { const k = Math.min(1, s * 1.6); return pose(this.blow(M, s), lerp(M.twist, aim, k), lerp(M.lean[0], M.lean[1], k), lerp(M.push[0], M.push[1] + more, k), 1, k); };
     const p0 = p.g.position.clone(), q0 = p.g.quaternion.clone(); if (v.life) { this.gaze(v, { ...v.life, look: 1 }, v.ang); this.guard(v, 1); }
-    const { end, at: point } = this.reach(p, v, .2, .02, blow);
+    let got = this.reach(p, v, .2, .02, blow); for (let i = 0; i < 2 && !got.hit; i++) { more = Math.min(.14, more + got.d); got = this.reach(p, v, .2, .02, blow); }
+    const { end, at: point } = got;
     if (v.life) this.guard(v, 0); p.turn = base; p.g.position.copy(p0); p.g.quaternion.copy(q0); if (W) this.stir(p, STIR); else this.arm(p);
     const T = M.sec, on = Math.max(end, .87), last = this.blow(M, on); // после касания оружие проходит дальше, сквозь обломки
     this.sound('slide', p.kind, .42 / R, .5); let fell = 0;
@@ -553,7 +564,7 @@ export class Stage {
     await this.tween(T[3] / R, (t) => blow(lerp(end, on, easeOut(t))));
     const k0 = Math.min(1, on * 1.6);
     await this.tween((T[4] + (L ? .06 : 0)) / R, (t) => {
-      const k = (1 - ease(t)) * k0; pose(last.map((x) => x * k / k0), aim * k, M.lean[1] * k, M.push[1] * k, k / k0, 1);
+      const k = (1 - ease(t)) * k0; pose(last.map((x) => x * k / k0), aim * k, M.lean[1] * k, (M.push[1] + more) * k, k / k0, 1);
       if (L) { L.look = 1 - ease(clamp(t * 1.3, 0, 1)); L.eyes = 1 - ease(clamp(t * 1.5 - .5, 0, 1)); }
     });
     p.turn = base; p.g.position.copy(stand); p.g.quaternion.setFromAxisAngle(UP, p.face + base); this.sleep(p);

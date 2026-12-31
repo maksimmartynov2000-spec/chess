@@ -40,7 +40,7 @@ export class Film {
         if (!best || cost < best.cost) best = { cost, far, shot, size };
       }
       this.shot = best.shot; this.size = best.size; this.cut = best.far > CUT;
-      if (this.near && Math.abs(near(0, this.shot.az - o.heading - Math.PI)) > 1.1) this.wake(o); // нападающий проснулся бы спиной к зрителю
+      const seen = near(0, this.shot.az - o.heading - Math.PI); if (this.near && (Math.abs(seen) > 1.1 || (o.p.kind === 'n' && seen < 0))) this.wake(o); // нападающий проснулся бы спиной к зрителю или, у рыцаря, лицом за мечом
     }
   }
 
@@ -87,8 +87,8 @@ export class Film {
   // Пробуждение отдельным кадром, лицом к зрителю: heading — куда стоит нападающий, дальше склейка на общий кадр
   wake({ p, a, v, heading: head }) {
     const to = clamp(near(0, Math.atan2(a.x - v.g.position.x, a.z - v.g.position.z) - head), -.7, .7), knight = p.kind === 'n', size = Math.max(lerp(.66, .62, this.tall) * p.K.height / 1.5, knight ? .40 / this.asp : 0); let best = null; // рыцарь с конём шире остальных
-    for (const e of [.3, -.3, .5, -.5]) {
-      const az = head + Math.PI + to * .5 + e, tgt = a.clone().setY(p.K.height * (knight ? .66 : .72)), C = new V3(Math.sin(az), 0, Math.cos(az)).multiplyScalar(size / Math.tan(this.fov * Math.PI / 360)).add(tgt); let cost = Math.abs(to * .5 + e) + (e < 0 ? .5 : 0) + Math.random() * .2; // оружие у всех справа: слева оно не закрывает лица
+    for (const e of knight ? [.3, .5, .7, .9] : [.3, -.3, .5, -.5]) {
+      const az = head + Math.PI + to * .5 + e, tgt = a.clone().setY(p.K.height * (knight ? .66 : .72)), C = new V3(Math.sin(az), 0, Math.cos(az)).multiplyScalar(size / Math.tan(this.fov * Math.PI / 360)).add(tgt); let cost = Math.abs(to * .5 + e) + (knight ? 2 * clamp(.3 - to * .5 - e, 0, 1) : e < 0 ? .5 : 0) + Math.random() * .2; // оружие у всех справа: слева оно не закрывает лица
       for (const q of this.stage.all) if (q !== p && this.hides(q, C, tgt, tgt)) cost += q === v ? 2 : .3;
       if (Math.abs(C.x) > 5.9 || Math.abs(C.z) > 7.5) cost += 3;
       if (!best || cost < best.cost) best = { cost, az, tgt, e };
@@ -96,16 +96,16 @@ export class Film {
     this.look = { az: best.az, turn: -.12 * Math.sign(best.e), size, tgt: best.tgt, t: 0, fov: this.fov, wake: true, sec: 1.2 }; this.cut = true; this.near = this.close = 0;
   }
 
-  // Лицо жертвы крупно: склейка на полсекунды. at — середина глаз, half — полширины кадра, head — куда смотрит лицо (угол), from — где стоит нападающий.
+  // Лицо жертвы крупно: склейка на полсекунды. at — середина глаз, half — полширины кадра, head — куда смотрит лицо (угол), body — куда стоит сама статуя, from — где стоит нападающий.
   // Камера чуть сбоку от взгляда и с той же стороны от пары, что и в общем кадре; кто оказался перед ней — на это время исчезает
-  face({ at, half, head, from }) {
-    const size = Math.max(.27, half / this.asp), d = size / Math.tan(FACE * Math.PI / 360), main = this.shot.az, line = Math.atan2(from.x - at.x, from.z - at.z), side = Math.sign(Math.sin(main - line)); let best = null;
+  face({ at, half, head, body, from }) {
+    const size = Math.max(.27, half / this.asp), d = size / Math.tan(FACE * Math.PI / 360), main = this.shot.az, line = Math.atan2(from.x - at.x, from.z - at.z), side = Math.sign(Math.sin(main - line)), armed = this.v.kind === 'n' ? 1.2 : 0; let best = null; // рыцарь держит меч перед собой: смотрим со стороны щита
     for (const m of [.45, .65, .85, .25]) for (const e of [side, -side]) {
       const az = head + Math.PI + m * e, C = new V3(Math.sin(az), 0, Math.cos(az)).multiplyScalar(d).add(at), t = Math.max(0, (from.x - at.x) * Math.sin(az) + (from.z - at.z) * Math.cos(az)), off = Math.hypot(from.x - at.x - Math.sin(az) * t, from.z - at.z - Math.cos(az) * t);
-      let cost = m + (e === side ? 0 : .5) + 2 * clamp((this.p.K.radius + .06 - off) / .2, 0, 1) * (t < d + .4 ? 1 : 0); for (const q of this.stage.all) if (q !== this.p && q !== this.v && this.hides(q, C, at, at)) cost += .25;
-      if (!best || cost < best.cost) best = { cost, az, turn: -.12 * e, off };
+      let cost = m + (e === side ? 0 : .5) + armed * clamp(.25 - near(0, az - Math.PI - body), 0, 1) + 2 * clamp((this.p.K.radius + .06 - off) / .2, 0, 1) * (t < d + .4 ? 1 : 0); for (const q of this.stage.all) if (q !== this.p && q !== this.v && this.hides(q, C, at, at)) cost += .25;
+      if (!best || cost < best.cost) best = { cost, az, turn: -.12 * e, clear: t < .05 || off > this.p.K.radius + size * this.asp + .1 };
     }
-    this.look = { az: best.az, turn: best.turn, size, tgt: at.clone(), t: 0, fov: FACE, sec: .5 }; this.p.g.visible = best.off > this.p.K.radius * .8; this.veil(9);
+    this.look = { az: best.az, turn: best.turn, size, tgt: at.clone(), t: 0, fov: FACE, sec: .5 }; this.p.g.visible = best.clear; this.veil(9);
   }
   back() { if (!this.look) return; this.look = null; this.p.g.visible = true; this.veil(9); }
 
