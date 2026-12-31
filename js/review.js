@@ -50,7 +50,7 @@ export class Review {
   found(l) { // ошибки по порядку ходов; первую показываем сразу, если человек ещё не листает сам
     this.items = l.map((m) => ({ ...m, t: 'bad' })); if (this.focus) this.focus = this.items.find((x) => x.ply === this.focus.ply) || null;
     if (!this.moved && !this.focus && this.items.length) { // разбор обычно занимает секунды: немного подождём, чтобы начать с первой по порядку
-      const ms = 2500 - (performance.now() - this.t0), g = this.run; if (this.res || ms < 0) this.show(this.items[0]); else { clearTimeout(this.tm); this.tm = setTimeout(() => { if (this.on && g === this.run && !this.res && !this.moved && !this.focus && this.items.length) this.show(this.items[0]); }, ms); this.draw(); }
+      const ms = 4000 - (performance.now() - this.t0), g = this.run; if (this.res || ms < 0) this.show(this.items[0]); else { clearTimeout(this.tm); this.tm = setTimeout(() => { if (this.on && g === this.run && !this.res && !this.moved && !this.focus && this.items.length) this.show(this.items[0]); }, ms); this.draw(); }
     } else this.draw();
   }
   done(r) { this.res = r; const first = !this.focus; this.found(r.mistakes); if (r.good) this.items.push({ ...r.good, t: 'good' }); if (first && !this.moved && !this.items.some((x) => x.t === 'bad') && r.good) this.focus = null; this.draw(); }
