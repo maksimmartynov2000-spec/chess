@@ -258,6 +258,7 @@ export function raw(side, crumb) {
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 w3 = abs(cross(dFdx(vObj), dFdy(vObj))) + 1e-12; w3 /= max(w3.x, max(w3.y, w3.z)); w3 *= w3; w3 *= w3; w3 /= w3.x + w3.y + w3.z;   // карта ложится с трёх сторон: на косой грани не тянется
         vec3 gx = texture2D(tGrain, vObj.zy * 5.6).rgb - .5, gy = texture2D(tGrain, vObj.xz * 5.6).rgb - .5, gz = texture2D(tGrain, vObj.xy * 5.6).rgb - .5;
+        gx.r = -gx.r; gy.r = -gy.r; gz.r = -gz.r;   // fell ждёт подъём, а в карте спуск; по вертикали карта и так перевёрнута загрузкой, поэтому знак меняется только у r: иначе ямки наполовину освещены как бугорки
         float gt = dot(w3, vec3(gx.b, gy.b, gz.b)), px = length(fwidth(vObj)) * ${k}, near = uFine * (1. - smoothstep(.012, .035, px)); vec3 gn = w3.x * vec3(0., gx.g, gx.r) + w3.y * vec3(gy.r, 0., gy.g) + w3.z * vec3(gz.rg, 0.);
         vec3 op = vObj * ${k}; op += .010 * sin(op.yzx * 43.) + .005 * sin(op.zxy * 101.); vec4 A = scallop(op * 7., 26.), B = near > 0. ? scallop(op * 27. + 5., 11.) : vec4(0., 0., 0., .5);
         float edge = min(vRim.x, min(vRim.y, vRim.z)), rimK = (1. - smoothstep(.004, .012 + .022 * B.w + .03 * gt, edge)) * smoothstep(.0, .012, .03 - px);
