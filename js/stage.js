@@ -339,8 +339,9 @@ export class Stage {
     if (film) await this.wait(pre);
     const wide = () => { film.close = 0; film.back(); }; if (live && !hop) wide(); // пошла — камера отъезжает к обеим
     if (!victim) {
+      const rook = m.rook ? this.wait((air ? .08 : .25) / this.rate).then(() => this.castleRook(m.rook)) : null; // рокировка — одним движением: ладья трогается вслед за королём
       if (air) await this.setDown(p, b); else if (hop) await this.leap(p, a, b); else await this.glide(p, a, b);
-      if (m.rook) await this.castleRook(m.rook);
+      await rook;
     } else if (hop) {
       await turned; if (live) wide(); await this.leap(p, a, b, victim, meet ? () => this.meet(film, victim, p, stand, turn) : null);
     } else {
@@ -740,7 +741,7 @@ export class Stage {
     if (quick) return this.glide(p, a, b, .16, true);
     // ладья обходит короля сзади, по краю доски
     const out = Math.sign(a.z) * .86, m1 = a.clone(), m2 = b.clone(), face = p.g.quaternion.clone(); m1.z += out; m2.z += out;
-    const T0 = 1.0 / this.rate, c = new T.CatmullRomCurve3([a, a.clone().lerp(m1, .8).lerp(m2, .12), a.clone().lerp(b, .5).setZ(a.z + out), m2.clone().lerp(b, .2).lerp(m1, .12), b], false, 'catmullrom', .5);
+    const T0 = .9 / this.rate, c = new T.CatmullRomCurve3([a, a.clone().lerp(m1, .8).lerp(m2, .12), a.clone().lerp(b, .5).setZ(a.z + out), m2.clone().lerp(b, .2).lerp(m1, .12), b], false, 'catmullrom', .5);
     this.emit('slide', p, T0);
     await this.tween(T0, (k) => { c.getPoint(ease(k), p.g.position); p.g.position.y = Math.abs(Math.sin(k * T0 * 41)) * .008 * Math.sin(k * Math.PI); if (k === 1) { p.g.position.copy(b); p.g.quaternion.copy(face); } });
     this.puff(b, .3, .42, 3); this.emit('stop', p);
