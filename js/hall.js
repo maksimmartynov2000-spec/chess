@@ -32,6 +32,11 @@ function archPts(a, h, n) {
 
 // Один кусок геометрии: кольца точек сшиваются в поверхность; для каждой вершины помним затенение в углублениях,
 // вид камня, номер «стены» (её можно погасить целиком) и окраску. Свет считается в конце, в build
+const ORDER = [0, 5, 2, 7, 3, 8, 9, 4, 1, 6];   // северная стена первой, южная последней: обычно смотрят с юга, и она гаснет
+// Рисуем от первой видимой «стены» до последней. Видимая — не погашена и хоть краем в кадре; view — матрица кадра, без неё (зал раскрыт, стены гнутся) по коробке не судим
+const inside = (b, m) => { let out = 63; for (let i = 0; i < 8; i++) { const x = b[i & 1 ? 3 : 0], y = b[i & 2 ? 4 : 1], z = b[i & 4 ? 5 : 2], c = [0, 1, 2, 3].map((r) => m[r] * x + m[r + 4] * y + m[r + 8] * z + m[r + 12]), w = c[3];
+  out &= (c[0] < -w) | (c[0] > w) << 1 | (c[1] < -w) << 2 | (c[1] > w) << 3 | (c[2] < -w) << 4 | (c[2] > w) << 5; } return !out; };
+const trim = (g, v, view) => { let a = Infinity, b = 0; ORDER.forEach((w, i) => { const { from, to, box } = g.userData.walls[i]; if (to > from && v[w] >= .004 && (!view || inside(box, view))) { a = Math.min(a, from); b = Math.max(b, to); } }); g.setDrawRange(b ? a : 0, b ? b - a : 0); };
 class Shell {
   constructor() { this.P = []; this.UV = []; this.A = []; this.I = []; this.seam = []; this.M = new T.Matrix4(); this.grp = 4; }
   get count() { return this.P.length / 3; }
@@ -84,7 +89,10 @@ class Shell {
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(this.UV, 2));
     g.setAttribute('aCol', new T.BufferAttribute(col, 3)); g.setAttribute('aux', new T.BufferAttribute(aux, 3));
-    g.setIndex(new T.BufferAttribute(new (n > 65535 ? Uint32Array : Uint16Array)(I), 1));
+    // треугольники — по «стенам»: погашенные в начале и в конце списка видеокарте не отдаём вовсе (trim)
+    const by = ORDER.map(() => []); for (let t = 0; t < I.length; t += 3) by[ORDER.indexOf(this.A[I[t] * 7 + 2])].push(I[t], I[t + 1], I[t + 2]);
+    let k = 0; g.userData.walls = by.map((l) => { const box = [1, 1, 1, -1, -1, -1].map((q) => q * 1e9); for (const q of l) for (let c = 0; c < 3; c++) { box[c] = Math.min(box[c], P[q * 3 + c]); box[c + 3] = Math.max(box[c + 3], P[q * 3 + c]); } return { from: k, to: k += l.length, box }; });
+    g.setIndex(new T.BufferAttribute(new (n > 65535 ? Uint32Array : Uint16Array)(by.flat()), 1));
     return g;
   }
 }
@@ -275,7 +283,7 @@ export function buildHall(scene, tex, renderer) {
   const beam = (pts, I) => Gl.loft([[pts[0], pts[1]], [pts[3], pts[2]]], { raw: 1, tint: COOL.map((c) => c * I), uv: (p, i, j) => [.02 + .46 * j, .02 + .96 * i] });
 
   // большое окно в торце рукава: три стрельчатых проёма и роза
-  const WIN = { a: 3, y0: 1.6, ys: 5.6, h: 3.8 }, MOON_AT = [1.98, 4, .66];
+  const WIN = { a: 3, y0: 1.6, ys: 5.6, h: 3.8 }, MOON_AT = [2.02, 2.72, .62];
   const grand = (map, I) => {
     const { a, y0, ys, h } = WIN, to = map(0, 5, 30), D = -.42;
     sweep(S, map, path(a, ys, h, 10, [[y0, 0], [3.6, 0]]), [[0, 0, .9, 0, 0], [-.3, -.7, .5, 0, 0]], { to, raw: 1, tint: COOL.map((c) => c * .13 * I), ao: [.12, 1], mat: 1 });   // откосы светятся у стекла
@@ -473,12 +481,12 @@ export function buildHall(scene, tex, renderer) {
   scene.add(dais);
   const board = new T.Mesh(new T.PlaneGeometry(8, 8).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ map: tex.board, normalMap: tex.boardN, roughness: .6, metalness: .02, envMapIntensity: .42 }));
   // лунные пятна из окон лежат на плитах, у краёв доски темнее; в стёртых местах камень глаже
-  const lunar = (m, rough, sheen = '') => { m.onBeforeCompile = (s) => { s.uniforms.uPool = shared.pool; Object.assign(s.uniforms, { uFrom: { value: gaze }, uFire: flick, tGrain: shared.grain }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vQ;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvQ = position.xz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vQ; uniform float uPool, uFire; uniform vec3 uFrom; uniform sampler2D tGrain;\n${POOL}`).replace('#include <roughnessmap_fragment>', rough)
+  const lunar = (m, rough, sheen = '') => { m.onBeforeCompile = (s) => { s.uniforms.uPool = shared.pool; Object.assign(s.uniforms, { uFrom: { value: gaze }, uFire: flick, uFine: shared.fine, tGrain: shared.grain }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vQ;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvQ = position.xz;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vQ; uniform float uPool, uFire, uFine; uniform vec3 uFrom; uniform sampler2D tGrain;\n${POOL}`).replace('#include <roughnessmap_fragment>', rough)
       .replace('#include <aomap_fragment>', `float lit = mix(1., mix(.84, 1.05, pool(vQ)), uPool); reflectedLight.directDiffuse *= lit; reflectedLight.directSpecular *= lit; reflectedLight.indirectDiffuse *= mix(.8, 1., lit);` + sheen); }; m.customProgramCacheKey = () => 'lunar' + rough.length; };
   // плиты местами отполированы подошвами: там размыто отражаются окно в торце и два факела по бокам. uFrom — глаз зрителя
   lunar(board.material, 'float worn = smoothstep(.47, .56, texture2D(tGrain, vQ * .061 + .37).r * .5 + texture2D(tGrain, vQ * .17).g * .5), roughnessFactor = roughness - .14 * worn;', `
-    { vec3 R = vec3(vQ.x, 0., vQ.y) - uFrom; float len = length(R), side = sign(R.z), t = (side * 27. - vQ.y) / R.z, x = abs(vQ.x + R.x * t), y = -R.y * t;
+    if (uFine > 0.) { vec3 R = vec3(vQ.x, 0., vQ.y) - uFrom; float len = length(R), side = sign(R.z), t = (side * 27. - vQ.y) / R.z, x = abs(vQ.x + R.x * t), y = -R.y * t;
       float win = smoothstep(1., -1., x - 2.9) * smoothstep(-1., 1., y - 1.9) * smoothstep(1., -1., y - 9. + x * x * .42) * (1. - .5 * smoothstep(.5, .1, abs(x - 1.))) * step(0., t);
       vec3 r = vec3(R.x, -R.y, R.z) / len, q = cross(vec3(sign(vQ.x) * 7.4, 2.9, side * 5.6) - vec3(vQ.x, 0., vQ.y), r); float fire = exp(-dot(q, q) * 1.1), g = 1. + R.y / len;
       totalEmissiveRadiance += (vec3(.06, .085, .135) * win + vec3(.36, .17, .055) * (fire * uFire)) * (min(g * g, .5) * (.35 + .65 * worn) * smoothstep(.86, .99, texture2D(normalMap, vNormalMapUv).b) * SHEEN); }`.replace('SHEEN', '.5'));
@@ -580,7 +588,7 @@ export function buildHall(scene, tex, renderer) {
 
   // «Стена» между глазом и доской гаснет целиком: север, юг, запад, восток; сверху зал не нужен вовсе
   // cam — камера игры: по ней зал раскрывается за доской (см. BEND); без неё зал обычный
-  const hinge = new V3(), look = (c, cam) => {
+  const hinge = new V3(), seen = new T.Matrix4(), look = (c, cam) => {
     gaze.copy(c);
     const up = c.y / (Math.hypot(c.x, c.y, c.z) || 1), top = 1 - sm(up, .93, .98), v = fade.value; open.value[3] = 0;
     if (cam) {
@@ -588,8 +596,8 @@ export function buildHall(scene, tex, renderer) {
       hinge.set(-sa * at, FLOOR, -ca * at).applyMatrix4(cam.matrixWorldInverse);
       open.value = [sa, ca, at, sm(cp, .34, .70) * (1 - sm(cp, .93, .985))]; eye.value = [cp, sp, -hinge.z, hinge.y]; const far = at - BEND.D; gaze.lerp(hinge.set(-sa * far, FLOOR + BEND.E, -ca * far), open.value[3]);
     }
-    calm.value = 1;   // в кадре игры, сверху, огонь у краёв тише; при наклоне к залу — в полную силу
     [-c.z, c.z, -c.x, c.x].forEach((d, i) => { const k = 1 - sm(d, 3.2, 5.6); v[i] = k * top; v[i + 5] = k; }); v[4] = top * (1 - open.value[3]); v[9] = cam ? .55 : .15;   // лучи над доской: в игре вполсилы, чтобы не спорить с фигурами; в просмотре — едва, иначе они белят камень
+    const view = cam && open.value[3] < .001 ? seen.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).elements : null; for (const m of [stoneMesh, paintMesh, shm]) trim(m.geometry, v, view);
     paintMesh.visible = top > .003; if (open.value[3] < .001) fl.geometry.setDrawRange(0, 6); else fl.geometry.setDrawRange(6, Infinity);
     for (const m of flames) { const on = v[m.userData.grp] > .5; if (on !== m.userData.on) { m.userData.on = on; m.visible = on; } }
   };
