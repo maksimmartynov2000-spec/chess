@@ -4,6 +4,7 @@ import { loadPieces, shared, LETTER } from './stone.js';
 import { buildHall, makeEnv, soft, FLOOR, EDGE } from './hall.js';
 import { drawIcon } from './icons.js';
 import { Film } from './film.js';
+import { Rubble, warm, waist, ground } from './rubble.js';
 
 const { Vector3: V3, Quaternion: Q4 } = T;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t;
@@ -121,7 +122,7 @@ export class Stage {
     let done = 0; const all = 25, tick = () => progress && progress(Math.min(1, ++done / all));
     const tex = async (u, srgb, rep) => { const t = await tl.loadAsync(u); if (srgb) t.colorSpace = T.SRGBColorSpace; if (rep) t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; tick(); return t; };
     const [kinds, board, boardN, floor, wall] = await Promise.all([loadPieces(this.renderer, tick), tex('img/board-c.webp', 1), tex('img/board-n.webp'), tex('img/floor-c.webp', 1, 1), tex('img/wall-c.webp', 1, 1)]);
-    this.kinds = kinds; for (const l in LETTER) { kinds[LETTER[l]].letter = l; lighter(kinds[LETTER[l]]); }
+    this.kinds = kinds; for (const l in LETTER) { kinds[LETTER[l]].letter = l; lighter(kinds[LETTER[l]]); warm(kinds[LETTER[l]]); }
     this.hall = buildHall(this.scene, { board, boardN, floor, wall }, this.renderer);
     this.scene.environment = makeEnv(this.renderer);
     this.buildMarks(); this.buildDust(); this.buildBadges(); this.buildRuin(); this.bindInput();
@@ -145,7 +146,7 @@ export class Stage {
     };
     this.marks = new T.Group(); this.scene.add(this.marks);
     // тёмное пятно под каждым постаментом
-    this.blobs = new T.InstancedMesh(new T.PlaneGeometry(1.16, 1.16).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: canvasTex(64, (x, n) => { const g = x.createRadialGradient(n / 2, n / 2, n * .22, n / 2, n / 2, n * .5); g.addColorStop(0, 'rgba(0,2,8,.85)'); g.addColorStop(.4, 'rgba(0,2,8,.45)'); g.addColorStop(1, 'rgba(0,2,8,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); }), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 40);
+    this.blobs = new T.InstancedMesh(new T.PlaneGeometry(1.16, 1.16).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: canvasTex(64, (x, n) => { const g = x.createRadialGradient(n / 2, n / 2, n * .22, n / 2, n / 2, n * .5); g.addColorStop(0, 'rgba(0,2,8,.85)'); g.addColorStop(.4, 'rgba(0,2,8,.45)'); g.addColorStop(1, 'rgba(0,2,8,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); }), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 120);
     this.blobs.frustumCulled = false; this.blobs.renderOrder = -1; this.scene.add(this.blobs);
   }
 
@@ -373,7 +374,7 @@ export class Stage {
       await this.tween(.3 / R, (t) => { p.g.position.y = land * (1 - t ** 1.7); q.setFromAxisAngle(tl, fwd * lerp(-.26, 0, ease(t))); p.g.quaternion.copy(q).multiply(face); });
     } else await this.tween(.1 / R, (t) => { q.setFromAxisAngle(tl, fwd * lerp(-.05, 0, t)); p.g.quaternion.copy(q).multiply(face); });
     p.g.position.copy(b); p.g.quaternion.copy(face);
-    this.puff(b, .42, .6, 8); this.emit('land', p); this.shake = Math.max(this.shake, .05);
+    this.puff(b, .42, .6, 8); this.emit('land', p); for (const d of this.debris) d.quake(b, 1.2); this.shake = Math.max(this.shake, .05);
     await this.tween(.16 / R, () => {});
   }
 
@@ -415,7 +416,7 @@ export class Stage {
       if (L) L.look = 1 - ease(clamp(t * 1.2, 0, 1));
     });
     this.brush([]); p.g.position.copy(b); act(null, 0); pose(0); if (L) this.tween(.22 / R, (t) => { if (p.life === L) { L.eyes = 1 - ease(t); if (t === 1) this.sleep(p); } });
-    this.puff(b, .42, .6, 8); this.emit('land', p); this.shake = Math.max(this.shake, .05);
+    this.puff(b, .42, .6, 8); this.emit('land', p); for (const d of this.debris) d.quake(b, 1.2); this.shake = Math.max(this.shake, .05);
     await this.tween(.1 / R, () => {}); await this.face(p, 0);
   }
 
@@ -588,9 +589,11 @@ export class Stage {
   async swing(p, v, dir, stand) {
     const R = this.rate, B = p.K.bend, M = BLOW[p.kind], L = p.life, W = L && WAKE[p.kind], ax = new V3(dir.z, 0, -dir.x), face = new Q4(), q = new Q4(), base = p.turn;
     const tip = B.tips[0].at, aim = M.aim ?? Math.atan2(tip.x, B.J[B.id.a0].distanceTo(tip)); // оружие сбоку от середины: на столько довернуться, чтобы попасть
+    const room = Math.hypot(v.g.position.x - stand.x, v.g.position.z - stand.z) - p.K.radius - v.K.radius - .006, tall = Math.min(p.K.height, v.K.height) * .85; // постамент подъезжает вплотную, но не въезжает в чужой: остальное — наклоном
     const pose = (ang, twist, lean, push, k = 0, down = 0) => { // k — насколько торс в работе, down — от замаха к концу удара
-      p.turn = base + (W ? 0 : twist); face.setFromAxisAngle(UP, p.face + p.turn); q.setFromAxisAngle(ax, lean * (W ? .55 : 1)); p.g.quaternion.copy(q).multiply(face);
-      p.g.position.copy(stand).addScaledVector(dir, push).setY(Math.abs(Math.sin(lean * (W ? .55 : 1))) * p.K.radius * .55);
+      const far = Math.max(0, push - room), tilt = Math.min(.29, lean * (W ? .55 : 1) + far / tall);
+      p.turn = base + (W ? 0 : twist); face.setFromAxisAngle(UP, p.face + p.turn); q.setFromAxisAngle(ax, tilt); p.g.quaternion.copy(q).multiply(face);
+      p.g.position.copy(stand).addScaledVector(dir, push - far).setY(Math.abs(Math.sin(tilt)) * p.K.radius);
       return W ? this.stir(p, k, down, twist, ang) : this.arm(p, ang);
     };
     let more = 0; // не дотянулась — подаётся вперёд ещё на столько
@@ -632,7 +635,7 @@ export class Stage {
       vel.y = Math.abs(vel.y) * .45 + (.4 + rnd() * 1.0) * k * small * (m.position.y > .3 ? 1 : .5);
       vel.x += (rnd() - .5) * .8; vel.z += (rnd() - .5) * .8;
       if (eye) { vel.addScaledVector(dir, -(down ? .3 : 1.0) * k * small).addScaledVector(eye, (.3 + rnd() * .9) * k * small).addScaledVector(side, (rnd() - .5) * 2.2 * k * small); if (c === hat) vel.copy(eye).multiplyScalar(2.3).addScaledVector(side, rnd() < .5 ? -.45 : .45).setY(3.1); }
-      list.push({ m, c, vel, home: m.position.clone(), spin: new V3(rnd() - .5, rnd() - .5, rnd() - .5).multiplyScalar(7 * k * small), rest: false, late: dist * .09, y: Math.max(c.h, .03), f: clamp(1.6 + rnd() * .5, 0, 3) });
+      list.push({ m, c, vel, spin: new V3(rnd() - .5, rnd() - .5, rnd() - .5).multiplyScalar(7 * k * small), late: dist * .09, f: 2.2 + rnd() * .45 });
     }
     v.gone = g.position.clone(); this.drop(v); if (this.film) this.slow = this.film.short ? .22 : 0; // удар: время почти замирает
     this.emit('break', v, power);
@@ -641,41 +644,9 @@ export class Stage {
     this.tween(.2, (t) => { this.flash.scale.setScalar(.5 + 1.6 * easeOut(t)); this.flash.material.opacity = .85 * (1 - t); if (t === 1) this.flash.visible = false; });
     const base = g.position.clone().setY(0);
     this.puff(base, .5, 1.0, 9, 1.1); this.puff(base.clone().setY(K.height * .5), .35, .8, 6, 1); this.spray(point, dir, v.side, 34);
-    const from = g.position.clone();
-    const occupied = () => [...this.pieces.values()].filter((p) => p.sq && p.g.position.distanceTo(from) > .3);
-    const q = new Q4(), e = new V3(), n = new V3(); let t = 0, heard = false;
-    const HOLD = .055, LIFE = 2.5, GR = 9;
-    const d = {
-      kill: () => { list.forEach((x) => this.scene.remove(x.m)); this.debris.delete(d); this.shadows = true; },
-      step: (dt) => {
-        dt = Math.min(dt, .04) * R; t += dt; this.shadows = true;
-        if (t < HOLD) { // трещины: куски чуть расходятся на месте
-          const k = t / HOLD * .03; list.forEach((x) => x.m.position.copy(x.home).addScaledVector(n.copy(x.home).sub(from).setY((x.home.y - K.height / 2) * .6), k)); return;
-        }
-        const near = occupied();
-        for (const x of list) {
-          const m = x.m; if (t < HOLD + x.late) continue; // волна идёт от места удара: дальние куски отрываются позже
-          if (!x.rest) {
-            x.vel.y -= GR * dt; m.position.addScaledVector(x.vel, dt);
-            const sp = x.spin.length(); if (sp > .001) { q.setFromAxisAngle(e.copy(x.spin).divideScalar(sp), sp * dt); m.quaternion.premultiply(q); }
-            const off = Math.max(Math.abs(m.position.x), Math.abs(m.position.z)), fl = off < EDGE ? 0 : off < 5.7 ? FLOOR + .2 : FLOOR;
-            if (m.position.y < fl + x.y && x.vel.y < 0) {
-              if (x.vel.y < -1.2) { if (!heard) { heard = true; this.emit('fall', v); } this.emit('clatter', { kind: v.kind, side: v.side, g: m }, clamp(-x.vel.y * Math.cbrt(x.c.vol) * 1.6, 0, 1)); }
-              m.position.y = fl + x.y; x.vel.y *= -.26; x.vel.x *= .55; x.vel.z *= .55; x.spin.multiplyScalar(.42);
-              if (Math.abs(x.vel.y) < .28 && x.vel.lengthSq() < .12) { x.rest = true; }
-            }
-            for (const p of near) { // соседние статуи — препятствие
-              const dx = m.position.x - p.g.position.x, dz = m.position.z - p.g.position.z, rr = p.K.radius + x.c.r * .5, l = Math.hypot(dx, dz);
-              if (l < rr && l > .001 && m.position.y < p.K.height) { const nx = dx / l, nz = dz / l, vn = x.vel.x * nx + x.vel.z * nz; m.position.x = p.g.position.x + nx * rr; m.position.z = p.g.position.z + nz * rr; if (vn < 0) { x.vel.x -= 1.3 * vn * nx; x.vel.z -= 1.3 * vn * nz; } }
-            }
-          }
-          const k = clamp((t - x.f) / .8, 0, 1); // обломок рассыпается в пыль и уходит в пол
-          if (k > 0) { m.scale.setScalar(1 - ease(k) * .98); m.position.y -= dt * .1; if (!x.dust) { x.dust = 1; this.puff(m.position, .12, .3, 1, .5); } }
-        }
-        if (t > LIFE) d.kill();
-      },
-    };
-    this.debris.add(d); this.wake();
+    for (const p of this.all) (p.was || (p.was = new V3())).copy(p.g.position);
+    for (const d of this.debris) for (const x of d.list) x.f = Math.min(x.f, d.t); // прежние обломки уступают место новым
+    this.debris.add(new Rubble(this, list, { rate: R, from: g.position.clone(), height: K.height, side: v.side, kind: v.kind })); this.wake();
   }
 
   puff(pos, r, size, n, power = .6) {
@@ -688,6 +659,14 @@ export class Stage {
       s.visible = true; s.material.opacity = 0; s.material.rotation = a;
     }
     this.wake();
+  }
+
+  // Крошка на месте раздавленного или рассыпавшегося обломка
+  crumbs(pos, n, side, r, h) {
+    if (this.effects === 'off') return;
+    for (let i = 0; i < n && this.grits.length < GRITS; i++) {
+      const a = Math.random() * 6.283, d = Math.random(), v = new V3(Math.cos(a) * (.3 + d * .6), Math.random() * .5, Math.sin(a) * (.3 + d * .6)); this.grits.push({ p: new V3(pos.x + Math.cos(a) * d * r, pos.y - h + Math.random() * h, pos.z + Math.sin(a) * d * r), v, s: .010 + Math.random() ** 2 * .032, t: 0, life: .8 + Math.random() * .7, a, w: (Math.random() - .5) * 16, c: side === 'w' ? 0xcdb48a : 0x55627c });
+    }
   }
 
   spray(pos, dir, side, n) {
@@ -767,7 +746,7 @@ export class Stage {
     const own = n.K.make(n.side); n.mesh.material = own; n.own = own; own.userData.u.uGlow.value = 1; const shot = big && film.goal;
     if (shot) { film.p = film.v = n; film.after = () => this.settle(n); film.move(g.clone().setY(n.K.height * .60), n.K.height * (n.kind === 'n' ? .78 : .62), 1.3); }
     this.emit('rise', n, (shot ? 1.15 / R : .95) / this.rate);
-    await this.tween((shot ? 1.15 / R : .95) / this.rate, (t) => { n.g.position.y = -(n.K.height + .05) * (1 - easeOut(t)); own.userData.u.uGlow.value = 1 - .5 * ease(t); });
+    await this.tween((shot ? 1.15 / R : .95) / this.rate, (t) => { n.g.position.y = -(n.K.height + .05) * (1 - easeOut(clamp((t - .1) / .9, 0, 1))); own.userData.u.uGlow.value = 1 - .5 * ease(t); });
     this.puff(at(sq), .42, .6, 7); this.shake = Math.max(this.shake, .04); this.emit('land', n); n.glow = .5;
     this.tween(.6, (t) => { if (n.own !== own) return; n.glow = own.userData.u.uGlow.value = .5 * (1 - ease(t)); if (t === 1) { if (!n.life) n.mesh.material = n.K.mat[n.side]; n.own = null; own.dispose(); } });
     if (shot && film.goal) { const foe = [...this.all].find((q) => q.kind === 'k' && q.side !== n.side); this.rouse(n, foe || n, .5); n.life.at.copy(g).addScaledVector(ahead, 2).setY(n.K.height * .86); await this.wait(.85 / R); }
@@ -1013,21 +992,28 @@ export class Stage {
     if (this.slow < .5) { if (rush > 1) this.slow = 9; else { this.slow += dt; dt *= this.slow < .2 ? .14 : lerp(.14, 1, clamp((this.slow - .2) / .3, 0, 1)); } } // замедление в миг удара
     for (const a of [...this.anims]) { a.t = Math.min(1, a.t + (a.cam ? real : dt * rush) / a.sec); a.fn(a.t); if (a.t >= 1) { this.anims.delete(a); a.res(); } if (!a.cam) this.shadows = true; }
     for (const p of [...this.limbs]) this.flush(p);
-    for (const d of [...this.debris]) d.step(dt);
+    if (this.debris.size) { for (const d of [...this.debris]) d.step(dt); for (const p of this.all) (p.was || (p.was = new V3())).copy(p.g.position); } // was — где статуя была в прошлом кадре: обломкам важно, кто и куда едет
     if (this.film) { this.film.step(real); this.dark(this.film.fade); if (this.film.over) this.film = null; }
     if (Math.abs(this.vAz) + Math.abs(this.vPol) > .01) { this.az += this.vAz * dt; this.pol = clamp(this.pol + this.vPol * dt, POL_MIN, POL_MAX); const k = Math.exp(-dt * 5.5); this.vAz *= k; this.vPol *= k; }
     else if (this.moved && !this.fingers) { this.moved = false; if (this.onView) this.onView(); } // вид повернули пальцем, и он успокоился
     this.shake *= Math.exp(-real * 7);
-    for (const s of this.puffs) if (s.visible) { const u = s.userData; u.t += dt; const k = u.t / u.life; if (k >= 1) { s.visible = false; continue; } s.position.addScaledVector(u.v, dt); u.v.multiplyScalar(Math.exp(-dt * 2.6)); s.scale.setScalar(u.size * (.5 + 1.2 * easeOut(k))); s.material.opacity = u.o * Math.min(1, k * 8) * (1 - k) ** 1.3; s.material.rotation += dt * .3; }
+    // пыль расходится, у статуи огибает её и гаснет
+    for (const s of this.puffs) if (s.visible) { const u = s.userData; u.t += dt; const k = u.t / u.life; if (k >= 1) { s.visible = false; continue; } s.position.addScaledVector(u.v, dt); u.v.multiplyScalar(Math.exp(-dt * 2.6)); const o = this.debris.size ? this.inside(s.position, .8) : null; if (o) { const d = Math.min(o.d, dt * 1.5); s.position.x += o.x * d; s.position.z += o.z * d; u.o *= Math.exp(-dt * 2); } s.scale.setScalar(u.size * (.5 + 1.2 * easeOut(k))); s.material.opacity = u.o * Math.min(1, k * 8) * (1 - k) ** 1.3; s.material.rotation += dt * .3; }
     if (this.show) this.show.step(dt);
     this.moveGrit(dt); this.hall.update(real); this.place(); this.draw();
+  }
+
+  // Крошка и пыль у статуи: ближайшая фигура, внутри которой точка оказалась; k — какую долю её ширины считать
+  inside(p, k) {
+    const q = this.pieces.get(squareAt(p.x, p.z)); if (!q || q.seen < .5 || !q.g.visible || p.y > q.K.height) return null; const c = q.g.position, x = p.x - c.x, z = p.z - c.z, L = Math.hypot(x, z) || .001, R = waist(q.K, p.y - c.y) * k; return L < R ? { x: x / L, z: z / L, d: R - L } : null;
   }
 
   moveGrit(dt) {
     const m = new T.Matrix4(), q = new Q4(), ax = new V3(.6, .5, .62), s = new V3(), c = new T.Color();
     this.grits = this.grits.filter((g) => (g.t += dt) < g.life);
     this.grits.forEach((g, i) => {
-      g.v.y -= 7.2 * dt; g.p.addScaledVector(g.v, dt); const f = Math.max(Math.abs(g.p.x), Math.abs(g.p.z)) < EDGE ? 0 : FLOOR + .1;
+      g.v.y -= 7.2 * dt; g.p.addScaledVector(g.v, dt); const f = ground(g.p.x, g.p.z), o = this.inside(g.p, .9);
+      if (o) { const n = g.v.x * o.x + g.v.z * o.z; g.p.x += o.x * o.d; g.p.z += o.z * o.d; if (n < 0) { g.v.x = (g.v.x - 1.3 * n * o.x) * .8; g.v.z = (g.v.z - 1.3 * n * o.z) * .8; g.w *= -.7; } } // отскочила от статуи
       if (g.p.y < f + g.s * .6 && g.v.y < 0) { g.p.y = f + g.s * .6; g.v.y *= -.35; g.v.x *= .6; g.v.z *= .6; g.w *= .5; }
       g.a += g.w * dt; q.setFromAxisAngle(ax, g.a); s.setScalar(g.s * Math.min(1, (g.life - g.t) * 4)); this.grit.setMatrixAt(i, m.compose(g.p, q, s)); this.grit.setColorAt(i, c.set(g.c));
     });
@@ -1041,6 +1027,7 @@ export class Stage {
       if (this.show) continue;
       p.badge.visible = this.badgeOn > .01 && y > -.6; p.badge.position.set(p.g.position.x, .35 + Math.max(0, y), p.g.position.z); p.badge.rotation.y = this.az;
     }
+    if (!this.show) for (const d of this.debris) d.spots((at, a, b, w) => { if (i < 120) this.blobs.setMatrixAt(i++, m.compose(at, q.setFromAxisAngle(UP, w), s.set(a / .39, 1, b / .39))); });
     this.blobs.count = i; this.blobs.instanceMatrix.needsUpdate = true;
     if (this.shadows && !(this.lean && !this.sharp && (this.odd = !this.odd))) { this.renderer.shadowMap.needsUpdate = true; this.shadows = false; }
     this.renderer.info.reset(); this.renderer.render(this.scene, this.camera);

@@ -103,6 +103,8 @@ export class Sound {
       case 'break': /* чуть позже удара: сначала слышно оружие, потом треск */ S('crack' + z, .72 * Math.min(1.1, a), { rate: rnd(.04), after: .07 }); this.duck(.35, .7); break;
       case 'fall': S('fall' + z, .42, { rate: rnd(.05), wet: .8 }); break; // первые обломки долетели до пола
       case 'clatter': { const t = this.now; if (t - this.clat < .030) return; this.clat = t; S(a > .55 ? 'chipL' : a > .22 ? 'chipM' : 'chipS', .12 + .48 * a, { rate: rnd(.12), wet: .7 }); break; }
+      case 'shove': S(a > .5 ? 'chipL' : 'chipM', .07 + .20 * a, { rate: .86 * rnd(.10), wet: .6 }); break; // постамент отодвинул обломок
+      case 'crush': S('dust', .10 + .14 * a, { rate: lerp(1.3, .95, a) * rnd(.08), wet: .5 }); S('chipS', .10 + .22 * a, { rate: .8 * rnd(.10), wet: .5 }); break; // раздавил в пыль
       case 'magic': S('magic', .40, { skip: Math.max(0, RAISE - a), after: Math.max(0, a - RAISE), cut: true }); break; // a — через сколько пешка расколется
       case 'rise': S('rise', .23, { wet: 1.2 }); this.drag('grindL', a, .24 * vol, .8, pan); break;
       case 'check': S('check', .48, { pan: 0 }); this.duck(.3, 1); break;
