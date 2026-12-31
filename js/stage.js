@@ -1,6 +1,6 @@
 // Сцена: камера, фигуры на доске, движение и разрушение. О правилах шахмат ничего не знает.
 import * as T from '../lib/three.js';
-import { loadPieces, shared, LETTER } from './stone.js';
+import { loadPieces, shared, own, raw, LETTER } from './stone.js';
 import { buildHall, makeEnv, soft, FLOOR, EDGE } from './hall.js';
 import { drawIcon } from './icons.js';
 import { Film } from './film.js';
@@ -12,9 +12,10 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + 
 const ease = (t) => t * t * (3 - 2 * t), easeOut = (t) => 1 - (1 - t) ** 3, easeIn = (t) => t * t * t;
 export const at = (sq) => new V3(sq.charCodeAt(0) - 97 - 3.5, 0, 4.5 - Number(sq[1]));
 export const squareAt = (x, z) => { const f = Math.floor(x + 4), r = Math.floor(4 - z); return f < 0 || f > 7 || r < 0 || r > 7 ? null : 'abcdefgh'[f] + (r + 1); };
-const GRITS = 150; // крошек сразу
+const GRITS = 150, CRUMB = { w: 0xc9b592, b: 0x5b6573 }; // крошек сразу и цвет крошки: тот же, что у излома
 const UP = new V3(0, 1, 0), FOV_HALL = 34, FOV_TOP = 11, FAR = 36, FAR_TALL = 47; // FAR — откуда смотрим во время игры: издалека дальний ряд почти не меньше ближнего. На стоящем телефоне — ещё дальше: там важна каждая точка ширины
-const POL_MIN = .02, POL_MAX = 1.47, POL_TOP = .02;
+const POL_MIN = .02, POL_MAX = 1.47, POL_TOP = .02, LOW = .9; // LOW — ниже доску уже не прочесть: полюбовались, отпустили — вид пружинит сюда
+const HOME = .40, BADGE = HOME - .06, GLASS = .6; // HOME — наклон обычного вида; BADGE — отсюда начинаются жетоны вида сверху; GLASS — насколько просвечивает тот, кто закрыл ход
 
 function canvasTex(size, draw) {
   const c = document.createElement('canvas'); c.width = c.height = size;
@@ -42,11 +43,25 @@ function lighter(K) {
 function moving(K, side) {
   if (K.swing[side]) return K.swing[side].geo ? K.swing[side] : Object.assign(K.swing[side], make(K, side));
 }
+function jointed(K, side) { // камень с подвижными суставами
+  const mat = K.make(side), u = mat.userData.u, B = K.bend; u.uLive.value = 1;
+  B.J.forEach((q, i) => { u.uJoint.value[i].copy(q); u.uAxis.value.set([B.A[i].x, B.A[i].y, B.A[i].z, B.move[i]], i * 4); }); return mat;
+}
+// Пешки одной стороны стоят по-разному: поворот корпуса и головы, рука со щитом, меч. Суставы те же, что в бою, форма общая, вызовов не больше; первая — как вылеплена.
+// Поза покоя складывается с движением: ожила — уходит вместе со взглядом, уснула — возвращается
+const REST = { p: [null, { yaw: .10, hy: .42, hp: -.10, l0: .20, l1: .16 }, { yaw: -.14, hy: -.34, hp: .10, l0: -.12, l1: .34, a0: .10 }, { yaw: .05, hy: -.12, hp: .20, l0: .30, l1: -.12, a0: -.08 }] };
+const restOf = (K, kind, no) => { const l = K.bend && REST[kind], n = l ? no % l.length : 0; return n ? { n, v: K.bend.J.map((_, i) => l[n][Object.keys(K.bend.id).find((k) => K.bend.id[k] === i)] || 0) } : null; };
+// Камень стоящей фигуры: общий на сторону или на позу. fresh — отдельный: подсветить или сделать прозрачной
+function skin(p, fresh) {
+  const K = p.K, r = p.rest; if (!r) return fresh ? K.make(p.side) : K.mat[p.side];
+  const set = K.rest || (K.rest = {}), k = p.side + r.n; if (!fresh && set[k]) return set[k];
+  const m = jointed(K, p.side), u = m.userData.u; r.v.forEach((x, i) => { u.uAng.value[i] = x; }); if (fresh) return m;
+  const base = K.mat[p.side].userData.u; for (const n in base) if (/^[ct][A-Z]/.test(n)) u[n] = base[n]; return (set[k] = m);
+}
 function make(K, side) {
   const a = K.body, g = new T.BufferGeometry(); for (const k in a.attributes) g.setAttribute(k, a.attributes[k]);
   g.setAttribute('position', a.attributes.position.clone()); g.setIndex(a.index); g.setDrawRange(0, K.cast[0]);
-  const mat = K.make(side), u = mat.userData.u, B = K.bend; u.uLive.value = 1;
-  B.J.forEach((q, i) => { u.uJoint.value[i].copy(q); u.uAxis.value.set([B.A[i].x, B.A[i].y, B.A[i].z, B.move[i]], i * 4); });
+  const mat = jointed(K, side), u = mat.userData.u, B = K.bend;
   if (B.eyes) { u.uEye.value.set(B.eyes.flat()); const s = [].concat((WAKE[K.letter] || {}).slit || 1); u.uSlit.value = [0, 1, 2, 3].map((i) => s[i % s.length]); }
   return { geo: g, mat };
 }
@@ -62,6 +77,21 @@ function bent({ J, A, move }, v, ang, w, turn) {
     BQ.setFromAxisAngle(A[i], a); v.sub(J[i]).applyQuaternion(BQ).add(J[i]); if (turn) turn.premultiply(BQ);
   }
   return v;
+}
+// Куча обломков одной моделью: два вызова (камень и излом) вместо двух на каждый. Близкие вершины слиты в одну, со своей развёрткой у каждого лоскута: издалека форма та же, треугольников втрое меньше
+function heap(list, scale, cell) {
+  const P = [], U = [], Q = [], I = [[], []], v = new V3();
+  for (const { geo, at: [x, z], turn } of list) {
+    const p = geo.attributes.position, uv = geo.attributes.uv, ix = geo.index.array, n = p.count, top = Array.from({ length: n }, (_, i) => i), root = (i) => { while (top[i] !== i) i = top[i] = top[top[i]]; return i; };
+    for (let t = 0; t < ix.length; t += 3) { const a = root(ix[t]); top[root(ix[t + 1])] = a; top[root(ix[t + 2])] = a; }
+    const cells = new Map(), key = (i) => [p.getX(i), p.getY(i), p.getZ(i)].map((q) => Math.round(q / cell)).join();
+    const where = []; for (let i = 0; i < n; i++) { const k = key(i), c = cells.get(k) || { s: new V3(), n: 0, by: new Map() }; cells.set(k, c); c.s.add(v.fromBufferAttribute(p, i)); c.n++; const r = root(i), b = c.by.get(r) || { u: 0, v: 0, n: 0 }; c.by.set(r, b); b.u += uv.getX(i); b.v += uv.getY(i); b.n++; where.push([c, b]); }
+    let low = Infinity; for (const c of cells.values()) { c.s.divideScalar(c.n).multiplyScalar(scale).applyQuaternion(turn); low = Math.min(low, c.s.y); }
+    for (const c of cells.values()) for (const b of c.by.values()) { b.i = P.length / 3; P.push(c.s.x + x, c.s.y - low, c.s.z + z); U.push(b.u / b.n, b.v / b.n); Q.push(turn.x, turn.y, turn.z, turn.w); }
+    geo.groups.forEach((g, m) => { for (let t = g.start; t < g.start + g.count; t += 3) { const [a, b, c] = [0, 1, 2].map((k) => where[ix[t + k]]); if (a[0] !== b[0] && b[0] !== c[0] && c[0] !== a[0]) I[m].push(a[1].i, b[1].i, c[1].i); } });
+  }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); g.setAttribute('bend', new T.Float32BufferAttribute(Q, 4)); g.setAttribute('rim', new T.BufferAttribute(Float32Array.from(P, (_, i) => i % 3 === 1 ? 19 : 10), 3));
+  g.setIndex([...I[0], ...I[1]]); g.addGroup(0, I[0].length, 0); g.addGroup(I[0].length, I[1].length, 1); g.computeVertexNormals(); return g;
 }
 const wrap = (x) => Math.atan2(Math.sin(x), Math.cos(x));
 
@@ -105,9 +135,9 @@ export class Stage {
     r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap; r.shadowMap.autoUpdate = false;
     r.info.autoReset = false;
     this.scene = new T.Scene();
-    this.fogColor = new T.Color(0x070d1c);
+    this.fogColor = new T.Color(0x0a1326);
     this.scene.background = this.fogColor;
-    this.scene.fog = new T.FogExp2(this.fogColor, .036);
+    this.scene.fog = new T.FogExp2(this.fogColor, .010);
     this.camera = new T.PerspectiveCamera(FOV_HALL, 1, .5, 140);
     this.az = 0; this.pol = .8; this.zoom = 1; this.vAz = 0; this.vPol = 0;
     this.inset = { top: 0, bottom: 0, left: 0, right: 0 };
@@ -141,31 +171,39 @@ export class Stage {
     const ringOf = (col, r0, r1, glow) => (x, n) => {
       const c = n / 2; x.strokeStyle = col; x.shadowColor = col; x.shadowBlur = glow; x.lineWidth = (r1 - r0) * n; x.beginPath(); x.arc(c, c, (r0 + r1) / 2 * n, 0, 7); x.stroke(); x.stroke();
     };
+    const corners = (fill, stroke) => (x, n) => { x.fillStyle = fill; x.fillRect(3, 3, n - 6, n - 6); x.strokeStyle = stroke; x.lineWidth = 5; const a = 6, b = n * .2, c = n - 6, d = n - b; for (const [u, v, w, z] of [[a, a, b, b], [c, a, d, b], [a, c, b, d], [c, c, d, d]]) { x.beginPath(); x.moveTo(u, z); x.lineTo(u, v); x.lineTo(w, v); x.stroke(); } };
     this.markKind = {
-      dot: mk((x, n) => { const g = x.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n * .24); g.addColorStop(0, 'rgba(255,222,150,1)'); g.addColorStop(.55, 'rgba(240,180,80,.95)'); g.addColorStop(.72, 'rgba(230,150,50,.35)'); g.addColorStop(1, 'rgba(230,150,50,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); }, .95),
-      hit: mk((x, n) => { ringOf('rgba(255,86,48,.95)', .405, .455, 9)(x, n); }, 1),
-      sel: mk((x, n) => { x.fillStyle = 'rgba(255,196,92,.30)'; x.fillRect(4, 4, n - 8, n - 8); x.strokeStyle = 'rgba(255,214,130,.95)'; x.lineWidth = 5; x.strokeRect(6, 6, n - 12, n - 12); }, 1),
-      last: mk((x, n) => { x.fillStyle = 'rgba(232,172,72,.40)'; x.fillRect(3, 3, n - 6, n - 6); x.strokeStyle = 'rgba(255,212,130,.85)'; x.lineWidth = 5; const a = 6, b = n * .2, c = n - 6, d = n - b; for (const [u, v, w, z] of [[a, a, b, b], [c, a, d, b], [a, c, b, d], [c, c, d, d]]) { x.beginPath(); x.moveTo(u, z); x.lineTo(u, v); x.lineTo(w, v); x.stroke(); } }, 1), // уголки: видно и на тёмной клетке, с рамкой выбранной фигуры не спутать
-      check: mk((x, n) => { const g = x.createRadialGradient(n / 2, n / 2, n * .1, n / 2, n / 2, n * .5); g.addColorStop(0, 'rgba(255,60,30,.95)'); g.addColorStop(.6, 'rgba(230,40,20,.6)'); g.addColorStop(1, 'rgba(200,20,10,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); }, 1),
+      dot: mk((x, n) => { const g = x.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n * .235); g.addColorStop(0, 'rgba(246,214,146,1)'); g.addColorStop(.56, 'rgba(224,174,84,1)'); g.addColorStop(.68, 'rgba(120,82,30,.7)'); g.addColorStop(.80, 'rgba(34,22,8,.36)'); g.addColorStop(1, 'rgba(20,10,2,0)');   /* тёмный ободок — чтобы точка читалась и в лунном пятне */ x.fillStyle = g; x.fillRect(0, 0, n, n); }, .95),
+      hit: mk((x, n) => { ringOf('rgba(255,78,40,1)', .400, .457, 10)(x, n); }, 1),
+      sel: mk((x, n) => { x.fillStyle = 'rgba(255,196,92,.38)'; x.fillRect(4, 4, n - 8, n - 8); x.strokeStyle = 'rgba(255,226,146,1)'; x.lineWidth = 6.5; x.strokeRect(6, 6, n - 12, n - 12); }, 1),
+      last: mk(corners('rgba(246,182,64,.42)', 'rgba(255,220,140,.95)'), 1), // уголки: видно и на тёмной клетке, с рамкой выбранной фигуры не спутать
+      check: mk((x, n) => { const g = x.createRadialGradient(n / 2, n / 2, n * .1, n / 2, n / 2, n * .5); g.addColorStop(0, 'rgba(255,60,28,1)'); g.addColorStop(.6, 'rgba(238,40,18,.74)'); g.addColorStop(1, 'rgba(200,20,10,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); }, 1),
     };
-    for (const k of ['dot', 'hit']) { const m = this.markKind[k]; this.markKind[k + '2'] = { geo: m.geo, mat: m.mat.clone() }; this.markKind[k + '2'].mat.opacity = .42; } // ход соперника: куда пойдёт моя фигура — бледнее
+    // на белой клетке те же отметки гуще и темнее (lit): жёлтое и голубое на светло-сером иначе вдвое бледнее, чем на чёрной
+    const dot = (x, n) => { const g = x.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n * .235); g.addColorStop(0, 'rgba(238,186,86,1)'); g.addColorStop(.56, 'rgba(206,142,34,1)'); g.addColorStop(.68, 'rgba(96,56,8,.9)'); g.addColorStop(.80, 'rgba(34,18,4,.5)'); g.addColorStop(1, 'rgba(20,10,2,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); };
+    const frame = (stroke, fill, w, a, glow) => (x, n) => { x.fillStyle = fill; x.fillRect(a, a, n - 2 * a, n - 2 * a); x.strokeStyle = stroke; x.shadowColor = glow; x.shadowBlur = glow ? 10 : 0; x.lineWidth = w; x.strokeRect(a, a, n - 2 * a, n - 2 * a); };
+    this.markKind.dot.lit = mk(dot, .95).mat; this.markKind.last.lit = mk(corners('rgba(240,162,34,.52)', 'rgba(255,196,60,1)'), 1).mat; this.markKind.sel.lit = mk(frame('rgba(255,178,28,1)', 'rgba(250,172,44,.42)', 6.5, 6), 1).mat;
+    for (const [k, on, lit] of [['dot', .50, .51], ['hit', .42, .49]]) { const m = this.markKind[k], a = m.mat.clone(), b = (m.lit || m.mat).clone(); a.opacity = on; b.opacity = lit; this.markKind[k + '2'] = { geo: m.geo, mat: a, lit: b }; } // ход соперника: куда пойдёт моя фигура — бледнее
+    for (const k of ['dot', 'hit', 'dot2', 'hit2']) { const b = this.markKind[k].back = this.markKind[k].mat.clone(); b.depthFunc = 6; b.opacity *= .62; } // 6 — «рисовать только там, где что-то стоит ближе»
     this.markKind.best = mk((x, n) => { x.strokeStyle = 'rgba(150,235,255,.95)'; x.shadowColor = 'rgba(90,200,255,1)'; x.shadowBlur = 12; x.lineWidth = 7; x.strokeRect(12, 12, n - 24, n - 24); x.fillStyle = 'rgba(90,190,255,.20)'; x.fillRect(12, 12, n - 24, n - 24); }, 1); // подсказка: холодный свет, с ходом не спутать
+    this.markKind.best.lit = mk(frame('rgba(0,136,228,1)', 'rgba(20,146,236,.34)', 8, 12, 'rgba(120,210,255,1)'), 1).mat;
     this.markKind.alarm = mk((x, n) => { ringOf('rgba(255,46,24,1)', .40, .485, 12)(x, n); }, 1); // шах: кольцо шире жетона, видно и сверху
     const aim = mk((x, n) => { x.fillStyle = 'rgba(255,205,110,.34)'; x.fillRect(5, 5, n - 10, n - 10); x.strokeStyle = 'rgba(255,226,150,1)'; x.shadowColor = 'rgba(255,190,80,1)'; x.shadowBlur = 8; x.lineWidth = 8; x.strokeRect(9, 9, n - 18, n - 18); }, 1);
     this.aim = new T.Mesh(aim.geo, aim.mat); this.aim.renderOrder = 6; this.aim.visible = false; this.scene.add(this.aim); const halo = mk((x, n) => { ringOf('rgba(255,222,150,.95)', .435, .465, 9)(x, n); }, 1); this.halo = new T.Mesh(halo.geo, halo.mat); this.halo.scale.setScalar(2.3); this.halo.position.y = .004; this.halo.renderOrder = 6; this.halo.visible = false; this.aim.add(this.halo); // клетка, куда встанет фигура под пальцем
     this.marks = new T.Group(); this.scene.add(this.marks);
-    // тёмное пятно под каждым постаментом
-    this.blobs = new T.InstancedMesh(new T.PlaneGeometry(1.16, 1.16).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: canvasTex(64, (x, n) => { const g = x.createRadialGradient(n / 2, n / 2, n * .22, n / 2, n / 2, n * .5); g.addColorStop(0, 'rgba(0,2,8,.85)'); g.addColorStop(.4, 'rgba(0,2,8,.45)'); g.addColorStop(1, 'rgba(0,2,8,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); }), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 120);
+    // тень в месте касания: у самого края постамента плита почти чёрная, дальше быстро светлеет
+    this.blobs = new T.InstancedMesh(new T.PlaneGeometry(1.36, 1.36).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: canvasTex(128, (x, n) => { const g = x.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n * .5); for (const [o, a] of [[0, .88], [.50, .88], [.56, .70], [.64, .40], [.74, .19], [.86, .06], [1, 0]]) g.addColorStop(o, `rgba(2,3,8,${a})`); x.fillStyle = g; x.fillRect(0, 0, n, n); }), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 120);
     this.blobs.frustumCulled = false; this.blobs.renderOrder = -1; this.scene.add(this.blobs);
   }
 
   setMarks(list) { // [[вид, клетка], …]
-    this.marks.clear(); this.marked = list;
+    this.marks.clear(); this.marked = list; this.behind = [];
     const o = { last: 1, check: 2, alarm: 5, sel: 3, dot: 4, hit: 4, dot2: 4, hit2: 4, best: 5 };
     for (const [kind, sq] of list) {
-      const k = this.markKind[kind], m = new T.Mesh(k.geo, k.mat); m.position.copy(at(sq)); m.position.y = .004; m.renderOrder = o[kind]; this.marks.add(m);
+      const k = this.markKind[kind], white = (sq.charCodeAt(0) + Number(sq[1])) % 2, m = new T.Mesh(k.geo, white && k.lit || k.mat); m.position.copy(at(sq)); m.position.y = .004; m.renderOrder = o[kind]; this.marks.add(m);
+      if (k.back) { const b = new T.Mesh(k.geo, k.back); b.renderOrder = 6; b.visible = kind[0] === 'd'; if (!b.visible) this.behind.push([sq, b]); m.add(b); } // та же отметка поверх статуи, которая её закрыла
     }
-    this.wake();
+    this.glass(); this.wake();
   }
 
   // Цифры рядов на стоящем телефоне: кайма с ними уходит за край экрана, поэтому они в углах крайних клеток. on — нужны, white — смотрят белые
@@ -204,33 +242,37 @@ export class Stage {
   buildDust() {
     this.puffs = [];
     const mat = new T.SpriteMaterial({ map: soft, color: 0x8d97ab, transparent: true, depthWrite: false, opacity: 0 });
-    for (let i = 0; i < 46; i++) { const s = new T.Sprite(mat.clone()); s.visible = false; s.userData = { v: new V3() }; this.scene.add(s); this.puffs.push(s); }
+    // у самого камня клуб тает: иначе доска или пол режут его прямой линией
+    const melt = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying float vUp;\nvoid main() {').replace('#include <fog_vertex>', `#include <fog_vertex>\n vUp = dot(viewMatrix[1].xyz, mvPosition.xyz - viewMatrix[3].xyz) - (modelMatrix[3].y > -.03 ? 0. : ${FLOOR.toFixed(3)});`);
+      sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying float vUp;\nvoid main() {').replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\n diffuseColor.a *= smoothstep(0., .22, vUp);');
+    };
+    for (let i = 0; i < 46; i++) { const s = new T.Sprite(mat.clone()); s.material.onBeforeCompile = melt; s.visible = false; s.userData = { v: new V3() }; this.scene.add(s); this.puffs.push(s); }
     // мелкая крошка
-    const g = new T.SphereGeometry(1, 4, 3), p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) { const k = 1 + .35 * Math.sin(p.getX(i) * 9.1 + p.getY(i) * 7.7 + p.getZ(i) * 5.3); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * .8, p.getZ(i) * k); }
-    this.grit = new T.InstancedMesh(g.toNonIndexed(), new T.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true }), GRITS);
-    this.grit.geometry.computeVertexNormals(); this.grit.frustumCulled = false; this.grit.count = 0; this.scene.add(this.grit); this.grits = [];
+    const g = new T.SphereGeometry(1, 6, 4), p = g.attributes.position;   // неровный кусочек камня, не кристалл: вмятины и бугры, грани сглажены, зерно — как на изломе
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 1 + .26 * Math.sin(x * 3.1 + y * 4.7 + 1) + .22 * Math.sin(z * 5.3 - y * 3.9) + .12 * Math.sin((x - z) * 8.3); p.setXYZ(i, x * k, y * k * .72, z * k * .86); }
+    g.computeVertexNormals(); this.grit = new T.InstancedMesh(g, raw('', true), GRITS); this.grit.frustumCulled = false; this.grit.count = 0; this.scene.add(this.grit); this.grits = [];
     // вспышка удара
     this.flash = new T.Sprite(new T.SpriteMaterial({ map: soft, color: 0xffd9a0, transparent: true, depthWrite: false, opacity: 0, blending: T.AdditiveBlending, fog: false })); this.flash.visible = false; this.scene.add(this.flash);
   }
 
   buildRuin() { // разбитая пешка у края помоста — как след прошлой партии
-    const p = this.kinds.pawn, g = new T.Group(), e = new T.Euler();
-    const spot = [[5.95, 1.7], [6.35, 2.25], [5.9, 2.7], [6.7, 1.6], [6.25, 1.25], [6.8, 2.7], [5.95, 3.3], [6.5, 3.35]];
-    [...p.parts].sort((a, b) => b.vol - a.vol).slice(0, 8).forEach((c, i) => {
-      const m = new T.Mesh(c.geo, [p.mat.b, p.cut.b]), s = 1.5; m.scale.setScalar(s); m.rotation.copy(e.set(i * 1.9 + .6, i * 2.7, i * 1.3 + 1.2));
-      m.position.set(spot[i][0], 0, spot[i][1]); m.updateMatrixWorld(); const b = new T.Box3().setFromObject(m, true); m.position.y = FLOOR - b.min.y - .02; m.receiveShadow = true; g.add(m);
-    });
-    this.scene.add(this.ruin = g);
+    const p = this.kinds.pawn, spot = [[5.95, 1.7], [6.35, 2.25], [5.9, 2.7], [6.7, 1.6], [6.25, 1.25], [6.8, 2.7], [5.95, 3.3], [6.5, 3.35]];
+    const list = [...p.parts].sort((a, b) => b.vol - a.vol).slice(0, 8).map((c, i) => ({ geo: c.geo, at: spot[i], turn: new Q4().setFromEuler(new T.Euler(i * 1.9 + .6, i * 2.7, i * 1.3 + 1.2)) }));
+    const m = heap(list, 1.5, .036), mat = p.make('b'); mat.userData.u.uLive.value = -1; // −1: поворот рисунка лежит в вершинах, у каждого куска свой
+    this.ruin = new T.Mesh(m, [mat, p.cut.b]); this.ruin.position.y = FLOOR - .02; this.ruin.receiveShadow = true; this.scene.add(this.ruin);
   }
 
   // ---------- фигуры ----------
   makePiece(id, sq) { // id: 'wp'
     const side = id[0], K = this.kinds[LETTER[id[1]]], g = new T.Group();
     const mesh = new T.Mesh(K.body, K.mat[side]); mesh.castShadow = mesh.receiveShadow = true; g.add(mesh);
+    let no = 0; for (const busy = new Set([...this.all].filter((q) => q.id === id).map((q) => q.no)); busy.has(no);) no++; // какая она по счёту среди таких же: по номеру — своё зерно, оттенок и чуть свой поворот
+    mesh.scale.setScalar(own(no + (side === 'b' ? 8 : 0) + id.charCodeAt(1)));
     if (K.cast) { mesh.onBeforeShadow = (r, o, c, sc, geo) => geo.setDrawRange(K.cast[0], K.cast[1]); mesh.onAfterShadow = (r, o, c, sc, geo) => geo.setDrawRange(0, K.cast[0]); }
     const badge = new T.Mesh(this.badgeGeo, this.badgeMat[id]); badge.renderOrder = 20; badge.position.y = .5; badge.visible = false; this.scene.add(badge);
-    const p = { id, side, kind: id[1], K, g, mesh, badge, sq, face: (side === 'w' ? 0 : Math.PI) + (TURN[id[1]] || 0), blob: 1, turn: 0 };
+    const p = { id, no, side, kind: id[1], K, g, mesh, badge, sq, rest: restOf(K, id[1], no), face: (side === 'w' ? 0 : Math.PI) + (TURN[id[1]] || 0) + (id[1] === 'p' ? .16 * Math.sin(no * 2.4 + 1) : 0), blob: 1, turn: 0 };
+    mesh.material = p.rock = skin(p); // rock — камень покоя: у пешек он свой на каждую позу
     g.rotation.y = p.face; g.position.copy(at(sq)); this.scene.add(g); this.all.add(p);
     return p;
   }
@@ -268,11 +310,11 @@ export class Stage {
     for (const a of [...this.anims]) if (!a.cam) this.anims.delete(a); // и фигура в руке: дальше она встанет на свою клетку
     for (const d of [...this.debris]) d.kill();
     this.held = null; this.aim.visible = false; for (const p of this.all) p.air = false; this.heft.reset(); this.freeze = 0; this.gapers = [];
-    for (const q of this.brushed || []) this.unveil(q); this.brushed = new Set(); this.flash.visible = false; this.hurry = false; this.sel = null; this.slow = 9; if (this.film) this.film.stop(true); this.sound('cut');
+    for (const q of [...this.brushed || [], ...this.clear || []]) this.unveil(q); this.clear = new Set(); this.brushed = new Set(); this.flash.visible = false; this.hurry = false; this.sel = null; this.slow = 9; if (this.film) this.film.stop(true); this.sound('cut');
     const kept = new Set(this.pieces.values());
     for (const p of [...this.all]) {
       if (!kept.has(p)) { this.drop(p); continue; }
-      p.g.position.copy(at(p.sq)); p.turn = 0; p.g.rotation.set(0, p.face, 0); this.sleep(p); if (p.own) { p.mesh.material = p.K.mat[p.side]; p.own.dispose(); p.own = null; }
+      p.g.position.copy(at(p.sq)); p.turn = 0; p.g.rotation.set(0, p.face, 0); this.sleep(p); if (p.own) { p.mesh.material = skin(p); p.own.dispose(); p.own = null; }
     }
   }
   // ---------- показ хода ----------
@@ -289,8 +331,20 @@ export class Stage {
   skip() { this.hurry = true; this.sound('cut'); if (this.film) this.film.stop(true); this.wake(); } // коснулись во время показа — сразу к концу
   dim(p, k) { // прозрачная статуя: свой материал только на время показа
     if (k >= 1) return this.unveil(p);
-    if (!p.veil) { p.veil = p.K.make(p.side); p.veil.transparent = true; p.mesh.material = p.veil; }
-    p.seen = k; p.veil.opacity = k; p.mesh.visible = k > .01; p.mesh.castShadow = k > .5;
+    if (!p.veil) { p.veil = skin(p, true); p.veil.transparent = true; p.mesh.material = p.veil; }
+    p.seen = k; p.veil.opacity = k; p.mesh.visible = k > .01; p.mesh.castShadow = k > .45;
+  }
+  // Пока выбираем ход: кто встал перед выбранной фигурой или перед клеткой её хода — слегка просвечивает
+  glass() {
+    const C = this.camera.position, was = this.clear, now = this.clear = new Set(), hid = new Set(), p = this.sel, pts = [];
+    if (p && !this.film && !this.isTop) { for (const [k, sq] of this.marked || []) if (k[0] === 'd' || k[0] === 'h') pts.push([sq, at(sq), 0]); for (const f of [.3, .75]) pts.push([p.sq, at(p.sq), p.K.height * f]); }
+    for (const [sq, A, y] of pts) for (const q of this.pieces.values()) {
+      if (q === p || q.sq === sq) continue; const g = q.g.position, dx = A.x - C.x, dz = A.z - C.z, t = ((g.x - C.x) * dx + (g.z - C.z) * dz) / (dx * dx + dz * dz || 1e-6), h = lerp(C.y, y, t);
+      if (t < 1 && h < q.K.height && Math.hypot(C.x + dx * t - g.x, C.z + dz * t - g.z) < waist(q.K, Math.max(0, h)) + .04) { now.add(q); hid.add(sq); }
+    }
+    for (const q of now) if (!was || !was.has(q)) { const a = q.seen === undefined ? 1 : q.seen; this.tween(.16, (t) => { if (this.clear.has(q) && !this.film) this.dim(q, lerp(a, GLASS, t)); }, true); }
+    for (const q of was || []) if (!now.has(q)) { const a = q.seen === undefined ? 1 : q.seen; this.tween(.16, (t) => { if (!this.clear.has(q) && !this.film && !(this.brushed && this.brushed.has(q))) this.dim(q, lerp(a, 1, t)); }, true); }
+    for (const [sq, b] of this.behind || []) b.visible = hid.has(sq);
   }
   // Кого заденет нападающий: на время удара растворяются. В кино это делает камера (veil), без него — здесь
   brush(list, film) {
@@ -298,7 +352,7 @@ export class Stage {
     for (const q of list) this.tween(.18 / this.rate, (t) => { if (this.brushed.has(q)) this.dim(q, 1 - t); });
     if (!this.film) for (const q of was || []) if (!this.brushed.has(q)) this.tween(.2 / this.rate, (t) => this.dim(q, t));
   }
-  unveil(p) { p.seen = 1; p.mesh.visible = p.mesh.castShadow = true; if (!p.veil) return; p.mesh.material = p.own || p.K.mat[p.side]; p.veil.dispose(); p.veil = null; }
+  unveil(p) { p.seen = 1; p.mesh.visible = p.mesh.castShadow = true; if (!p.veil) return; p.mesh.material = p.own || skin(p); p.veil.dispose(); p.veil = null; }
 
   remove(sq) { const p = this.pieces.get(sq); if (p) { this.drop(p); this.wake(); } }
   get moving() { return !!this.film || !!this.held || this.debris.size > 0 || [...this.anims].some((a) => !a.cam); }
@@ -562,14 +616,17 @@ export class Stage {
   }
 
   // Всё на место, глаза погасли: снова обычная неподвижная статуя
-  sleep(p) { p.ang = p.life = p.gape = null; p.glow = 0; this.limbs.delete(p); if (p.K.swing && p.mesh.geometry !== p.K.body) { p.mesh.geometry = p.K.body; p.mesh.material = p.own || p.K.mat[p.side]; this.shadows = true; } }
+  sleep(p) { p.ang = p.life = p.gape = null; p.glow = 0; this.limbs.delete(p); if (p.K.swing && p.mesh.geometry !== p.K.body) { p.mesh.geometry = p.K.body; p.mesh.material = p.own || skin(p); this.shadows = true; } }
+
+  // Углы на этот миг: движение и то, что осталось от позы покоя
+  now(p) { const r = p.rest, v = p.ang, L = p.life || p.gape, k = 1 - (L ? L.look : 0); return r && k ? r.v.map((x, i) => x * k + (v ? v[i] : 0)) : v; }
 
   // Поза на этот кадр: взгляд, углы в шейдер, вершины тени
   flush(p) {
     if (p.gape && p.veil) { p.ang = p.gape = null; this.limbs.delete(p); p.mesh.geometry = p.K.body; return; } // соседа растворила камера
     const K = p.K, B = K.bend, M = moving(K, p.side), v = p.ang || (p.ang = B.J.map(() => 0)), L = p.life; if (L) this.gaze(p, L, v); else if (p.gape && !this.gawk(p, v)) return;
-    const u = M.mat.userData.u; p.mesh.geometry = M.geo; p.mesh.material = M.mat; v.forEach((x, i) => { u.uAng.value[i] = x; }); u.uEyes.value = L ? L.eyes : 0; u.uGlow.value = p.glow || 0;
-    const pos = M.geo.attributes.position; this.shape(K, v, K.n, pos.count, 1, pos.array, K.n * 3); pos.needsUpdate = true; this.shadows = true;
+    const u = M.mat.userData.u, a = this.now(p); p.mesh.geometry = M.geo; p.mesh.material = M.mat; a.forEach((x, i) => { u.uAng.value[i] = x; }); u.uEyes.value = L ? L.eyes : 0; u.uGlow.value = p.glow || 0;
+    const pos = M.geo.attributes.position; this.shape(K, a, K.n, pos.count, 1, pos.array, K.n * 3); pos.needsUpdate = true; this.shadows = true;
   }
 
   // Вершины фигуры в позе v: от from до to через step. Для тени — её грубая модель, для места касания — каждая вторая вершина самой статуи
@@ -621,7 +678,7 @@ export class Stage {
     const S = p.K.bend.shed; if (!S || this.effects === 'off') return; p.g.updateMatrixWorld();
     for (let i = 0; i < n && this.grits.length < GRITS; i++) {
       const q = p.g.localToWorld(S[Math.floor(Math.random() * S.length)].clone()), r = Math.random();
-      this.grits.push({ p: q.add(new V3(Math.random() - .5, 0, Math.random() - .5).multiplyScalar(.09)), v: new V3(Math.random() - .5, .1, Math.random() - .5).multiplyScalar(.5), s: .005 + r ** 3 * .016, t: 0, life: .7 + Math.random() * .5, a: r * 6, w: (r - .5) * 14, c: p.side === 'w' ? 0xe0cda6 : 0x7d8aa0 });
+      this.grits.push({ p: q.add(new V3(Math.random() - .5, 0, Math.random() - .5).multiplyScalar(.09)), v: new V3(Math.random() - .5, .1, Math.random() - .5).multiplyScalar(.5), s: .005 + r ** 3 * .016, t: 0, life: .7 + Math.random() * .5, a: r * 6, w: (r - .5) * 14, c: CRUMB[p.side] });
       if (i < fog) { const s = this.puffs.find((x) => !x.visible); if (s) { s.position.copy(q); Object.assign(s.userData, { t: 0, life: .8 + r * .5, size: .2 + r * .2, o: .30 }); s.userData.v.set((r - .5) * .2, -.28, (Math.random() - .5) * .2); s.visible = true; s.material.opacity = 0; } }
     }
   }
@@ -683,7 +740,7 @@ export class Stage {
   // Когда и где оружие достанет жертву: step(t) ставит нападающего в положение t и возвращает углы руки. Точки оружия против вершин её оболочки; не достало —
   // берём миг, когда оно ближе всего. Возвращает { end — когда, at — место на жертве, hit — коснулось ли, d — зазор }
   reach(p, v, from, dt, step) {
-    const hull = this.shape(v.K, v.ang, 0, v.K.n, 2, new Float32Array(Math.ceil(v.K.n / 2) * 3), 0), o = new V3(), vq = v.g.quaternion.clone().invert(), best = { d: 1e9, i: 0, end: 1, hit: false };
+    const hull = this.shape(v.K, v.life ? v.ang : this.now(v), 0, v.K.n, 2, new Float32Array(Math.ceil(v.K.n / 2) * 3), 0), o = new V3(), vq = v.g.quaternion.clone().invert(), best = { d: 1e9, i: 0, end: 1, hit: false };
     for (let t = from; t <= 1 && !best.hit; t += dt) {
       const ang = step(t); p.g.updateMatrixWorld();
       for (const { at: q, r } of p.K.bend.tips) {
@@ -738,13 +795,13 @@ export class Stage {
   }
 
   shatter(v, dir, point, power = 1, down) {
-    const R = this.rate, K = v.K, g = v.g, mats = [K.mat[v.side], K.cut[v.side]], list = [], rnd = Math.random, heavy = this.heavy && !dir.y; // heavy — удар, а не превращение: оно раскалывает пешку изнутри (dir вверх)
+    const R = this.rate, K = v.K, g = v.g, mats = [K.mat[v.side], K.cut[v.side]], list = [], rnd = Math.random, pose = this.now(v), heavy = this.heavy && !dir.y; // heavy — удар, а не превращение: оно раскалывает пешку изнутри (dir вверх)
     g.updateMatrixWorld();
     const eye = this.film && !this.film.quiet ? this.film.toEye() : null, side = eye && new V3(eye.z, 0, -eye.x); // в кино обломки летят к зрителю и в стороны, а не за край кадра
     const hat = eye && K.parts.reduce((a, c) => (c.c.y > a.c.y ? c : a)); // верхушка (шляпа, корона, митра) — прямо на зрителя, чуть мимо
     for (const c of K.parts) {
       const m = new T.Mesh(c.geo, mats); m.castShadow = c.cast; m.receiveShadow = true; m.onBeforeShadow = outer; m.onAfterShadow = whole;
-      const own = new Q4(); m.position.copy(c.w && v.ang ? bent(K.bend, c.c.clone(), v.ang, c.w, own) : c.c).applyMatrix4(g.matrixWorld); m.quaternion.copy(g.quaternion).multiply(own); this.scene.add(m); // из той позы, в которой застал удар
+      const own = new Q4(); m.position.copy(c.w && pose ? bent(K.bend, c.c.clone(), pose, c.w, own) : c.c).applyMatrix4(g.matrixWorld); m.quaternion.copy(g.quaternion).multiply(own); this.scene.add(m); // из той позы, в которой застал удар
       const o = m.position.clone().sub(point), dist = o.length(), k = power * (heavy ? clamp(1.85 - dist * 1.25, .30, 1.7) : clamp(1.65 - dist * .95, .35, 1.5)), small = clamp(.018 / (c.vol + .006), .6, 1.7);
       const vel = o.normalize().multiplyScalar((down ? 1.5 : 1.1) * k * small).addScaledVector(dir, (down ? .5 : 1.7) * k * small);
       vel.y = Math.abs(vel.y) * .45 + (.4 + rnd() * 1.0) * k * small * (m.position.y > .3 ? 1 : .5);
@@ -791,14 +848,14 @@ export class Stage {
   crumbs(pos, n, side, r, h) {
     if (this.effects === 'off') return;
     for (let i = 0; i < n && this.grits.length < GRITS; i++) {
-      const a = Math.random() * 6.283, d = Math.random(), v = new V3(Math.cos(a) * (.3 + d * .6), Math.random() * .5, Math.sin(a) * (.3 + d * .6)); this.grits.push({ p: new V3(pos.x + Math.cos(a) * d * r, pos.y - h + Math.random() * h, pos.z + Math.sin(a) * d * r), v, s: .010 + Math.random() ** 2 * .032, t: 0, life: .8 + Math.random() * .7, a, w: (Math.random() - .5) * 16, c: side === 'w' ? 0xcdb48a : 0x55627c });
+      const a = Math.random() * 6.283, d = Math.random(), v = new V3(Math.cos(a) * (.3 + d * .6), Math.random() * .5, Math.sin(a) * (.3 + d * .6)); this.grits.push({ p: new V3(pos.x + Math.cos(a) * d * r, pos.y - h + Math.random() * h, pos.z + Math.sin(a) * d * r), v, s: .008 + Math.random() ** 3 * .030, t: 0, life: .8 + Math.random() * .7, a, w: (Math.random() - .5) * 16, c: CRUMB[side] });
     }
   }
 
   spray(pos, dir, side, n) {
     for (let i = 0; i < n && this.grits.length < GRITS; i++) {
       const v = new V3(Math.random() - .5, Math.random() * .9, Math.random() - .5).normalize().multiplyScalar(1 + Math.random() * 2.4).addScaledVector(dir, 1.2);
-      this.grits.push({ p: pos.clone(), v, s: .012 + Math.random() ** 2 * .035, t: 0, life: 1.1 + Math.random() * .8, a: Math.random() * 6, w: (Math.random() - .5) * 16, c: side === 'w' ? 0xcdb48a : 0x55627c });
+      this.grits.push({ p: pos.clone(), v, s: .009 + Math.random() ** 3 * .034, t: 0, life: 1.1 + Math.random() * .8, a: Math.random() * 6, w: (Math.random() - .5) * 16, c: CRUMB[side] });
     }
   }
 
@@ -880,7 +937,7 @@ export class Stage {
     this.emit('rise', n, (shot ? 1.15 / R : .95) / this.rate);
     await this.tween((shot ? 1.15 / R : .95) / this.rate, (t) => { n.g.position.y = -(n.K.height + .05) * (1 - easeOut(clamp((t - .1) / .9, 0, 1))); own.userData.u.uGlow.value = 1 - .5 * ease(t); });
     this.puff(at(sq), .42, .6, 7); this.shake = Math.max(this.shake, .04); this.emit('land', n); n.glow = .5; if (this.heavy) this.heft.jolt(g, .6, n);
-    this.tween(.6, (t) => { if (n.own !== own) return; n.glow = own.userData.u.uGlow.value = .5 * (1 - ease(t)); if (t === 1) { if (!n.life) n.mesh.material = n.K.mat[n.side]; n.own = null; own.dispose(); } });
+    this.tween(.6, (t) => { if (n.own !== own) return; n.glow = own.userData.u.uGlow.value = .5 * (1 - ease(t)); if (t === 1) { if (!n.life) n.mesh.material = skin(n); n.own = null; own.dispose(); } });
     if (shot && film.goal) { const foe = [...this.all].find((q) => q.kind === 'k' && q.side !== n.side); this.rouse(n, foe || n, .5); n.life.at.copy(g).addScaledVector(ahead, 2).setY(n.K.height * .86); await this.wait(.85 / R); }
     return film;
   }
@@ -925,9 +982,10 @@ export class Stage {
   }
 
   select(sq) {
-    if (this.sel) { const p = this.sel; this.sel = null; if (p.own && !p.busy) { p.mesh.material = p.K.mat[p.side]; p.own.dispose(); p.own = null; } }
+    if (this.sel) { const p = this.sel; this.sel = null; if (p.own && !p.busy) { p.mesh.material = skin(p); p.own.dispose(); p.own = null; } }
     const p = sq && this.pieces.get(sq);
-    if (p && !p.own) { p.own = p.K.make(p.side); p.own.userData.u.uGlow.value = .42; p.mesh.material = p.own; this.sel = p; }
+    if (p && p.veil) { this.clear.delete(p); this.unveil(p); }
+    if (p && !p.own) { p.own = skin(p, true); p.own.userData.u.uGlow.value = .42; p.mesh.material = p.own; this.sel = p; }
     this.wake();
   }
 
@@ -947,17 +1005,18 @@ export class Stage {
 
   setEco(on) {
     this.eco = !!on; this.lean = false; this.pacing = []; this.shadowSize();
-    this.hall.shafts.visible = !on; this.scale = 1; this.resize();
+    this.scale = 1; this.resize();
   }
 
   shadowSize() {
+    const plain = this.eco || this.lean; this.hall.shafts.visible = this.hall.dust.visible = !plain; shared.fine.value = plain ? 0 : 1; // слабое устройство и экономный режим: без лучей, пыли и мелкой отделки камня
     const s = this.hall.key.shadow, n = !this.show && (this.eco || this.lean) ? 1024 : 2048;
     if (s.mapSize.x !== n) { s.mapSize.set(n, n); if (s.map) { s.map.dispose(); s.map = null; } this.shadows = this.odd = true; } // odd: первый же кадр — с тенью, иначе она моргнёт
   }
 
   // расстояние, с которого доска целиком помещается в свободную часть экрана
   fit(pol, az) {
-    const c = this.camera, w = this.w, h = this.h, i = this.inset, topK = clamp((.42 - pol) / .30, 0, 1), tall = clamp((h / w - 1.2) / .7, 0, 1), hall = tall * (1 - topK);
+    const c = this.camera, w = this.w, h = this.h, i = this.inset, topK = clamp((BADGE - pol) / (BADGE - .12), 0, 1), tall = clamp((h / w - 1.2) / .7, 0, 1), hall = tall * (1 - topK);
     const fw = Math.max(80, w - i.left - i.right - lerp(12, 2, tall)), fh = Math.max(80, h - i.top - i.bottom - 8);
     const s = Math.sin(pol), o = Math.cos(pol), ca = Math.cos(az), sa = Math.sin(az);
     // оси камеры
@@ -976,7 +1035,7 @@ export class Stage {
     }
     const [d, mx, my] = best || [hi, 0, 0];
     // сдвиг кадра, чтобы доска встала посередине свободного места
-    const down = Math.max(0, fh - high) / 2 * hall * .3; // вертикальный экран: доска чуть ниже середины, ближе к пальцам
+    const down = Math.max(0, fh - high) / 2 * hall * .62; // вертикальный экран: доска ниже середины — ближе к пальцам, а сверху видно окно
     return { fov, d, sx: mx - (i.left - i.right) / 2, sy: -my - (i.top - i.bottom) / 2 - down, f, topK };
   }
 
@@ -984,27 +1043,27 @@ export class Stage {
     if (this.show) { this.show.place(); return; }
     const c = this.camera, h = this.fit(this.pol, this.az), v = { az: this.az, pol: this.pol, fov: h.fov, d: h.d / this.zoom, sx: h.sx, sy: h.sy, tgt: new V3(), k: 0 };
     if (this.film) Object.assign(v, this.film.mix(v));
-    const { az, pol, d, tgt } = v, topK = clamp((.42 - pol) / .30, 0, 1), flat = pol < .05;
+    const { az, pol, d, tgt } = v, topK = clamp((BADGE - pol) / (BADGE - .12), 0, 1), flat = pol < .05;
     c.fov = v.fov; c.position.copy(tgt).add(new V3(Math.sin(pol) * Math.sin(az), Math.cos(pol), Math.sin(pol) * Math.cos(az)).multiplyScalar(d));
     c.up.set(flat ? -Math.sin(az) : 0, flat ? 0 : 1, flat ? -Math.cos(az) : 0); c.lookAt(tgt);
     c.position.y = Math.max(c.position.y, FLOOR + .5);
     if (this.shake > .0005) { c.position.x += (Math.random() - .5) * this.shake; c.position.y += (Math.random() - .5) * this.shake; }
-    c.near = Math.max(.4, Math.min(d - 14, 30)); c.far = d + 60;
+    c.near = Math.max(.4, Math.min(d - 14, 30) * (1 - .9 * clamp((pol - .9) / .35, 0, 1))); c.far = d + 110; // раскрытый зал уходит дальше обычного; смотрим низко — ближняя граница у самых глаз, иначе она режет пол
     c.setViewOffset(this.w, this.h, v.sx, v.sy, this.w, this.h);
-    this.scene.fog.density = .026 * Math.min(1, 19 / d); if (this.lens) this.lens(c); // заставка (js/intro.js) смотрит своей камерой
-    this.hall.look(c.position);
+    this.scene.fog.density = .010 * Math.min(1, 19 / d); if (this.lens) this.lens(c); // заставка (js/intro.js) смотрит своей камерой
+    this.hall.look(c.position, this.lens ? null : c);
     const o = ease(clamp((topK - .35) / .5, 0, 1)); this.badgeOn = o; this.coords(this.tall > .5 && !this.film, Math.cos(az) >= 0);
     for (const k in this.badgeMat) this.badgeMat[k].opacity = o;
-    this.markKind.last.mat.opacity = this.markKind.check.mat.opacity = 1 - v.k; const fk = this.film ? Math.max(v.k, this.film.fade) : v.k; if (fk !== this.filmK) { this.filmK = fk; this.onFilm(fk); }
+    this.markKind.last.mat.opacity = this.markKind.last.lit.opacity = this.markKind.check.mat.opacity = 1 - v.k; const fk = this.film ? Math.max(v.k, this.film.fade) : v.k; if (fk !== this.filmK) { this.filmK = fk; this.onFilm(fk); } this.hall.dusk(v.k);
     shared.fire.value = 1 - .5 * topK;
     // отблеск огня всегда за доской от зрителя: за чёрных стороны видны так же ясно, как за белых
     const ca = Math.cos(az), sa = Math.sin(az), turn = (x, y, z, to) => to.set(x * ca + z * sa, y, z * ca - x * sa);
     turn(8, 5, -5, this.hall.warm.position); turn(-3, 7, 9, this.hall.fill.position); turn(.85, .25, -.45, shared.fireDir.value).normalize(); this.scene.environmentRotation.y = az;
   }
 
-  get home() { return .54; }             // вид для игры: клетки крупные, а фигуры ещё узнаются не только по макушкам
+  get home() { return HOME; }            // вид для игры: король не закрывает фигуру за собой, а лица и зал ещё видны
   get isHome() { return Math.abs(this.pol - this.home) < .03 && Math.abs(this.zoom - 1) < .04 && Math.abs(Math.sin(this.az)) < .04; }
-  get isTop() { return this.pol < .3; }
+  get isTop() { return this.pol < HOME - .12; }
   look({ top, az, zoom = 1, sec = .8 }) {
     const p0 = this.pol, a0 = this.az, z0 = this.zoom, p1 = top === undefined ? p0 : top ? POL_TOP : this.home;
     let a1 = az === undefined ? a0 : az; a1 = a0 + Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0));
@@ -1040,7 +1099,8 @@ export class Stage {
         if (own) { pts.set(e.pointerId, [e.clientX, e.clientY]); this.carry(...xy(e)); return; }
         moved = true; this.lookId = null; this.moved = true;
         const k = 4.2 / Math.max(320, Math.min(this.w, this.h));
-        this.az -= dx * k; this.pol = clamp(this.pol - dy * k, POL_MIN, POL_MAX); this.vAz = lerp(this.vAz, -dx * k * 60, .4); this.vPol = lerp(this.vPol, -dy * k * 60, .4); this.moveAt = this.turned = performance.now();
+        const kp = k * (this.pol > 1.1 && dy < 0 ? .3 : .6); // наклон спокойнее поворота, а у самого пола упирается: доску не теряют нечаянно
+        this.az -= dx * k; this.pol = clamp(this.pol - dy * kp, POL_MIN, POL_MAX); this.vAz = lerp(this.vAz, -dx * k * 60, .4); this.vPol = lerp(this.vPol, -dy * kp * 30, .4); this.moveAt = this.turned = performance.now();
       }
       pts.set(e.pointerId, [e.clientX, e.clientY]);
       if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch > 0) { this.lookId = null; this.moved = true; this.turned = performance.now(); this.zoom = clamp(this.zoom * d / pinch, .75, 3); } pinch = d; }
@@ -1050,7 +1110,7 @@ export class Stage {
       if (!pts.delete(e.pointerId)) return; this.fingers = pts.size;
       if (this.held && !pts.size) { this.carry(...xy(e)); this.letGo(e.type === 'pointerup'); own = null; this.touch(); return; }
       if (e.type === 'pointerup' && !moved && !pts.size) this.pick(...xy(e));
-      if (performance.now() - (this.moveAt || 0) > 60) this.vAz = this.vPol = 0;
+      if (performance.now() - (this.moveAt || 0) > 60 || (!pts.size && this.pol > LOW)) this.vAz = this.vPol = 0;
       if (pts.size === 1) start = [...pts.values()][0];
       this.touch();
     };
@@ -1143,7 +1203,7 @@ export class Stage {
     if (this.debris.size) { const t0 = performance.now(); for (const d of [...this.debris]) d.step(dt); this.cost = performance.now() - t0; for (const p of this.all) (p.was || (p.was = new V3())).copy(p.g.position); } // was — где статуя была в прошлом кадре: обломкам важно, кто и куда едет
     if (this.film) { this.film.step(real); this.dark(this.film.fade); if (this.film.over) this.film = null; } else if (!this.debris.size) { this.easy = false; this.late = 0; }
     if (Math.abs(this.vAz) + Math.abs(this.vPol) > .01) { const g = dt / beat; this.az += this.vAz * g; this.pol = clamp(this.pol + this.vPol * g, POL_MIN, POL_MAX); const k = Math.exp(-g * 5.5); this.vAz *= k; this.vPol *= k; }
-    else if (this.moved && !this.fingers) { this.moved = false; if (this.onView) this.onView(); } // вид повернули пальцем, и он успокоился
+    else if (this.moved && !this.fingers) { this.moved = false; if (this.pol > LOW + .01) this.fly({ ...this.view(), pol: LOW }, .5).then(() => { if (!this.fingers && this.onView) { this.onView(); this.glass(); } }); else { if (this.onView) this.onView(); this.glass(); } } // вид повернули пальцем, и он успокоился
     this.shake *= Math.exp(-real * 7);
     // пыль расходится, у статуи огибает её и гаснет
     for (const s of this.puffs) if (s.visible) { const u = s.userData, h = u.fast > 0 ? Math.max(dt, real) : dt; if (u.fast > 0) u.fast -= real; /* пыль удара замирания не ждёт */ u.t += h; const k = u.t / u.life; if (k >= 1) { s.visible = false; continue; } s.position.addScaledVector(u.v, h); u.v.multiplyScalar(Math.exp(-h * 2.6)); const o = this.debris.size ? this.inside(s.position, .8) : null; if (o) { const d = Math.min(o.d, h * 1.5); s.position.x += o.x * d; s.position.z += o.z * d; u.o *= Math.exp(-h * 2); } s.scale.setScalar(u.size * (.5 + 1.2 * easeOut(k))); s.material.opacity = u.o * Math.min(1, k * 8) * (1 - k) ** 1.3; s.material.rotation += h * .3; }
@@ -1171,11 +1231,11 @@ export class Stage {
   draw() {
     const m = new T.Matrix4(), s = new V3(), q = new Q4(); let i = 0;
     for (const p of this.show ? [this.show] : this.all) {
-      const y = p.g.position.y, k = clamp(1 - Math.abs(y) * .8, 0, 1) * (p.seen === undefined ? 1 : p.seen); if (i < 40) this.blobs.setMatrixAt(i++, m.compose(s.copy(p.g.position).setY(.002), q, new V3(k * p.K.radius / .39 || .001, 1, k * p.K.radius / .39 || .001)));
+      const y = p.g.position.y, k = clamp(1 - Math.abs(y) * .8, 0, 1) * (p.seen === undefined ? 1 : p.seen); if (i < 40) this.blobs.setMatrixAt(i++, m.compose(s.copy(p.g.position).setY(.002), q, new V3(k * (p.kind === 'p' ? .84 : 1) || .001, 1, k * (p.kind === 'p' ? .84 : 1) || .001)));
       if (this.show) continue;
       p.badge.visible = this.badgeOn > .01 && y > -.6; p.badge.position.set(p.g.position.x, .35 + Math.max(0, y), p.g.position.z); p.badge.rotation.y = this.az;
     }
-    if (!this.show) for (const d of this.debris) d.spots((at, a, b, w) => { if (i < 120) this.blobs.setMatrixAt(i++, m.compose(at, q.setFromAxisAngle(UP, w), s.set(a / .39, 1, b / .39))); });
+    if (!this.show) for (const d of this.debris) d.spots((at, a, b, w) => { if (i < 120) this.blobs.setMatrixAt(i++, m.compose(at, q.setFromAxisAngle(UP, w), s.set(a / .43, 1, b / .43))); });
     this.blobs.count = i; this.blobs.instanceMatrix.needsUpdate = true;
     if (this.shadows && !(this.lean && !this.sharp && (this.odd = !this.odd))) { this.renderer.shadowMap.needsUpdate = true; this.shadows = false; }
     this.renderer.info.reset(); this.renderer.render(this.scene, this.camera);

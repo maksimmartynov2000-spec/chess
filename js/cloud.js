@@ -49,7 +49,7 @@ export class Cloud {
     this.drawn = form ? 'form' : 'name';
     if (form) {
       const mine = !this.sig(T.on) && !T.empty(T.on);
-      el.innerHTML = `<p>С личным кодом партии, счёт и настройки сохраняются и видны на всех ваших устройствах. Код вводится один раз.</p>
+      el.innerHTML = `<p>С личным кодом партии, счёт и настройки сохраняются и видны на всех ваших устройствах. Код выдаёт автор игры, вводится он один раз. Без кода всё работает так же, только партии хранятся на этом устройстве.</p>
         ${mine ? `<h3>Партии, которые уже есть здесь</h3><div class="seg" id="cloudApart"><button type="button" data-v="join" aria-pressed="${!this.apart}">Добавить к коду</button><button type="button" data-v="apart" aria-pressed="${this.apart}">Оставить отдельно</button></div>` : ''}
         <h3><label for="cloudCode">Личный код</label></h3><form id="cloudForm"><input id="cloudCode" type="text" placeholder="ABCD-2345" maxlength="14" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go"><button type="submit" class="btn">Войти</button></form>
         <p class="hint" id="cloudMsg" role="status"></p>${s || many ? '<button type="button" class="btn sec" data-c="back">Назад</button>' : ''}`;

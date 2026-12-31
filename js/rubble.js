@@ -44,7 +44,7 @@ export const waist = (K, y) => { outline(K); return y < 0 || y > K.height ? 0 : 
 function centre(c) {
   if (c.k) return; const a = c.geo.attributes.position.array, I = c.geo.index.array; let V = 0, x = 0, y = 0, z = 0, w = 0; const vol = (A, B, C) => (a[A] * (a[B + 1] * a[C + 2] - a[B + 2] * a[C + 1]) - a[A + 1] * (a[B] * a[C + 2] - a[B + 2] * a[C]) + a[A + 2] * (a[B] * a[C + 1] - a[B + 1] * a[C])) / 6;
   for (let i = 0; i < I.length; i += 3) { const A = I[i] * 3, B = I[i + 1] * 3, C = I[i + 2] * 3, v = vol(A, B, C); V += v; x += v * (a[A] + a[B] + a[C]) / 4; y += v * (a[A + 1] + a[B + 1] + a[C + 1]) / 4; z += v * (a[A + 2] + a[B + 2] + a[C + 2]) / 4; }
-  if (V > 1e-7 && Math.hypot(x, y, z) / V < c.r) { x /= V; y /= V; z /= V; c.geo.translate(-x, -y, -z); c.c.x += x; c.c.y += y; c.c.z += z; }
+  if (V > 1e-7 && Math.hypot(x, y, z) / V < c.r) { x /= V; y /= V; z /= V; c.geo.translate(-x, -y, -z); c.c.x += x; c.c.y += y; c.c.z += z; const r = c.geo.attributes.rim; if (r) for (let i = 0; i < r.count; i++) if (r.getX(i) > 5) r.setXYZ(i, r.getX(i) + x, r.getY(i) + y, r.getZ(i) + z); }
   for (let i = 0; i < I.length; i += 3) { const A = I[i] * 3, B = I[i + 1] * 3, C = I[i + 2] * 3; for (let j = 0; j < 3; j++) w += vol(A, B, C) / 10 * (a[A + j] ** 2 + a[B + j] ** 2 + a[C + j] ** 2 + a[A + j] * a[B + j] + a[B + j] * a[C + j] + a[C + j] * a[A + j]); }
   let far = 0; for (let i = 0; i < a.length; i += 3) far = Math.max(far, Math.hypot(a[i], a[i + 1], a[i + 2])); c.r = far; c.k = clamp(V > 1e-7 ? w / V * 2 / 3 : 0, .12 * far * far, .5 * far * far); // c.k — насколько трудно его раскрутить
 }

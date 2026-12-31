@@ -73,7 +73,7 @@ export class Viewer {
     c.fov = 2 * Math.atan(half / d) * 180 / Math.PI; c.near = .1; c.far = 60;
     c.position.set(0, Math.cos(this.pol), Math.sin(this.pol)).multiplyScalar(d).add(to); c.position.y = Math.max(.06, c.position.y); c.up.set(0, 1, 0); c.lookAt(to);
     c.setViewOffset(w, h, 0, (this.room.bottom - this.room.top) / 2, w, h);
-    s.scene.fog.density = .026; s.hall.look(c.position); shared.fire.value = 1;
+    s.scene.fog.density = .010; s.hall.look(c.position); shared.fire.value = 1;
     s.hall.warm.position.set(8, 5, -5); s.hall.fill.position.set(-3, 7, 9); shared.fireDir.value.set(.85, .25, -.45).normalize(); s.scene.environmentRotation.y = 0;
   }
 
