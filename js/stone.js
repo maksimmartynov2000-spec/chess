@@ -140,8 +140,8 @@ function stone(side, normal, data) {
 // насквозь, а не наклеены; на рёбрах сколы, в углублениях пыль, на выпуклом — потёртая полировка; бронза приглушённая, на рёбрах стёрта до камня.
 // vein — цвет прожилок, vk — их сила, thin — насколько камень просвечивает (белый — чуть-чуть, теплом в полутени)
 const SIDES2 = {
-  w: { stone: 0xd2bf9e, deep: 0x473626, dust: 0xbfae8c, edge: 0xffefd4, gild: 0xa56a20, vein: 0x8d7a66, vk: .27, thin: .26, metal: 0, rough: .70, rim: 0xff9a45, rimK: .18, env: .5, moon: .10, lift: 1.34, face: 0, wear: .52, eye: 0xff8a26 },
-  b: { stone: 0x525d6d, deep: 0x090c13, dust: 0x656e72, edge: 0xc6d1de, gild: 0xb8803c, vein: 0xa2afc0, vk: .28, thin: 0, metal: .05, rough: .56, rim: 0xff9238, rimK: .42, moon: .62, lift: 1.33, face: 1, wear: .40, env: .9, eye: 0x3fa4ff },
+  w: { stone: 0xd2bf9e, deep: 0x473626, dust: 0xbfae8c, edge: 0xffefd4, gild: 0xa56a20, vein: 0x8d7a66, vk: .27, thin: .26, metal: 0, rough: .70, rim: 0xff9a45, rimK: .18, env: .5, moon: .10, lift: 1.41, face: 0, wear: .52, eye: 0xff8a26 },
+  b: { stone: 0x525d6d, deep: 0x090c13, dust: 0x656e72, edge: 0xc6d1de, gild: 0xb8803c, vein: 0xa2afc0, vk: .28, thin: 0, metal: .05, rough: .56, rim: 0xff9238, rimK: .42, moon: .62, lift: 1.42, face: 1, wear: .40, env: .9, eye: 0x3fa4ff },
 };
 
 function stone2(side, normal, data) {

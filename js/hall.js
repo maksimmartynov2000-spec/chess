@@ -488,6 +488,7 @@ export function buildHall(scene, tex, renderer) {
       .replace('#include <aomap_fragment>', `float lit = mix(1., mix(.84, 1.05, pool(vQ)), uPool); reflectedLight.directDiffuse *= lit; reflectedLight.directSpecular *= lit; reflectedLight.indirectDiffuse *= mix(.8, 1., lit);` + sheen); }; m.customProgramCacheKey = () => 'lunar' + rough.length; };
   // плиты местами отполированы подошвами: там размыто отражаются окно в торце и два факела по бокам. uFrom — глаз зрителя
   lunar(board.material, 'float worn = smoothstep(.47, .56, texture2D(tGrain, vQ * .061 + .37).r * .5 + texture2D(tGrain, vQ * .17).g * .5), roughnessFactor = roughness - .14 * worn;', `
+    reflectedLight.directSpecular *= 1. - .65 * smoothstep(.1, .75, uFrom.x / length(uFrom));   // смотрим с востока, навстречу луне, — чёрные плиты не должны блестеть, как белые
     if (uFine > 0.) { vec3 R = vec3(vQ.x, 0., vQ.y) - uFrom; float len = length(R), side = sign(R.z), t = (side * 27. - vQ.y) / R.z, x = abs(vQ.x + R.x * t), y = -R.y * t;
       float win = smoothstep(1., -1., x - 2.9) * smoothstep(-1., 1., y - 1.9) * smoothstep(1., -1., y - 9. + x * x * .42) * (1. - .5 * smoothstep(.5, .1, abs(x - 1.))) * step(0., t);
       vec3 r = vec3(R.x, -R.y, R.z) / len, q = cross(vec3(sign(vQ.x) * 7.4, 2.9, side * 5.6) - vec3(vQ.x, 0., vQ.y), r); float fire = exp(-dot(q, q) * 1.1), g = 1. + R.y / len;
