@@ -447,7 +447,7 @@ export function buildHall(scene, tex, renderer) {
     for (const g of glows) { const dx = g[0] - x, dy = g[1] - y, dz = g[2] - z, d2 = dx * dx + dy * dy + dz * dz, d = Math.sqrt(d2) || 1; const f = 1 + d2 / (g[4] * g[4]); c += GLOW * g[3] * Math.max(0, ((nx * dx + ny * dy + nz * dz) / d + .3) / 1.3) / (f * f); }
     for (const f of torches) { const dx = f.p.x - x, dy = f.p.y + .3 - y, dz = f.p.z - z, d2 = dx * dx + dy * dy + dz * dz, d = Math.sqrt(d2) || 1; if (d < 9) w += FIRE * Math.max(0, ((nx * dx + ny * dy + nz * dz) / d + .35) / 1.35) / (1 + d2 * .75) ** 1.6; }   // тепло только рядом с огнём: камень сам холодный
     out[0] = AMB[0] * k + COOL[0] * c; out[1] = AMB[1] * k + COOL[1] * c; out[2] = AMB[2] * k + COOL[2] * c; out[3] = w / (1 + w * .85);
-    if (ny > .5 && y > 2.2) { const l = (out[0] + out[1] + out[2]) / 3 * .62; out[0] = l * 1.12; out[1] = l; out[2] = l * .92; out[3] = out[3] * .6 + .05; }   // верх капителей и полок: снизу его не видно, а в раскрытом зале он на виду. Луна до него не достаёт — камень в тени, чуть тёплый от огня внизу, а не синяя плита
+    if (ny > .5 && y > 2.2) { const l = (out[0] + out[1] + out[2]) / 3 * .62; out[0] = l * 1.12; out[1] = l; out[2] = l * .92; out[3] = out[3] * .30 + .03; }   // верх капителей и полок: снизу его не видно, а в раскрытом зале он на виду. Луна до него не достаёт — камень в тени, чуть тёплый от огня внизу, а не синяя плита
   };
 
   const gaze = new V3(0, 9, 9), open = { value: [0, 1, 9, 0] }, eye = { value: [0, 1, 1, 0] }, deep = { value: BEND.tall.slice() };
