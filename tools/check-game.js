@@ -165,6 +165,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
         ['с шахом', 'e2e4 e7e5 g1f3 a7a6 f3e5 b7b6 f1c4 h7h6 c4f7', 2],
         ['жертва: конь берёт защищённую пешку', 'd2d4 d7d5 c2c4 d5c4 g1f3 b7b5 f3e5 c7c6 e5c6', 1],
         ['конь берёт пешку даром', 'd2d4 d7d5 c2c4 d5c4 b1a3 a7a6 a3c4 h7h6 c4e5 h6h5 e5f3 e7e5 f3e5', 0],
+        ['на проходе', 'h2h4 g7g5 h4g5 a7a6 e2e4 a6a5 e4e5 d7d5 e5d6', 1],
         ['ладья берёт ладью', 'a2a4 b7b5 a4b5 a7a6 b5a6 g7g6 a1a5 h7h6 b1c3 h8h7 a5h5 h7g7 h5h6 g7h7 h6h7', 2],
       ].map(([t, l, want]) => { __app.put({ ...__app.game, moves: l.split(' ') }); const c = __app.chess, h = c.history({ verbose: true }), m = h[h.length - 1]; return [t, m.san, __app.weight(m), want, h.length === l.split(' ').length]; }));
       for (const [t, san, got, want, all] of r) h.ok(got === want && all, `${t} (${san}) — ${['коротко', 'целиком', 'всегда целиком'][got]}${all ? '' : ', ходы не те'}`);
@@ -266,6 +267,17 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
     }],
     ['Пат', { moves: 'e2e3 a7a5 d1h5 a8a6 h5a5 h7h5 h2h4 a6h6 a5c7 f7f6 c7d7 e8f7 d7b7 d8d3 b7b8 d3h7 b8c8 f7g6'.split(' '), set: { effects: 'fast' } }, async (h) => {
       await h.p.evaluate(() => { __app.go('c8e6'); }); h.ok(await h.until("document.querySelector('#dlgEnd').open"), 'пат замечен'); h.ok(await h.text('#hEnd') === 'Ничья' && /Пат/.test(await h.text('#endText')), await h.text('#endText'));
+    }],
+    ['Сдались и передумали', { moves: 'e2e4 e7e5 g1f3'.split(' '), mode: 'bot', bot: 'garda' }, async (h) => {
+      const end = "document.querySelector('#dlgEnd').open";
+      await h.menu('#resign'); await h.p.click('#quit'); await h.until(end); h.ok(await h.p.evaluate(() => __app.game.over === 'w'), 'сдались, пока соперник думал'); await h.p.click('#dlgEnd [data-close]'); await h.p.waitForTimeout(80); await h.same('осматриваем доску — король снова на месте');
+      await h.p.click('#undo'); h.ok(await h.p.evaluate(() => !__app.game.over && __app.game.u && __app.game.moves.slice(0, 3).join(' ') === 'e2e4 e7e5 g1f3'), 'отменили сдачу — все ходы целы, партия идёт'); h.ok(await h.until('__app.game.moves.length === 4 && __app.idle'), 'соперник додумал свой ход'); await h.pump(); await h.same('доска верная');
+      h.ok((await h.p.evaluate(() => __app.score())).garda.join() === '0,0,1', 'итог в счёте прежний и не удвоился');
+    }],
+    ['Своя сторона всегда снизу', { moves: 'e2e4 e7e5 g1f3 b8c6'.split(' '), mode: 'bot', bot: 'garda' }, async (h) => { // закрутили доску — «Обычный вид» возвращает к своим
+      const down = () => h.p.evaluate(() => Math.cos(__app.stage.az) > .99);
+      for (const az of [1.9, 3.1, -2.2]) { await h.p.evaluate((az) => { const s = __app.stage; s.setView({ az, pol: s.pol, zoom: 1 }); s.onView && s.onView(); s.step(1 / 30); }, az); await h.menu('#view'); h.ok(await h.until('__app.stage.isHome && !__app.stage.moving') && await down(), `повернули на ${az} — свои снова внизу`); }
+      await h.p.evaluate(() => { __app.put({ ...__app.game, mode: 'friend', moves: ['e2e4'] }); __app.stage.look({ az: Math.PI, sec: 0 }); }); await h.p.evaluate(() => { __app.stage.onView(); }); h.ok(await h.text('#foeName') === 'Белые' && /Ход: чёрные/.test(await h.text('#status')), 'вдвоём доска повернулась — сверху подписаны белые');
     }],
     ['Повторение позиции', { moves: 'g1f3 g8f6 f3g1 f6g8 g1f3 g8f6 f3g1'.split(' '), set: { effects: 'off' } }, async (h) => {
       await h.p.evaluate(() => { __app.go('f6g8'); }); h.ok(await h.until("document.querySelector('#dlgEnd').open"), 'троекратное повторение — ничья'); h.ok(/трижды/.test(await h.text('#endText')), await h.text('#endText')); await h.same('без разрушения тоже всё на местах');
