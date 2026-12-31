@@ -72,6 +72,18 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       const box = await h.p.evaluate(() => { const s = __app.stage, t = document.querySelector('#top').getBoundingClientRect().bottom, b = document.querySelector('#bottom').getBoundingClientRect().top; return ['a1', 'h1', 'a8', 'h8'].map((q) => s.screen(q, 0)).every(([x, y]) => x > 0 && x < innerWidth && y > t && y < b); });
       h.ok(box, 'доска целиком между именем и кнопками');
     }],
+    // остальные случаи двигают время сами, а здесь кадры идут, как у человека: сцена остановилась, сделали ход — он показан до конца, сцена снова остановилась
+    ...['off', 'on'].map((eco) => [`кадры идут сами: экономный режим ${eco === 'on' ? 'включён' : 'выключен'}`, { moves: ['e2e4'], set: { eco } }, async (h) => {
+      const run = (uci, how) => h.p.evaluate(async ([u, how]) => {
+        const s = __app.stage, nap = (ms) => new Promise((r) => setTimeout(r, ms)), rest = async () => { for (let i = 0; i < 150 && s.raf; i++) await nap(100); return !s.raf; };
+        s.manual = false; s.wake(); const o = { calm: await rest() }, step = s.step.bind(s), at = []; s.step = (t) => { at.push(performance.now()); return step(t); };
+        if (how === 'hide') { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); s.wake(); await nap(200); delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange')); await nap(300); o.back = at.length; }
+        let done = false; __app.go(u).then(() => { done = true; }); for (let i = 0; i < 200 && !done; i++) await nap(100);
+        const gap = at.slice(1).map((t, i) => t - at[i]).sort((a, b) => a - b); o.done = done; o.frames = at.length; o.gap = gap[gap.length >> 1]; o.end = await rest(); s.step = step; return o;
+      }, [uci, how]);
+      const a = await run('e7e5'); h.ok(a.calm && a.done && a.end && a.frames > 8, `сцена стояла, сделали ход — показан, сцена снова встала: ${JSON.stringify(a)}`); if (eco === 'on') h.ok(a.gap > 28, `не чаще 30 кадров в секунду: ${Math.round(a.gap)} мс`); await h.same('фигуры на местах');
+      const b = await run('g1f3', 'hide'); h.ok(b.back > 0 && b.done && b.end, `свернули и вернулись — рисует и ходит: ${JSON.stringify(b)}`); await h.same('фигуры на местах');
+    }]),
     ['Ход касанием и отмена', { moves: [], mode: 'bot' }, async (h) => {
       await h.move('e2', 'e4'); h.ok(await h.until('__app.game.moves.length === 2 && __app.idle'), 'сходили e4, Фитиль ответил'); await h.same('статуи на местах'); await h.shot('play');
       await h.p.click('#undo'); await h.pump(); h.ok(await h.moves() === '', 'отмена вернула оба хода'); await h.same('статуи вернулись');
