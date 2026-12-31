@@ -277,7 +277,7 @@ let press = { t: 0, up: 0, board: false, out: false }, opened = 0;
 addEventListener('pointerdown', (e) => { press = { t: performance.now(), up: 0, board: e.target.id === 'hall', out: e.target.nodeName === 'DIALOG' }; }, true);
 addEventListener('pointerup', () => { press.up = performance.now(); }, true);
 addEventListener('click', (e) => { if (e.detail && press.t < opened && performance.now() - press.up < 700) { e.stopPropagation(); e.preventDefault(); } }, true); // detail 0 — с клавиатуры; давно не касались — нажал голосовой помощник
-const open_ = (id) => { const d = $(id); if (!d.open) { opened = performance.now() + (press.board ? 350 : 0); d.showModal(); } };
+const open_ = (id) => { const d = $(id); if (!d.open) { const now = performance.now(); opened = now + (press.board && (!press.up || now - press.up < 400) ? 350 : 0); d.showModal(); } };
 document.querySelectorAll('dialog').forEach((d) => {
   d.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => d.close()));
   d.addEventListener('click', (e) => { if (e.target === d && press.out) { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } });

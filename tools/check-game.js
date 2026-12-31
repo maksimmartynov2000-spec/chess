@@ -136,7 +136,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       h.ok(await h.p.evaluate(() => document.querySelectorAll('#foeWon .ic, #myWon .ic').length) === 6, 'шесть сбитых показаны'); h.ok(await h.p.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), a = r('#foeWon'), t = r('#top'), b = r('#myWon'); return a.height < 40 && b.height < 40 && a.right < innerWidth - 10 && a.top >= t.top && b.right < innerWidth - 10 && __app.stage.inset.top < r('#foeFace').bottom + 10; }), 'взятые — одним рядом, доску не сдвигают'); await h.shot('taken');
     }],
     // Всё, что делает палец, — настоящим касанием: после него браузер шлёт ещё и click, вызов функции этого не заметит
-    ...[['белые', 'h2h4 g7g5 h4g5 h7h6 g5h6 g8f6 h6h7 h8g8', 'h7', 'h8', 'g8', 'QRBN'], ['чёрные', 'a2a3 h7h5 g2g4 h5g4 h2h3 g4h3 g1f3 h3h2 h1g1', 'h2', 'h1', 'g1', 'qrbn']].map(([who, moves, from, step, take, all]) => [`Превращение настоящим касанием: ${who}`, { moves: moves.split(' '), set: { spin: 'off', kino: 'off' } }, async (h) => {
+    ...[['белые', 393, 852, 'h2h4 g7g5 h4g5 h7h6 g5h6 g8f6 h6h7 h8g8', 'h7', 'h8', 'g8', 'QRBN'], ['чёрные', 393, 852, 'a2a3 h7h5 g2g4 h5g4 h2h3 g4h3 g1f3 h3h2 h1g1', 'h2', 'h1', 'g1', 'qrbn'], ['белые, 320×640', 320, 640, 'h2h4 g7g5 h4g5 h7h6 g5h6 g8f6 h6h7 h8g8', 'h7', 'h8', 'g8', 'QRBN'], ['чёрные, лёжа 667×375', 667, 375, 'a2a3 h7h5 g2g4 h5g4 h2h3 g4h3 g1f3 h3h2 h1g1', 'h2', 'h1', 'g1', 'qrbn']].map(([who, w, H, moves, from, step, take, all]) => [`Превращение настоящим касанием: ${who}`, { moves: moves.split(' '), set: { spin: 'off', kino: 'off' }, w, h: H }, async (h) => {
       const c = await h.p.context().newCDPSession(h.p), n = moves.split(' ').length, open = () => h.p.evaluate(() => document.querySelector('#dlgPromo').open), at = (q, y) => h.p.evaluate(([q, y]) => __app.stage.screen(q, y), [q, y]);
       const HOW = {
         касание: async (x, y) => h.p.touchscreen.tap(x, y), мышь: async (x, y) => h.p.mouse.click(x, y), двойное: async (x, y) => { await h.p.touchscreen.tap(x, y); await h.p.touchscreen.tap(x, y); },
@@ -151,7 +151,13 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
           await h.pump(); const got = await h.p.evaluate((q) => { const p = __app.chess.get(q); return p && (p.color === 'w' ? p.type.toUpperCase() : p.type); }, to);
           h.ok(ok && got === all[i], `${view}, ${how}: ${to === take ? 'со взятием' : 'вперёд'} — ${got}`); if (got === all[i]) { await h.p.click('#undo'); await h.pump(); }
         } }
-      await h.p.evaluate(VIEW.обычный); await pick(); await h.p.touchscreen.tap(...await at(take, .2)); await h.p.waitForTimeout(600); await h.p.touchscreen.tap(20, 60); await h.p.waitForTimeout(100); h.ok(!(await open()) && await h.p.evaluate((n) => __app.game.moves.length === n, n), 'касание мимо окна его закрывает, хода нет');
+      await h.p.evaluate(VIEW.обычный); await h.p.evaluate(() => { for (let i = 0; i < 40; i++) __app.stage.step(1 / 30); });
+      for (const how of Object.keys(HOW)) { // клетка — ровно под кнопкой фигуры: то же касание не должно её нажать
+        await pick(); const [x, y] = await at(take, .2); await h.p.evaluate(([x, y]) => { const d = document.querySelector('#dlgPromo'); d.style.transform = ''; d.showModal(); const b = d.querySelector('[data-k="n"]').getBoundingClientRect(); d.close(); d.style.transform = `translate(${x - b.left - b.width / 2}px, ${y - b.top - b.height / 2}px)`; }, [x, y]);
+        await HOW[how](x, y); await h.p.waitForTimeout(500); const v = await h.p.evaluate(([x, y]) => { const b = document.elementFromPoint(x, y).closest('[data-k]'); return [b && b.dataset.k, document.querySelector('#dlgPromo').open, __app.game.moves.length]; }, [x, y]);
+        h.ok(v.join() === `n,true,${n}`, `${how}, клетка под кнопкой «конь»: окно ждёт, ничего не выбрано — ${v}`); await h.p.keyboard.press('Escape'); await h.p.evaluate(() => { document.querySelector('#dlgPromo').style.transform = ''; }); await h.p.waitForTimeout(60);
+      }
+      await pick(); await h.p.touchscreen.tap(...await at(take, .2)); await h.p.waitForTimeout(600); await h.p.touchscreen.tap(8, 8); await h.p.waitForTimeout(100); h.ok(!(await open()) && await h.p.evaluate((n) => __app.game.moves.length === n, n), 'касание мимо окна его закрывает, хода нет');
       await h.same('статуи на местах');
     }]),
     ['После мата касание доски не начинает новую партию', { moves: 'f2f3 e7e5 g2g4 d8h4'.split(' '), set: { spin: 'off' } }, async (h) => {
