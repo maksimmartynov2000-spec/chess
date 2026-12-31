@@ -123,7 +123,7 @@ export class Film {
     else { const hop = this.p.kind === 'n', c = this.met ? 1 : clamp(1 - Math.hypot(P.x - this.stand.x, P.z - this.stand.z) / (hop ? 1.7 : 3.2), 0, 1); want.copy(P).setY(this.mid.y + (hop ? P.y * .6 : 0)).lerp(this.mid, ease(c)); } // за рыцарем камера следит на взлёте, после лица жертвы — сразу на обоих
     if (this.near !== this.close) this.near = this.close + (this.near - this.close) * Math.exp(-dt * 3.2);
     if (this.near > .001) want.lerp((this.head || (this.head = new V3())).copy(P).setY(this.p.K.height * .70), ease(this.near));
-    this.tgt.lerp(want, 1 - Math.exp(-dt * 7));
+    this.tgt.lerp(want, 1 - Math.exp(-dt * (this.quiet ? 7 : lerp(7, 18, clamp(Math.hypot(P.x - this.stand.x, P.z - this.stand.z) / 2, 0, 1))))); // далеко идёт быстро — камера не отстаёт
     this.veil(dt);
     if (this.k === 0 && !this.goal && !this.fade) { this.over = true; for (const q of this.stage.all) this.stage.unveil(q); this.ends.forEach((r) => r()); }
   }

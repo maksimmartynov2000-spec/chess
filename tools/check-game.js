@@ -273,7 +273,8 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       const w = await shows({ one: true, still: true }); h.ok(w.every((r) => r.a === 0 && r.b === 0 && r.face === 0 && r.back), '«Уменьшение движения» — никто не оживает'); await h.same('статуи на местах');
     }]),
     ...[['bk', 'слон и король'], ['n', 'рыцарь'], ['prq', 'пешка, ладья, королева']].map(([who, names]) => ['не задевает соседей: ' + names, { moves: [], set: { spin: 'off', kino: 'hits' } }, async (h) => {
-      // жертва и нападающий тесно окружены пешками; в каждом кадре — вершины нападающего против их вершин по сетке 5 сотых клетки. Растворившиеся не в счёт
+      // жертва и нападающий тесно окружены пешками; в каждом кадре — вершины нападающего против их вершин по сетке 5 сотых клетки. Растворившиеся не в счёт.
+      // Подставки — кругами: по диагонали между двумя статуями проход на сантиметр уже их, поэтому допуск 0,03
       const bad = await h.p.evaluate(async (who) => {
         const s = __app.stage, home = Object.fromEntries([...s.pieces].map(([q, p]) => [q, p.id])), V3 = s.camera.position.constructor, o = new V3(), out = [], F = 'abcdefgh', key = () => `${Math.floor(o.x * 20)},${Math.floor(o.y * 20)},${Math.floor(o.z * 20)}`;
         const all = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]], D = { p: [[1, 1], [-1, 1]], n: [[1, 2], [2, 1], [2, -1], [1, -2], [-1, -2], [-2, -1], [-2, 1], [-1, 2]], r: all.filter(([x, y]) => !(x * y)), b: all.filter(([x, y]) => x * y) };
@@ -285,7 +286,8 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
           s.play({ from: sq(a), to: sq(v), capture: sq(v) }).then(() => { done = true; }); await new Promise((q) => setTimeout(q));
           for (let t = 0; t < 10 && !(done && !s.film); t += 1 / 15) {
             s.step(1 / 15); P.g.updateMatrixWorld(); const pos = s.shape(P.K, P.ang || P.K.bend.J.map(() => 0), 0, P.K.n, 2, new Float32Array(Math.ceil(P.K.n / 2) * 3), 0), n = {};
-            for (let i = 0; i < pos.length; i += 3) { P.g.localToWorld(o.fromArray(pos, i)); const k = grid.get(key()); if (k && !(s.pieces.get(k).seen < .3)) n[k] = (n[k] || 0) + 1; } for (const k in n) if (n[k] > 3) hits[k] = Math.max(hits[k] || 0, n[k]); await new Promise((q) => setTimeout(q));
+            for (let i = 0; i < pos.length; i += 3) { P.g.localToWorld(o.fromArray(pos, i)); if (o.y < P.g.position.y + .14) continue; const k = grid.get(key()); if (k && !s.brushed.has(s.pieces.get(k))) n[k] = (n[k] || 0) + 1; } for (const k in n) if (n[k] > 3) hits[k] = Math.max(hits[k] || 0, n[k]);
+            for (const k of N) { const q = s.pieces.get(k), g = P.g.position, d = P.K.radius + q.K.radius - Math.hypot(g.x - q.g.position.x, g.z - q.g.position.z); if (d > .03 && g.y < .14 && !s.brushed.has(q)) hits[k + ' подставка'] = +d.toFixed(2); } await new Promise((q) => setTimeout(q));
           }
           for (const k in hits) out.push(`${A} ${sq(a)}${sq(v)}: ${k}, ${hits[k]}`); if ([...s.all].some((x) => !x.g.visible || !x.mesh.visible || x.veil)) out.push(`${A} ${sq(a)}${sq(v)}: сосед не вернулся`); for (let i = 0; i < 40; i++) s.step(1 / 20);
         }
