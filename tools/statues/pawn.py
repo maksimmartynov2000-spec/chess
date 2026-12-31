@@ -658,7 +658,7 @@ def relief(P, pid, par, B, M, Fr, Bt):
 def straps(P, pid, M, h, br, calm, dark):
     """Перевязь от правого плеча к левому бедру и ремень ей навстречу: петли вокруг груди, на спине сходятся под круглой бляхой. Край оплечья — кантом.
     Дополняет высоту, бронзу, спокойствие и тень на месте, возвращает новое золото и место под бляхой."""
-    was = br.copy()
+    was, low = br.copy(), h.copy()
     m = np.flatnonzero(np.isin(pid, [PID['gamb'], PID['coif']]) & (P[:, 2] < M['neck'] + .012) & (P[:, 2] > M['waist'] - .004))
     x, y, z = P[m].T; ja, jb = jag(P[m], .006); x = x + ja; z = z + jb      # рука резчика: края ремней не по линейке
     # край оплечья — кант в бронзе
@@ -686,7 +686,7 @@ def straps(P, pid, M, h, br, calm, dark):
     h[m] = np.where(on, .0060 + .0040 * np.maximum(ring, mid), h[m]); br[m] = np.where(on, np.maximum(smooth(ring, .2, .5), smooth(mid, .2, .5)), br[m])
     dark[m] = np.where(on, 1 - br[m], dark[m])
     w = np.zeros((3, len(P))); w[0, m], w[1, m], w[2, m] = back * smooth(.046 - rho, 0, .006), x, z      # под бляхой край оплечья сглажен
-    return br * (br > was), [tuple(w)]
+    return br * (br > was), [(*w, h - low)]
 
 
 def bake():
@@ -696,7 +696,7 @@ def bake():
     h, br, calm, shade, gild, flats = relief(P, pid, G['par'], B, M, need('frames'), need('belt'))
     skin = pid == PID['skin']
     Mp = bake_maps(iron(G, flats, .9), need('solid')['d'], h, br, calm, lone=need('solid')['body'], ped=pid == PID['ped'], skin=skin, bright=np.zeros(len(pid), bool), hair=pid == PID['coif'],
-                     worn=[pid == PID['gamb'], pid == PID['shield']], face=skin & (P[:, 2] > M['neck'] + .02), seed=17)
+                     worn=[pid == PID['gamb'], pid == PID['shield']], face=skin & (P[:, 2] > M['neck'] + .02), seed=17, signs=flats[0][3])
     mask, hit = G['mask'], G['hit']; d = Mp['d'].astype(np.float32)
 
     def put(ch, fn):
@@ -705,7 +705,7 @@ def bake():
     put(0, lambda r: r * (1 - .5 * shade * hit))                    # тень под краем оплечья — прямо в карту тени
     near = (pid == PID['coif']) & (P[:, 1] > M['hyc'] - .01) & (P[:, 2] > M['neck'] - .01)
     put(2, lambda e: np.where(near & (e > 127.5), 127.5 + (e - 127.5) * .2, e))       # кольчуга вокруг лица: стёртые рёбра колец не белеют, иначе это борода
-    return tint({'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}, G, (flats[0][0] * shade - gild) * hit, flats, keep=.25)
+    return tint({'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}, G, (flats[0][0] * shade - gild) * hit, flats, keep=.25, deep=.24)
 
 
 def grow(P):

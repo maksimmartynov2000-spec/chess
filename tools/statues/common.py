@@ -1311,8 +1311,8 @@ class Back:
         h[self.on] = np.where(self.clear, 0, h[self.on]) + self.h
         br[self.on] = np.maximum(np.where(self.clear, 0, br[self.on]), self.gold)
         tone[self.on] = self.dark * (1 - smooth(self.gold, .2, .6)) - self.gold
-        w, u, v = np.zeros((3, len(h))); w[self.on], u[self.on], v[self.on] = self.flat, self.x, self.z
-        return [(w, u, v)]
+        w, u, v, s = np.zeros((4, len(h))); w[self.on], u[self.on], v[self.on] = self.flat, self.x, self.z; s[self.on] = self.h * (np.maximum(self.gold, self.dark) > 0)
+        return [(w, u, v, s)]
 
 
 def jag(P, amp=.0085):
@@ -1324,21 +1324,21 @@ IRON = .60                         # насколько складки разг�
 
 
 def iron(G, flats, k=IRON):
-    """Приглушить складки под крупным знаком: он вырезан по ткани, складка идёт сквозь него, но не режет его пополам. flats — список (вес 0…1, место поперёк, место вдоль):
+    """Приглушить складки под крупным знаком: он вырезан по ткани, складка идёт сквозь него, но не режет его пополам. flats — список (вес 0…1, место поперёк, место вдоль, высота знаков для bake_maps):
     нормали там тянутся к ровной поверхности. Сама форма прежняя."""
     N = G['N'].astype(np.float64).copy(); k_ = k
-    for w, u, v in flats:
+    for w, u, v, *_ in flats:
         m = np.flatnonzero((w > 0) & G['hit']); u, v, w = u[m], v[m], w[m]; k = w > .4
         A = np.stack([np.ones(len(m)), u, v, u * u, v * v, u * v], 1)
         M = unit(A @ np.linalg.lstsq(A[k], N[m][k], rcond=None)[0]); w = k_ * w[:, None]; N[m] = unit(N[m] * (1 - w) + M * w)
     return {**{k: G[k] for k in G}, 'N': N}
 
 
-def tint(M, G, tone, flats=(), k=GROUND, keep=.65):
+def tint(M, G, tone, flats=(), k=GROUND, keep=.65, deep=.08):
     """Поправить карту тени, бронзы и рёбер под крупный узор, чтобы он был резьбой, а не наклейкой. tone по точкам: 1 — тёмное поле под золотом, −1 — само золото.
     На выступах золото стёрто до камня — пятнами, в углублениях и по краям темнее и грязнее, тень складок проходит сквозь него. В тёмном поле есть капля
     бронзы, невидимая вблизи (порог в js/stone.js — 0,16, заметно с 0,25): издали, где карта уменьшена, поле и мелкие детали сливаются в одно тёплое пятно и не рябят."""
-    # keep — сколько тени остаётся под крупным знаком: у складок ткани много, у кованой бляхи поверх лат мало
+    # keep — сколько тени остаётся под крупным знаком: у складок ткани много, у кованой бляхи поверх лат мало; deep — насколько поле под ним темнее обычного
     mask = G['mask']; d = M['d'].astype(np.float32); P = d[mask]; dark, gold = np.clip(tone, 0, 1), np.clip(-tone, 0, 1)
 
     def soft(a, s):
@@ -1353,10 +1353,11 @@ def tint(M, G, tone, flats=(), k=GROUND, keep=.65):
     soot = np.clip(.8 * pit + .5 * rim + .35 * smooth(big + .5 * (small - .5), .46, .26), 0, 1)
     shine = gd * np.maximum(crest, .75 * smooth(soft(gold, 3.0)[m], .75, .98) * smooth(big + .35 * (small - .5), .22, .62)) * (1 - smooth(worn, .02, .25)) * (1 - soot) * (.4 + .6 * wide)      # где не стёрто и чисто — полировка: издали это тёплый блик
     lift = np.zeros(len(m))
-    for w, _, _ in flats:
+    for w, *_ in flats:
         lift = np.maximum(lift, w[m])
+    e = e + (np.clip(e, .39, .59) - e) * lift * (1 - keep) * (gd < .5)
     r = 1 - (1 - r) * (1 - (1 - keep) * lift)                        # складка под знаком видна, но не чёрная
-    r = np.where(gd > 0, (r + (1 - (1 - r) * .55 - r) * gd) * (1 - .45 * soot * gd), r * (1 - k * dk)) * (1 - .75 * foot) * (1 - .10 * worn)
+    r = np.where(gd > 0, (r + (1 - (1 - r) * .55 - r) * gd) * (1 - .45 * soot * gd), r * (1 - (k + deep * lift) * dk)) * (1 - .75 * foot) * (1 - .10 * worn)
     b = np.maximum(b, gd * (.60 + .40 * b / .8) * .84 * smooth(b * 255, 18, 60))
     b = np.where(gd > .5, b * (1 - .70 * worn) + (.97 - b) * shine, np.maximum(b, .22 * smooth(dk, .45, .8)))
     e = np.where(gd > 0, e + (np.minimum(e, .62 + .06 * crest) - e) * gd, e - np.maximum(e - .46, 0) * np.minimum(foot * 2.5, 1))
@@ -1786,12 +1787,14 @@ def stone_marks(P, N, cur, part, seed, cracks=3, chips=3):
     return h
 
 
-def bake_maps(G, S, h, br, calm, ped, skin, bright, hair, worn=(), face=None, seed=7, blend=.006, lone=None):
+def bake_maps(G, S, h, br, calm, ped, skin, bright, hair, worn=(), face=None, seed=7, blend=.006, lone=None, signs=None):
     """Карты по точкам bake_places: нормали с резьбой и следами камня (оси игры); тень в складках, бронза, рёбра и ямки.
     h — высота резьбы (в единицах статуи), br — доля бронзы, calm — спокойствие камня (1 — гладко, как кожа; 0 — весь мелкий рельеф).
     Отметки точек: ped — постамент (резец, сколы на рёбрах), skin — кожа (светлее, без стёртых рёбер и следов времени), bright — сплошная светлая бронза,
     hair — без пор и трещин; worn — список отметок частей (платье, рукава, накидка…), на каждую ложатся 2–3 тонкие трещины и 2–3 скола на кромках;
     lone — поле тела без руки с оружием: постамент темнеет только от него, иначе под поднятым посохом остаётся чёрное пятно.
+    signs — высота крупных знаков и кайм, уже вошедшая в h: широкая тень вокруг них не считается — она размывается по карте и рвётся на границах лоскутов
+    острыми гранями; подножие знака темнит tint.
     face — лицо: полки, глядящие вверх (нижняя губа, веки), приглушены, иначе свет сверху рисует на них белую черту.
     Возвращает n (нормали) и d, обе uint8, строка 0 — низ карты. В d: R — тень; G — бронза от 0,16 и выше (светлая — от 0,86), на коже ровно 0,10
     (по этой метке js/stone.js вдвое ослабляет зерно), на остальном камне 0; B — рёбра выше 0,5 и ямки ниже."""
@@ -1828,7 +1831,8 @@ def bake_maps(G, S, h, br, calm, ped, skin, bright, hair, worn=(), face=None, se
     if lone is not None:
         ao[ped] = ambient(g, lone, P[ped], N[ped])
     fine = (hm - blur_map(hm, mask, 2.5))[mask]                    # мелкий рельеф: выступ — плюс
-    wide = (hm - blur_map(hm, mask, 9.0))[mask]
+    hw = hm if signs is None else full(h - np.where(hit, signs, 0))
+    wide = (hw - blur_map(hw, mask, 9.0))[mask]
     cav = np.clip(1 - .55 * smooth(-wide, .0002, .0018), 0, 1)
     ao = np.clip(ao, 0, 1) ** 1.1 * cav
     ao = np.where(skin, 1 - (1 - ao) * .55, ao)                     # лицо и кисти светлее: тень под короной и волосами их не глушит
