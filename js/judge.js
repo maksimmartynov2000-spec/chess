@@ -225,7 +225,7 @@ const RU = { p: '', n: 'К', b: 'С', r: 'Л', q: 'Ф', k: 'Кр' }, ruSan = (m)
 // Причина не доказана: говорим только то, что видно на доске, — ответ соперника и, если фигур к спокойному концу варианта стало меньше, а при лучшем ходе не стало, чего не хватит
 function tale(fen, Q, line, best) {
   const u = line.pv[1], x = u && find(Q, u); if (!x) return null; const y = Q.move({ from: x.from, to: x.to, promotion: x.up || undefined }), first = `Соперник ответит ${ruSan(y)}${Q.isCheckmate() ? ' и поставит мат' : Q.isCheck() ? ' с шахом' : ''}`; Q.undo();
-  const calm = walk(fen, line.pv, 12).filter((w) => w.calm && w.k > 1), last = calm.filter((w) => w.k < 9).pop(), end = last && calm.find((w) => Math.abs(w.net - last.net) <= 50 && calm.every((x) => x.k < w.k || x.net <= w.net + 50)), B = walk(fen, best.pv, 8), b = B.filter((w) => w.calm).pop() || B[B.length - 1];
+  const calm = walk(fen, line.pv, 12).filter((w) => w.calm && w.k > 1), last = calm.filter((w) => w.k < 9).pop(), end = last && calm.find((w) => w.k < 9 && Math.abs(w.net - last.net) <= 50 && calm.every((x) => x.k < w.k || x.net <= w.net + 50)), B = walk(fen, best.pv, 8), b = B.filter((w) => w.calm).pop() || B[B.length - 1];
   const said = end && end.net <= -80 && b && b.net >= end.net + 80 && trade(end), n = end ? end.k >> 1 : 0, text = said ? `${first}, и ${n > 1 ? `через ${['два', 'три', 'четыре'][n - 2]} хода ` : ''}${said}` : first;
   return { x, text: text.length > 90 ? first : text, k: said && text.length <= 90 ? end.k : 0 };
 }
