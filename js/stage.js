@@ -169,10 +169,10 @@ export class Stage {
     };
     this.markKind = {
       dot: mk((x, n) => { const g = x.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n * .26); g.addColorStop(0, 'rgba(255,214,126,1)'); g.addColorStop(.56, 'rgba(246,170,50,1)'); g.addColorStop(.68, 'rgba(150,84,14,.75)'); g.addColorStop(.80, 'rgba(40,20,4,.38)'); g.addColorStop(1, 'rgba(20,10,2,0)');   /* тёмный ободок — чтобы точка читалась и в лунном пятне */ x.fillStyle = g; x.fillRect(0, 0, n, n); }, .95),
-      hit: mk((x, n) => { ringOf('rgba(255,86,48,.95)', .405, .455, 9)(x, n); }, 1),
-      sel: mk((x, n) => { x.fillStyle = 'rgba(255,196,92,.30)'; x.fillRect(4, 4, n - 8, n - 8); x.strokeStyle = 'rgba(255,214,130,.95)'; x.lineWidth = 5; x.strokeRect(6, 6, n - 12, n - 12); }, 1),
-      last: mk((x, n) => { x.fillStyle = 'rgba(232,168,58,.40)'; x.fillRect(3, 3, n - 6, n - 6); }, 1),
-      check: mk((x, n) => { const g = x.createRadialGradient(n / 2, n / 2, n * .1, n / 2, n / 2, n * .5); g.addColorStop(0, 'rgba(255,60,30,.95)'); g.addColorStop(.6, 'rgba(230,40,20,.6)'); g.addColorStop(1, 'rgba(200,20,10,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); }, 1),
+      hit: mk((x, n) => { ringOf('rgba(255,78,40,1)', .400, .457, 10)(x, n); }, 1),
+      sel: mk((x, n) => { x.fillStyle = 'rgba(255,196,92,.38)'; x.fillRect(4, 4, n - 8, n - 8); x.strokeStyle = 'rgba(255,226,146,1)'; x.lineWidth = 6.5; x.strokeRect(6, 6, n - 12, n - 12); }, 1),
+      last: mk((x, n) => { x.fillStyle = 'rgba(248,182,62,.42)'; x.fillRect(3, 3, n - 6, n - 6); x.strokeStyle = 'rgba(255,214,120,.50)'; x.lineWidth = 4; x.strokeRect(6, 6, n - 12, n - 12); }, 1),
+      check: mk((x, n) => { const g = x.createRadialGradient(n / 2, n / 2, n * .1, n / 2, n / 2, n * .5); g.addColorStop(0, 'rgba(255,60,28,1)'); g.addColorStop(.6, 'rgba(238,40,18,.74)'); g.addColorStop(1, 'rgba(200,20,10,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); }, 1),
     };
     this.marks = new T.Group(); this.scene.add(this.marks);
     // тень в месте касания: у самого края постамента плита почти чёрная, дальше быстро светлеет
