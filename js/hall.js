@@ -298,8 +298,8 @@ export function buildHall(scene, tex, renderer) {
     // луна справа от розы: тот же лист стекла, поэтому свинцовая сетка видна и на ней; кольца от середины к краю
     { const [x, y, r] = MOON_AT, seas = (t, k) => 1 - .50 * Math.max(0, Math.sin(t * 2 + 1.1)) * (1 - k) - .34 * Math.max(0, Math.cos(t * 3 - .6)) * k;
       Pt.loft([.001, .45, .8, .96, 1.06].map((k) => Array.from({ length: 24 }, (_, i) => { const t = i * Math.PI / 12; return map(x + r * k * Math.cos(t), y + r * k * Math.sin(t), -.69); })),
-        { closed: true, raw: 1, tint: [1.35, 1.44, 1.62], to: map(x, y, 30), ao: (i, j) => [1, .96, .92, .72, .12][i] * seas(j * Math.PI / 12, [0, .45, .8, 1, 1][i]), uv: (p, i, j) => { const k = [.001, .45, .8, .96, 1.06][i], t = j * Math.PI / 12, q = (y + r * k * Math.sin(t)) / 1.6; return [(x + r * k * Math.cos(t)) / 3.2, .52 + .46 * Math.abs(((q % 2) + 2) % 2 - 1)]; } });
-      halo(map, x, y, r * 6.4, r * 6.4, -.38, .24);
+        { closed: true, raw: 1, tint: [1.7, 1.9, 2.3], to: map(x, y, 30), ao: (i, j) => [1, .96, .92, .72, .12][i] * seas(j * Math.PI / 12, [0, .45, .8, 1, 1][i]), uv: (p, i, j) => { const k = [.001, .45, .8, .96, 1.06][i], t = j * Math.PI / 12, q = (y + r * k * Math.sin(t)) / 1.6; return [(x + r * k * Math.cos(t)) / 3.2, .52 + .46 * Math.abs(((q % 2) + 2) % 2 - 1)]; } });
+      halo(map, x, y, r * 7, r * 7, -.38, .36);
       for (const [u, v, q] of STARS) Pt.loft([.001, 1].map((k) => Array.from({ length: 5 }, (_, i) => map(u + q * k * Math.cos(i * 1.2566), v + q * k * Math.sin(i * 1.2566), -.69))), { closed: true, raw: 1, tint: [2.2, 2.4, 2.9], to: map(u, v, 30), ao: (i) => i ? .1 : 1, uv: () => [.40, .70] }); }
     halo(map, 0, 5.8, 7.5, 7, .5, .05 * I);
   };
