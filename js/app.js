@@ -134,11 +134,11 @@ function askPromo(c) {
   });
 }
 
-// Кто сейчас под шахом: k — клетка короля, by — кто нападает (лучше тот, кто только что пошёл), say — объявить, один раз: в кино — на лице короля, без него — после хода
+// Кто сейчас под шахом: k — клетка короля, by — кто нападает (лучше тот, кто только что пошёл), again — шахи идут подряд: был на прошлом ходу или в ответ на него, say — объявить, один раз: в кино — на лице короля, без него — после хода
 function danger() {
   if (!chess.isCheck()) return null;
   const k = chess.board().flat().find((p) => p && p.type === 'k' && p.color === chess.turn()).square, by = chess.attackers(k, other(chess.turn())), last = game.moves.at(-1).slice(2, 4); let told = false;
-  return { k, by: by.includes(last) ? last : by[0], mate: chess.isCheckmate(), say: () => { if (!told) { told = true; call('Шах'); sound.play('check'); } } };
+  return { k, by: by.includes(last) ? last : by[0], mate: chess.isCheckmate(), again: chess.history().slice(-3, -1).some((m) => m.endsWith('+')), say: () => { if (!told) { told = true; call('Шах'); sound.play('check'); } } };
 }
 
 // Сделать ход: правила и сохранение — сразу, картинка догоняет
@@ -149,7 +149,7 @@ async function go(uci) {
   const cap = m.captured ? (m.isEnPassant() ? m.to[0] + m.from[1] : m.to) : null, r = m.to[1];
   const rook = m.isKingsideCastle() ? ['h' + r, 'f' + r] : m.isQueensideCastle() ? ['a' + r, 'd' + r] : null;
   const next = nextBot(), c = danger(); // соперник думает, пока фигура идёт
-  if (stage) { stage.hurry = false; await stage.play({ from: m.from, to: m.to, capture: cap, promo: m.promotion || null, rook, check: c }); stage.hurry = false; }
+  if (stage) { stage.hurry = false; await stage.play({ from: m.from, to: m.to, capture: cap, promo: m.promotion || null, rook, check: c && (c.mate || !c.again) ? c : null }); stage.hurry = false; }
   if (g !== gen) return;
   playing = false;
   const byBot = game.mode === 'bot' && m.color !== game.me;
@@ -323,7 +323,7 @@ async function begin() {
   try {
     s = new Stage($('#hall')); s.effects = set.effects; s.kino = set.kino; s.eco = set.eco === 'on';
     s.sound = (w, k, a, v) => sound.play(w, k, a, v); s.onPick = onPick; s.still = calm;
-    s.onFilm = (k) => { const b = document.body.classList, on = k > .02; if (on !== b.contains('kino')) { b.toggle('kino', on); if (!on) $('#call').classList.remove('on'); } for (const q of ['#top', '#bottom', '#shade']) { const e = $(q).style, o = Math.max(0, 1 - 1.8 * k); e.opacity = o; e.visibility = o ? '' : 'hidden'; } }; // на время показа экран чистый
+    s.onFilm = (k) => { const b = document.body.classList, on = k > .02; if (on !== b.contains('kino')) { b.toggle('kino', on); $('#call').classList.remove('on'); } for (const q of ['#top', '#bottom', '#shade']) { const e = $(q).style, o = Math.max(0, 1 - 1.8 * k); e.opacity = o; e.visibility = o ? '' : 'hidden'; } }; // на время показа экран чистый
     await s.load((k) => { $('#load i').style.transform = `scaleX(${k})`; });
   } catch (e) {
     console.error(e); $('.intro').style.visibility = ''; $('#oops').textContent = navigator.onLine === false ? 'Нет интернета, а приложение ещё не скачалось целиком. Откройте его с интернетом один раз.' : 'Зал не открылся. Закройте приложение и откройте снова. Партия сохранена.';

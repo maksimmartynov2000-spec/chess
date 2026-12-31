@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2026-12-31·03853e32">
+<meta name="app-build" content="2026-12-31·ed1f2162">
 <meta name="app-version" content="15">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
@@ -99,9 +99,9 @@
   /* лента */
   .ribbon { position: relative; display: inline-block; background: var(--ribbon); color: var(--gold2); font-family: var(--serif); letter-spacing: .06em; text-transform: uppercase; padding: 12px 34px; clip-path: polygon(0 0, 100% 0, calc(100% - 16px) 50%, 100% 100%, 0 100%, 16px 50%); }
   .ribbon::before { content: ""; position: absolute; inset: 3px 0; border-top: 2px solid var(--gold); border-bottom: 2px solid var(--gold); }
-  #call { position: fixed; z-index: 3; left: 50%; top: 27%; transform: translate(-50%, -50%) scale(.9); font-size: 27px; opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s, top 0s .25s; white-space: nowrap; }
-  .kino #call { top: 84%; transition: opacity .25s, transform .25s; }
-  #call.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  #call { position: fixed; z-index: 3; left: 50%; top: 27%; transform: translate(-50%, -50%) scale(.9); font-size: 27px; opacity: 0; pointer-events: none; transition: opacity .15s, transform .25s, top 0s .15s; white-space: nowrap; }
+  .kino #call { top: 84%; }
+  #call.on { opacity: 1; transform: translate(-50%, -50%) scale(1); transition: opacity .25s, transform .25s; }
 
   #splash { position: fixed; inset: 0; z-index: 10; background: radial-gradient(ellipse at 50% 38%, #16234a, #070d1c 62%); display: grid; place-items: center; transition: opacity .7s; }
   #splash.go { opacity: 0; pointer-events: none; }
