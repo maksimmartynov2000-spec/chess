@@ -191,6 +191,8 @@ export class Film {
   back() { if (!this.look) return; if (!this.look.wake && this.p.kind === 'n') { this.met = true; this.tgt.copy(this.mid); this.room = this.both(); this.hold_(this.tgt, this.p.g.position); } this.look = null; this.p.g.visible = true; this.veil(9); }
 
   stop(fast) { if (!this.solo) this.back(); if (this.goal && this.k) this.ahead = ease(Math.min(1, this.k * 1.9)) / ease(this.k); this.goal = 0; if (fast) this.out = Math.min(this.out, .28); }
+  // Через сколько погаснет прежняя картинка и покажется новый кадр
+  get blink() { return this.k === 1 ? 0 : (1 - this.fade) * .16 + .01; }
   // Насколько убраны панели: в коротком показе они остаются
   get bars() { return this.board ? (this.prev && !this.prev.board ? this.prev.k : 0) : null; }
   done() { return new Promise((r) => { if (this.over) r(); else this.ends.push(r); }); }
@@ -202,7 +204,7 @@ export class Film {
     if (!this.cut) this.fade = Math.max(0, this.fade - dt / .26);
     if (!this.cut) this.k = clamp(this.k + (this.goal ? dt / this.in : -dt / this.out), 0, 1);
     else if (this.k !== this.goal) { this.fade = Math.min(1, this.fade + dt / .16); if (this.fade === 1) { this.k = this.goal; this.veil(9); if (!this.k) this.rest(); } } // погасили, сменили кадр, проявили
-    else this.fade = Math.max(0, this.fade - dt / .26);
+    else this.fade = Math.max(0, this.fade - dt / (this.solo && this.brisk && !this.goal ? .18 : .26)); // к доске — быстрее: её и ждут
     const P = this.p.g.position, want = this.want || (this.want = new V3());
     if (this.soon && !this.goal && (this.k < .4 || this.fade === 1)) { this.soon(); this.soon = null; }
     if (this.solo) want.copy(this.tgt); else if (this.board) want.copy(this.mid); else if (this.quiet) want.copy(P).setY(.55);
