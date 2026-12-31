@@ -430,7 +430,7 @@ export function buildHall(scene, tex, renderer) {
     const ax = Math.abs(x), az = Math.abs(z);
     let k = az > CROSS + .3 ? mix(.8, .5, sm(az, 8, 26)) * (ax > ARM.face + .5 ? .55 : 1) : ax > NAVE + .2 ? .5 : 1;
     k *= mix(1, .7, sm(y, 7, 18)) * (.68 + .32 * ny);
-    const lid = ny > .5 && y > 2.2 ? .3 : 1; k *= lid;   // верх капителей и полок: снизу его не видно, а в раскрытом зале он светился бы плоским пятном
+    const lid = ny > .5 && y > 2.2 ? .58 : 1; k *= lid;   // верх капителей и полок: снизу его не видно, а в раскрытом зале он светился бы плоским пятном
     let c = 0, w = 0;
     for (const m of moons) {
       const p = m.ax ? z : x, D = m.D, t = (p - m.at) / D[m.ax]; if (t <= .05) continue;
