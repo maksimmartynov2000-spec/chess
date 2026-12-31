@@ -289,7 +289,7 @@ export function buildHall(scene, tex, renderer) {
     // луна за правым проёмом: тот же лист стекла, поэтому свинцовая сетка видна и на ней; кольца от середины к краю
     { const [x, y, r] = MOON_AT, seas = (t, k) => 1 - .50 * Math.max(0, Math.sin(t * 2 + 1.1)) * (1 - k) - .34 * Math.max(0, Math.cos(t * 3 - .6)) * k;
       Pt.loft([.001, .45, .8, .96, 1.06].map((k) => Array.from({ length: 24 }, (_, i) => { const t = i * Math.PI / 12; return map(x + r * k * Math.cos(t), y + r * k * Math.sin(t), -.69); })),
-        { closed: true, raw: 1, tint: [.50, .57, .64], to: map(x, y, 30), ao: (i, j) => [1, .96, .92, .72, .12][i] * seas(j * Math.PI / 12, [0, .45, .8, 1, 1][i]), uv: (p, i, j) => { const k = [.001, .45, .8, .96, 1.06][i], t = j * Math.PI / 12, q = (y + r * k * Math.sin(t)) / 1.6; return [(x + r * k * Math.cos(t)) / 3.2, .52 + .46 * Math.abs(((q % 2) + 2) % 2 - 1)]; } });
+        { closed: true, raw: 1, tint: [.60, .62, .78], to: map(x, y, 30), ao: (i, j) => [1, .96, .92, .72, .12][i] * seas(j * Math.PI / 12, [0, .45, .8, 1, 1][i]), uv: (p, i, j) => { const k = [.001, .45, .8, .96, 1.06][i], t = j * Math.PI / 12, q = (y + r * k * Math.sin(t)) / 1.6; return [(x + r * k * Math.cos(t)) / 3.2, .52 + .46 * Math.abs(((q % 2) + 2) % 2 - 1)]; } });
       halo(map, x, y, r * 4.6, r * 4.6, -.38, .13); }
     halo(map, 0, 5.8, 7.5, 7, .5, .05 * I);
   };
@@ -481,7 +481,7 @@ export function buildHall(scene, tex, renderer) {
     { vec3 R = vec3(vQ.x, 0., vQ.y) - uFrom; float len = length(R), side = sign(R.z), t = (side * 27. - vQ.y) / R.z, x = abs(vQ.x + R.x * t), y = -R.y * t;
       float win = smoothstep(1., -1., x - 2.9) * smoothstep(-1., 1., y - 1.9) * smoothstep(1., -1., y - 9. + x * x * .42) * (1. - .5 * smoothstep(.5, .1, abs(x - 1.))) * step(0., t);
       vec3 r = vec3(R.x, -R.y, R.z) / len, q = cross(vec3(sign(vQ.x) * 7.4, 2.9, side * 5.6) - vec3(vQ.x, 0., vQ.y), r); float fire = exp(-dot(q, q) * 1.1), g = 1. + R.y / len;
-      totalEmissiveRadiance += (vec3(.075, .11, .18) * win + vec3(.50, .23, .07) * (fire * uFire)) * (g * g * (.25 + .75 * worn) * smoothstep(.86, .99, texture2D(normalMap, vNormalMapUv).b) * SHEEN); }`.replace('SHEEN', '.5'));
+      totalEmissiveRadiance += (vec3(.06, .085, .135) * win + vec3(.36, .17, .055) * (fire * uFire)) * (g * g * (.35 + .65 * worn) * smoothstep(.86, .99, texture2D(normalMap, vNormalMapUv).b) * SHEEN); }`.replace('SHEEN', '.5'));
   board.receiveShadow = true; scene.add(board);
 
   // рамка с золотыми буквами: рисуется целым квадратом, а в видеопамять идут только четыре её планки, одна под другой
@@ -529,8 +529,8 @@ export function buildHall(scene, tex, renderer) {
     const lay = (g, a, b, D, I) => { Gl.grp = g; const ta = (a[1] - FLOOR) / -D[1], tb = (b[1] - FLOOR) / -D[1]; beam([a, b, [b[0] + D[0] * tb, FLOOR, b[2] + D[2] * tb], [a[0] + D[0] * ta, FLOOR, a[2] + D[2] * ta]], I); };
     for (const s of [-1, 1]) {
       const g = s < 0 ? 0 : 1, D = [0, DN[0], -s * DN[1]], z = s * (ARM.end - .5);
-      for (const c of [-2, 0, 2]) lay(g, [c - .85, c ? 5.4 : 6, z], [c + .85, c ? 5.4 : 6, z], D, .10);
-      lay(g, [-1.1, 8.4, z], [1.1, 8.4, z], D, .11); for (const c of [-2, 0, 2]) lay(g, [c, c ? 6 : 8.6, z], [c, 2, z], D, .13);
+      for (const c of [-2, 0, 2]) lay(g, [c - .85, c ? 5.4 : 6, z], [c + .85, c ? 5.4 : 6, z], D, .07);
+      lay(g, [-1.1, 8.4, z], [1.1, 8.4, z], D, .08); for (const c of [-2, 0, 2]) lay(g, [c, c ? 6 : 8.6, z], [c, 2, z], D, .09);
       for (const q of [zw[0] + .35, zw[0] - .35, zw[1] + .35, zw[1] - .35]) lay(g, [-ARM.aisle + .2, 6.3, -s * q], [-ARM.aisle + .2, 2.1, -s * q], DW, .045);
     }
   });
@@ -574,7 +574,7 @@ export function buildHall(scene, tex, renderer) {
   scene.add(key, key.target);
   const warm = new T.DirectionalLight(0xffbf82, 1.5); warm.position.set(8, 5, -5); scene.add(warm);
   // Заполняющий свет от зрителя: ключевой скользит по спинам ближнего ряда, и складки гасли до бурых полос
-  const fill = new T.DirectionalLight(0xf4e4c8, .60); fill.position.set(-3, 7, 9); scene.add(fill);
+  const fill = new T.DirectionalLight(0xf4e4c8, .42); fill.position.set(-3, 7, 9); scene.add(fill);
 
 
   // «Стена» между глазом и доской гаснет целиком: север, юг, запад, восток; сверху зал не нужен вовсе

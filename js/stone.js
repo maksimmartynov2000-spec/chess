@@ -128,7 +128,7 @@ function stone(side, normal, data) {
 // насквозь, а не наклеены; на рёбрах сколы, в углублениях пыль, на выпуклом — потёртая полировка; бронза приглушённая, на рёбрах стёрта до камня.
 // vein — цвет прожилок, vk — их сила, thin — насколько камень просвечивает (белый — чуть-чуть, теплом в полутени)
 const SIDES2 = {
-  w: { stone: 0xd2bf9e, deep: 0x473626, dust: 0xbfae8c, edge: 0xffefd4, gild: 0xb27a30, vein: 0x5f4d40, vk: .62, thin: .24, metal: 0, rough: .70, rim: 0xff9a45, rimK: .24, env: .5, eye: 0xff8a26 },
+  w: { stone: 0xd2bf9e, deep: 0x473626, dust: 0xbfae8c, edge: 0xffefd4, gild: 0xb27a30, vein: 0x8d7a66, vk: .55, thin: .26, metal: 0, rough: .70, rim: 0xff9a45, rimK: .24, env: .5, eye: 0xff8a26 },
   b: { stone: 0x525d6d, deep: 0x090c13, dust: 0x656e72, edge: 0xc6d1de, gild: 0x9a652c, vein: 0xa2afc0, vk: .28, thin: 0, metal: .05, rough: .56, rim: 0xff9238, rimK: .42, env: .9, eye: 0x3fa4ff },
 };
 
@@ -148,6 +148,7 @@ function stone2(side, normal, data) {
         varying vec3 vObj; varying vec4 vTurn; varying vec2 vOwn; attribute vec4 bend, bend2; uniform float uLive, uAng[8], uPool; uniform vec3 uJoint[8]; uniform vec4 uAxis[8];\n${POOL}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vObj = position; vTurn = vec4(0., 0., 0., 1.);
+        if (uLive < 0.) vTurn = bend;
         if (uLive > 0.) for (int i = 7; i >= 0; i--) { // от концов к корню: кисть, локоть, плечо, торс; повороты копятся кватернионом
           float a = uAng[i] * (i < 4 ? bend[i] : bend2[i - 4]); if (uAxis[i].w > .5) { transformed += uAxis[i].xyz * a; continue; }
           vec4 q = vec4(uAxis[i].xyz * sin(a * .5), cos(a * .5)); vec3 o = transformed - uJoint[i];
@@ -170,16 +171,17 @@ function stone2(side, normal, data) {
         vec3 gn = (gw.x * vec3(0., gx.g, gx.r) + gw.y * vec3(gy.r, 0., gy.g) + gw.z * vec3(gz.r, gz.g, 0.)) * ga;
         vec3 op = vObj + vOwn.x * vec3(17.3, 9.1, 13.7);   // у каждой статуи свой кусок породы
         float n1 = vn(op * 9.), n2 = saturate(.5 + gt), n3 = vn(op * 2.3);
-        // прожилки: крупная и мелкая сетка; на коже слабее, а местами пропадают вовсе. Поры, сколы на рёбрах, стёртая бронза — из того же шума и зерна
-        float vein = 0., pore = 0., chip = 0., worn = 0.;
+        // Глыба: слои и редкие тонкие прожилки идут одним наклоном сквозь всю статую, у каждой со своего места; через лицо и руки не проходят.
+        // Поры, сколы на рёбрах, стёртая бронза — из того же шума и зерна. hurt — место, где именно эту статую когда-то задели: рёбра там отбиты
+        float vein = 0., pore = 0., chip = 0., worn = 0., bed = dot(vObj, vec3(.66, 1.02, .42)) + vOwn.x * 5.3 + n3 * .30;
         if (uFine > 0.) {
-          float v0 = dot(op, vec3(1.15, 1.75, .85)) + n3 * 1.5 + n1 * .22, v1 = dot(op, vec3(-2.1, 1.3, 2.6)) + n3 * 1.1 + n1 * .30, bare = 1. - skin;
-          vein = max(1. - smoothstep(.0, .035 + .05 * n1, abs(fract(v0) - .5)), (.65 - .65 * smoothstep(.0, .04, abs(fract(v1) - .5))) * smoothstep(.45, .7, n3)) * (.3 + .7 * bare);
-          pore = smoothstep(.13, .30, -gt) * bare; chip = smoothstep(.12, .6, edge) * smoothstep(.56, .70, n1 + gt * .8) * bare; worn = edge * smoothstep(.40, .62, n1);
+          float bare = 1. - skin, at = vOwn.x * 23., hurt = 1. - smoothstep(.10, .20, length(vObj - vec3(.20 * sin(at), .34 + .5 * fract(at * .37), .20 * cos(at))));
+          vein = (1. - smoothstep(.004, .010 + .016 * n1, abs(fract(bed * 1.35) - .5))) * smoothstep(.30, .62, vn(op * 3.1 + 7.)) * bare;
+          pore = smoothstep(.13, .30, -gt) * bare; chip = smoothstep(.25, .75, edge) * smoothstep(.56, .70, n1 + gt * .8 + .22 * hurt) * bare; worn = edge * smoothstep(.40, .62, n1);
         }
-        vec3 st = cStone * (.78 + .22 * n1 + .10 * n2) * (.80 + .36 * n3) * (.93 + .14 * vOwn.x);
+        vec3 st = cStone * (.78 + .22 * n1 + .10 * n2) * (.84 + .28 * n3) * (.95 + .10 * sin(bed * 17. + n1 * 2.4)) * (.93 + .14 * vOwn.x);
         st = mix(st, cVein * (.8 + .4 * n2), vein * uVein);
-        st = mix(cDeep, st, smoothstep(0., .78, cav));
+        st = mix(cDeep, st, smoothstep(0., .86, cav));
         st = mix(st, cDeep, pit * .45);
         st *= (1. + gt * GRAIN_TONE) * (1. - .45 * pore);
         bronze *= 1. - .75 * worn * (1. - bright);`)
@@ -191,16 +193,19 @@ function stone2(side, normal, data) {
         vec3 wn = inverseTransformDirection(normal, viewMatrix);
         float dust = saturate(pit * .8 + saturate(wn.y) * .42 * (1. - edge) + (1. - cav) * .3) * (.45 + .55 * n2) * (.7 + .6 * n3);
         st = mix(st, cDust * (.55 + .45 * cav), dust * .40);
-        st = mix(st, cEdge, edge * .40 * (1. - chip)); st = mix(st, cStone * (.62 + .5 * n2), chip * .7);   // скол — свежий излом: ни пыли, ни полировки
+        st = mix(st, cEdge, edge * .52 * (1. - chip)); st = mix(st, cStone * (.62 + .5 * n2), chip * .7);   // скол — свежий излом: ни пыли, ни полировки
         vec3 gd = cGild * (.55 + .5 * n1) * mix(.22 + .3 * bright, 1., cav) * (1. + .9 * bright) * (1. + .5 * edge);
         diffuseColor.rgb = mix(st, gd, bronze * .92);
         roughnessFactor = clamp(mix(roughnessFactor + dust * .25 - edge * .16 + chip * .4, .56 + n2 * .16 - .22 * edge, bronze), .2, 1.);`)
       .replace('#include <aomap_fragment>', `
-        float foot = mix(.50, 1., smoothstep(-.02, .42, vObj.y));   // у самой доски света меньше: его заслоняют плита и соседи
-        reflectedLight.indirectDiffuse *= cav * foot; reflectedLight.indirectSpecular *= cav * cav * foot;
-        float open_ = mix(.36, 1., cav) * vOwn.y; reflectedLight.directDiffuse *= open_; reflectedLight.directSpecular *= cav * vOwn.y;
-        // свет, прошедший сквозь тонкий камень: в полутени белый теплеет, а не сереет
-        if (uThin > 0.) { float a = dot(wn, ${KEY3}), t = smoothstep(-.75, .35, a) * (1. - smoothstep(.1, .85, a)); reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .66, .38) * (uThin * t * cav * vOwn.y); }
+        float foot = mix(.46, 1., smoothstep(-.02, .46, vObj.y));   // у самой доски света меньше: его заслоняют плита и соседи
+        float deep = smoothstep(.06, .94, cav), open_ = mix(.24, 1., deep) * vOwn.y;   // объём издалека держится на тени в складках, а не на рисунке: в глубине света мало и прямого, и рассеянного
+        reflectedLight.indirectDiffuse *= mix(.16, 1., deep) * foot; reflectedLight.indirectSpecular *= cav * cav * foot;
+        reflectedLight.directDiffuse *= open_; reflectedLight.directSpecular *= cav * vOwn.y;
+        // белый камень: в тени тёплый, под луной холодный; тонкое — клинок, край плаща — чуть светится насквозь
+        if (uThin > 0.) { float a = dot(wn, ${KEY3}), t = smoothstep(-.75, .35, a) * (1. - smoothstep(.1, .85, a)), sun = smoothstep(.05, .75, a);
+          reflectedLight.directDiffuse *= mix(vec3(1.08, 1., .84), vec3(.89, .985, 1.17), sun); reflectedLight.indirectDiffuse *= vec3(1.16, 1., .80);
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .62, .32) * (uThin * t * cav * vOwn.y * (1. + 1.6 * edge)); }
         float fr = pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.6);
         totalEmissiveRadiance += cRim * uRim * uFire * fr * saturate(dot(wn, uFireDir) * 1.3 + .12) * cav * smoothstep(.3, .85, cav);   // в складках отсвет факела гаснет: иначе между ними рыжие полосы
         if (uGlow > 0.) { float dim = 1. - .72 * min(1., uGlow); reflectedLight.directDiffuse *= dim; reflectedLight.indirectDiffuse *= dim; // свет изнутри: камень темнеет, а щели и складки раскаляются

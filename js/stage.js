@@ -41,11 +41,25 @@ function lighter(K) {
 function moving(K, side) {
   if (K.swing[side]) return K.swing[side].geo ? K.swing[side] : Object.assign(K.swing[side], make(K, side));
 }
+function jointed(K, side) { // камень с подвижными суставами
+  const mat = K.make(side), u = mat.userData.u, B = K.bend; u.uLive.value = 1;
+  B.J.forEach((q, i) => { u.uJoint.value[i].copy(q); u.uAxis.value.set([B.A[i].x, B.A[i].y, B.A[i].z, B.move[i]], i * 4); }); return mat;
+}
+// Пешки одной стороны стоят по-разному: поворот корпуса и головы, рука со щитом, меч. Суставы те же, что в бою, форма общая, вызовов не больше; первая — как вылеплена.
+// Поза покоя складывается с движением: ожила — уходит вместе со взглядом, уснула — возвращается
+const REST = { p: [null, { yaw: .10, hy: .42, hp: -.10, l0: .20, l1: .16 }, { yaw: -.14, hy: -.34, hp: .10, l0: -.12, l1: .34, a0: .10 }, { yaw: .05, hy: -.12, hp: .20, l0: .30, l1: -.12, a0: -.08 }] };
+const restOf = (K, kind, no) => { const l = K.bend && REST[kind], n = l ? no % l.length : 0; return n ? { n, v: K.bend.J.map((_, i) => l[n][Object.keys(K.bend.id).find((k) => K.bend.id[k] === i)] || 0) } : null; };
+// Камень стоящей фигуры: общий на сторону или на позу. fresh — отдельный: подсветить или сделать прозрачной
+function skin(p, fresh) {
+  const K = p.K, r = p.rest; if (!r) return fresh ? K.make(p.side) : K.mat[p.side];
+  const set = K.rest || (K.rest = {}), k = p.side + r.n; if (!fresh && set[k]) return set[k];
+  const m = jointed(K, p.side), u = m.userData.u; r.v.forEach((x, i) => { u.uAng.value[i] = x; }); if (fresh) return m;
+  const base = K.mat[p.side].userData.u; for (const n in base) if (/^[ct][A-Z]/.test(n)) u[n] = base[n]; return (set[k] = m);
+}
 function make(K, side) {
   const a = K.body, g = new T.BufferGeometry(); for (const k in a.attributes) g.setAttribute(k, a.attributes[k]);
   g.setAttribute('position', a.attributes.position.clone()); g.setIndex(a.index); g.setDrawRange(0, K.cast[0]);
-  const mat = K.make(side), u = mat.userData.u, B = K.bend; u.uLive.value = 1;
-  B.J.forEach((q, i) => { u.uJoint.value[i].copy(q); u.uAxis.value.set([B.A[i].x, B.A[i].y, B.A[i].z, B.move[i]], i * 4); });
+  const mat = jointed(K, side), u = mat.userData.u, B = K.bend;
   if (B.eyes) { u.uEye.value.set(B.eyes.flat()); const s = [].concat((WAKE[K.letter] || {}).slit || 1); u.uSlit.value = [0, 1, 2, 3].map((i) => s[i % s.length]); }
   return { geo: g, mat };
 }
@@ -61,6 +75,21 @@ function bent({ J, A, move }, v, ang, w, turn) {
     BQ.setFromAxisAngle(A[i], a); v.sub(J[i]).applyQuaternion(BQ).add(J[i]); if (turn) turn.premultiply(BQ);
   }
   return v;
+}
+// Куча обломков одной моделью: два вызова (камень и излом) вместо двух на каждый. Близкие вершины слиты в одну, со своей развёрткой у каждого лоскута: издалека форма та же, треугольников втрое меньше
+function heap(list, scale, cell) {
+  const P = [], U = [], Q = [], I = [[], []], v = new V3();
+  for (const { geo, at: [x, z], turn } of list) {
+    const p = geo.attributes.position, uv = geo.attributes.uv, ix = geo.index.array, n = p.count, top = Array.from({ length: n }, (_, i) => i), root = (i) => { while (top[i] !== i) i = top[i] = top[top[i]]; return i; };
+    for (let t = 0; t < ix.length; t += 3) { const a = root(ix[t]); top[root(ix[t + 1])] = a; top[root(ix[t + 2])] = a; }
+    const cells = new Map(), key = (i) => [p.getX(i), p.getY(i), p.getZ(i)].map((q) => Math.round(q / cell)).join();
+    const where = []; for (let i = 0; i < n; i++) { const k = key(i), c = cells.get(k) || { s: new V3(), n: 0, by: new Map() }; cells.set(k, c); c.s.add(v.fromBufferAttribute(p, i)); c.n++; const r = root(i), b = c.by.get(r) || { u: 0, v: 0, n: 0 }; c.by.set(r, b); b.u += uv.getX(i); b.v += uv.getY(i); b.n++; where.push([c, b]); }
+    let low = Infinity; for (const c of cells.values()) { c.s.divideScalar(c.n).multiplyScalar(scale).applyQuaternion(turn); low = Math.min(low, c.s.y); }
+    for (const c of cells.values()) for (const b of c.by.values()) { b.i = P.length / 3; P.push(c.s.x + x, c.s.y - low, c.s.z + z); U.push(b.u / b.n, b.v / b.n); Q.push(turn.x, turn.y, turn.z, turn.w); }
+    geo.groups.forEach((g, m) => { for (let t = g.start; t < g.start + g.count; t += 3) { const [a, b, c] = [0, 1, 2].map((k) => where[ix[t + k]]); if (a[0] !== b[0] && b[0] !== c[0] && c[0] !== a[0]) I[m].push(a[1].i, b[1].i, c[1].i); } });
+  }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); g.setAttribute('bend', new T.Float32BufferAttribute(Q, 4));
+  g.setIndex([...I[0], ...I[1]]); g.addGroup(0, I[0].length, 0); g.addGroup(I[0].length, I[1].length, 1); g.computeVertexNormals(); return g;
 }
 const wrap = (x) => Math.atan2(Math.sin(x), Math.cos(x));
 
@@ -190,13 +219,10 @@ export class Stage {
   }
 
   buildRuin() { // разбитая пешка у края помоста — как след прошлой партии
-    const p = this.kinds.pawn, g = new T.Group(), e = new T.Euler();
-    const spot = [[5.95, 1.7], [6.35, 2.25], [5.9, 2.7], [6.7, 1.6], [6.25, 1.25], [6.8, 2.7], [5.95, 3.3], [6.5, 3.35]];
-    [...p.parts].sort((a, b) => b.vol - a.vol).slice(0, 8).forEach((c, i) => {
-      const m = new T.Mesh(c.geo, [p.mat.b, p.cut.b]), s = 1.5; m.scale.setScalar(s); m.rotation.copy(e.set(i * 1.9 + .6, i * 2.7, i * 1.3 + 1.2));
-      m.position.set(spot[i][0], 0, spot[i][1]); m.updateMatrixWorld(); const b = new T.Box3().setFromObject(m, true); m.position.y = FLOOR - b.min.y - .02; m.receiveShadow = true; g.add(m);
-    });
-    this.scene.add(this.ruin = g);
+    const p = this.kinds.pawn, spot = [[5.95, 1.7], [6.35, 2.25], [5.9, 2.7], [6.7, 1.6], [6.25, 1.25], [6.8, 2.7], [5.95, 3.3], [6.5, 3.35]];
+    const list = [...p.parts].sort((a, b) => b.vol - a.vol).slice(0, 8).map((c, i) => ({ geo: c.geo, at: spot[i], turn: new Q4().setFromEuler(new T.Euler(i * 1.9 + .6, i * 2.7, i * 1.3 + 1.2)) }));
+    const m = heap(list, 1.5, .036), mat = p.make('b'); mat.userData.u.uLive.value = -1; // −1: поворот рисунка лежит в вершинах, у каждого куска свой
+    this.ruin = new T.Mesh(m, [mat, p.cut.b]); this.ruin.position.y = FLOOR - .02; this.ruin.receiveShadow = true; this.scene.add(this.ruin);
   }
 
   // ---------- фигуры ----------
@@ -207,7 +233,8 @@ export class Stage {
     mesh.scale.setScalar(own(no + (side === 'b' ? 8 : 0) + id.charCodeAt(1)));
     if (K.cast) { mesh.onBeforeShadow = (r, o, c, sc, geo) => geo.setDrawRange(K.cast[0], K.cast[1]); mesh.onAfterShadow = (r, o, c, sc, geo) => geo.setDrawRange(0, K.cast[0]); }
     const badge = new T.Mesh(this.badgeGeo, this.badgeMat[id]); badge.renderOrder = 20; badge.position.y = .5; badge.visible = false; this.scene.add(badge);
-    const p = { id, no, side, kind: id[1], K, g, mesh, badge, sq, face: (side === 'w' ? 0 : Math.PI) + (TURN[id[1]] || 0) + (id[1] === 'p' ? .16 * Math.sin(no * 2.4 + 1) : 0), blob: 1, turn: 0 };
+    const p = { id, no, side, kind: id[1], K, g, mesh, badge, sq, rest: restOf(K, id[1], no), face: (side === 'w' ? 0 : Math.PI) + (TURN[id[1]] || 0) + (id[1] === 'p' ? .16 * Math.sin(no * 2.4 + 1) : 0), blob: 1, turn: 0 };
+    if (p.rest) mesh.material = skin(p);
     g.rotation.y = p.face; g.position.copy(at(sq)); this.scene.add(g); this.all.add(p);
     return p;
   }
@@ -248,7 +275,7 @@ export class Stage {
     const kept = new Set(this.pieces.values());
     for (const p of [...this.all]) {
       if (!kept.has(p)) { this.drop(p); continue; }
-      p.g.position.copy(at(p.sq)); p.turn = 0; p.g.rotation.set(0, p.face, 0); this.sleep(p); if (p.own) { p.mesh.material = p.K.mat[p.side]; p.own.dispose(); p.own = null; }
+      p.g.position.copy(at(p.sq)); p.turn = 0; p.g.rotation.set(0, p.face, 0); this.sleep(p); if (p.own) { p.mesh.material = skin(p); p.own.dispose(); p.own = null; }
     }
   }
   // ---------- показ хода ----------
@@ -264,7 +291,7 @@ export class Stage {
   skip() { this.hurry = true; this.sound('cut'); if (this.film) this.film.stop(true); this.wake(); } // коснулись во время показа — сразу к концу
   dim(p, k) { // прозрачная статуя: свой материал только на время показа
     if (k >= 1) return this.unveil(p);
-    if (!p.veil) { p.veil = p.K.make(p.side); p.veil.transparent = true; p.mesh.material = p.veil; }
+    if (!p.veil) { p.veil = skin(p, true); p.veil.transparent = true; p.mesh.material = p.veil; }
     p.seen = k; p.veil.opacity = k; p.mesh.visible = k > .01; p.mesh.castShadow = k > .5;
   }
   // Кого заденет нападающий: на время удара растворяются. В кино это делает камера (veil), без него — здесь
@@ -273,7 +300,7 @@ export class Stage {
     for (const q of list) this.tween(.18 / this.rate, (t) => { if (this.brushed.has(q)) this.dim(q, 1 - t); });
     if (!this.film) for (const q of was || []) if (!this.brushed.has(q)) this.tween(.2 / this.rate, (t) => this.dim(q, t));
   }
-  unveil(p) { p.seen = 1; p.mesh.visible = p.mesh.castShadow = true; if (!p.veil) return; p.mesh.material = p.own || p.K.mat[p.side]; p.veil.dispose(); p.veil = null; }
+  unveil(p) { p.seen = 1; p.mesh.visible = p.mesh.castShadow = true; if (!p.veil) return; p.mesh.material = p.own || skin(p); p.veil.dispose(); p.veil = null; }
 
   remove(sq) { const p = this.pieces.get(sq); if (p) { this.drop(p); this.wake(); } }
   get moving() { return !!this.film || this.debris.size > 0 || [...this.anims].some((a) => !a.cam); }
@@ -475,13 +502,16 @@ export class Stage {
   }
 
   // Всё на место, глаза погасли: снова обычная неподвижная статуя
-  sleep(p) { p.ang = p.life = null; p.glow = 0; this.limbs.delete(p); if (p.K.swing && p.mesh.geometry !== p.K.body) { p.mesh.geometry = p.K.body; p.mesh.material = p.own || p.K.mat[p.side]; this.shadows = true; } }
+  sleep(p) { p.ang = p.life = null; p.glow = 0; this.limbs.delete(p); if (p.K.swing && p.mesh.geometry !== p.K.body) { p.mesh.geometry = p.K.body; p.mesh.material = p.own || skin(p); this.shadows = true; } }
+
+  // Углы на этот миг: движение и то, что осталось от позы покоя
+  now(p) { const r = p.rest, v = p.ang, k = 1 - (p.life ? p.life.look : 0); return r && k ? r.v.map((x, i) => x * k + (v ? v[i] : 0)) : v; }
 
   // Поза на этот кадр: взгляд, углы в шейдер, вершины тени
   flush(p) {
     const K = p.K, B = K.bend, M = moving(K, p.side), v = p.ang || (p.ang = B.J.map(() => 0)), L = p.life; if (L) this.gaze(p, L, v);
-    const u = M.mat.userData.u; p.mesh.geometry = M.geo; p.mesh.material = M.mat; v.forEach((x, i) => { u.uAng.value[i] = x; }); u.uEyes.value = L ? L.eyes : 0; u.uGlow.value = p.glow || 0;
-    const pos = M.geo.attributes.position; this.shape(K, v, K.n, pos.count, 1, pos.array, K.n * 3); pos.needsUpdate = true; this.shadows = true;
+    const u = M.mat.userData.u, a = this.now(p); p.mesh.geometry = M.geo; p.mesh.material = M.mat; a.forEach((x, i) => { u.uAng.value[i] = x; }); u.uEyes.value = L ? L.eyes : 0; u.uGlow.value = p.glow || 0;
+    const pos = M.geo.attributes.position; this.shape(K, a, K.n, pos.count, 1, pos.array, K.n * 3); pos.needsUpdate = true; this.shadows = true;
   }
 
   // Вершины фигуры в позе v: от from до to через step. Для тени — её грубая модель, для места касания — каждая вторая вершина самой статуи
@@ -573,7 +603,7 @@ export class Stage {
   // Когда и где оружие достанет жертву: step(t) ставит нападающего в положение t и возвращает углы руки. Точки оружия против вершин её оболочки; не достало —
   // берём миг, когда оно ближе всего. Возвращает { end — когда, at — место на жертве, hit — коснулось ли, d — зазор }
   reach(p, v, from, dt, step) {
-    const hull = this.shape(v.K, v.ang, 0, v.K.n, 2, new Float32Array(Math.ceil(v.K.n / 2) * 3), 0), o = new V3(), vq = v.g.quaternion.clone().invert(), best = { d: 1e9, i: 0, end: 1, hit: false };
+    const hull = this.shape(v.K, v.life ? v.ang : this.now(v), 0, v.K.n, 2, new Float32Array(Math.ceil(v.K.n / 2) * 3), 0), o = new V3(), vq = v.g.quaternion.clone().invert(), best = { d: 1e9, i: 0, end: 1, hit: false };
     for (let t = from; t <= 1 && !best.hit; t += dt) {
       const ang = step(t); p.g.updateMatrixWorld();
       for (const { at: q, r } of p.K.bend.tips) {
@@ -628,13 +658,13 @@ export class Stage {
   }
 
   shatter(v, dir, point, power = 1, down) {
-    const R = this.rate, K = v.K, g = v.g, mats = [K.mat[v.side], K.cut[v.side]], list = [], rnd = Math.random;
+    const R = this.rate, K = v.K, g = v.g, mats = [K.mat[v.side], K.cut[v.side]], list = [], rnd = Math.random, pose = this.now(v);
     g.updateMatrixWorld();
     const eye = this.film && !this.film.quiet ? this.film.toEye() : null, side = eye && new V3(eye.z, 0, -eye.x); // в кино обломки летят к зрителю и в стороны, а не за край кадра
     const hat = eye && K.parts.reduce((a, c) => (c.c.y > a.c.y ? c : a)); // верхушка (шляпа, корона, митра) — прямо на зрителя, чуть мимо
     for (const c of K.parts) {
       const m = new T.Mesh(c.geo, mats); m.castShadow = c.cast; m.receiveShadow = true; m.onBeforeShadow = outer; m.onAfterShadow = whole;
-      const own = new Q4(); m.position.copy(c.w && v.ang ? bent(K.bend, c.c.clone(), v.ang, c.w, own) : c.c).applyMatrix4(g.matrixWorld); m.quaternion.copy(g.quaternion).multiply(own); this.scene.add(m); // из той позы, в которой застал удар
+      const own = new Q4(); m.position.copy(c.w && pose ? bent(K.bend, c.c.clone(), pose, c.w, own) : c.c).applyMatrix4(g.matrixWorld); m.quaternion.copy(g.quaternion).multiply(own); this.scene.add(m); // из той позы, в которой застал удар
       const o = m.position.clone().sub(point), dist = o.length(), k = power * clamp(1.65 - dist * .95, .35, 1.5), small = clamp(.018 / (c.vol + .006), .6, 1.7);
       const vel = o.normalize().multiplyScalar((down ? 1.5 : 1.1) * k * small).addScaledVector(dir, (down ? .5 : 1.7) * k * small);
       vel.y = Math.abs(vel.y) * .45 + (.4 + rnd() * 1.0) * k * small * (m.position.y > .3 ? 1 : .5);
@@ -753,7 +783,7 @@ export class Stage {
     this.emit('rise', n, (shot ? 1.15 / R : .95) / this.rate);
     await this.tween((shot ? 1.15 / R : .95) / this.rate, (t) => { n.g.position.y = -(n.K.height + .05) * (1 - easeOut(clamp((t - .1) / .9, 0, 1))); own.userData.u.uGlow.value = 1 - .5 * ease(t); });
     this.puff(at(sq), .42, .6, 7); this.shake = Math.max(this.shake, .04); this.emit('land', n); n.glow = .5;
-    this.tween(.6, (t) => { if (n.own !== own) return; n.glow = own.userData.u.uGlow.value = .5 * (1 - ease(t)); if (t === 1) { if (!n.life) n.mesh.material = n.K.mat[n.side]; n.own = null; own.dispose(); } });
+    this.tween(.6, (t) => { if (n.own !== own) return; n.glow = own.userData.u.uGlow.value = .5 * (1 - ease(t)); if (t === 1) { if (!n.life) n.mesh.material = skin(n); n.own = null; own.dispose(); } });
     if (shot && film.goal) { const foe = [...this.all].find((q) => q.kind === 'k' && q.side !== n.side); this.rouse(n, foe || n, .5); n.life.at.copy(g).addScaledVector(ahead, 2).setY(n.K.height * .86); await this.wait(.85 / R); }
     return film;
   }
@@ -797,9 +827,9 @@ export class Stage {
   }
 
   select(sq) {
-    if (this.sel) { const p = this.sel; this.sel = null; if (p.own && !p.busy) { p.mesh.material = p.K.mat[p.side]; p.own.dispose(); p.own = null; } }
+    if (this.sel) { const p = this.sel; this.sel = null; if (p.own && !p.busy) { p.mesh.material = skin(p); p.own.dispose(); p.own = null; } }
     const p = sq && this.pieces.get(sq);
-    if (p && !p.own) { p.own = p.K.make(p.side); p.own.userData.u.uGlow.value = .42; p.mesh.material = p.own; this.sel = p; }
+    if (p && !p.own) { p.own = skin(p, true); p.own.userData.u.uGlow.value = .42; p.mesh.material = p.own; this.sel = p; }
     this.wake();
   }
 
