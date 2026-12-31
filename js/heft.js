@@ -23,9 +23,11 @@ const RUN = .11;                  // за сколько секунд трещи
 const DEEP = .07;                 // глубина боков плиты
 
 export class Heft {
-  constructor(stage) { this.s = stage; this.rocks = new Map(); this.waves = []; this.o = { k: 0, pitch: 0, roll: 0, hop: 0, yaw: 0 }; this.shaken = false; this.far = 0; this.floor(); this.seam(); }
-  get busy() { return this.rocks.size > 0 || this.waves.length > 0 || this.crack.visible; }
-  reset() { for (const p of this.rocks.keys()) this.level(p); this.rocks.clear(); this.waves.length = 0; if (this.shaken) this.tremble(0); this.crack.visible = false; }
+  constructor(stage) { this.s = stage; this.rocks = new Map(); this.waves = []; this.o = { k: 0, pitch: 0, roll: 0, hop: 0, yaw: 0 }; this.shaken = false; this.far = 0; this.floor(); this.seam(); this.blow(); }
+  get busy() { return this.rocks.size > 0 || this.waves.length > 0 || this.crack.visible || this.rings.some((x) => x.visible); }
+  // Чем круче смотрим сверху, тем заметнее наклоны: иначе с места игрока вес не виден. В кино — как есть
+  get tall() { return this.s.film ? 1 : 1 + .5 * clamp((.85 - this.s.pol) / .4, 0, 1); }
+  reset() { for (const p of this.rocks.keys()) this.level(p); this.rocks.clear(); this.waves.length = 0; if (this.shaken) this.tremble(0); this.crack.visible = false; for (const x of this.rings) x.visible = false; }
   drop(p) { const r = this.rocks.get(p); if (r) { this.level(p); this.rocks.delete(p); } }
 
   // ---------- шаг ----------
@@ -60,6 +62,17 @@ export class Heft {
       const g = p.g.quaternion; QI.copy(g).invert(); QT.setFromAxisAngle(AX.set(r.z, 0, -r.x), r.a); p.mesh.quaternion.copy(QI).multiply(QT).multiply(g); p.mesh.position.y = Math.abs(Math.sin(r.a)) * p.K.radius * .9; // край постамента остаётся на полу
     }
   }
+
+  // ---------- пыль из-под постамента ----------
+  // Плоское кольцо по полу: сверху видно его, клубы почти нет
+  blow() {
+    const n = 128, c = document.createElement('canvas'), x = c.getContext('2d'); c.width = c.height = n; let s = 9; const R = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 150; i++) { const a = R() * TAU, d = n * (.35 + .085 * (R() + R() - 1)), r = n * (.02 + .045 * R()), X = n / 2 + Math.cos(a) * d, Y = n / 2 + Math.sin(a) * d, g = x.createRadialGradient(X, Y, 0, X, Y, r); g.addColorStop(0, `rgba(226,216,198,${.16 + .30 * R()})`); g.addColorStop(1, 'rgba(226,216,198,0)'); x.fillStyle = g; x.fillRect(X - r, Y - r, r * 2, r * 2); }
+    const map = new T.CanvasTexture(c), geo = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2); map.colorSpace = T.SRGBColorSpace;
+    this.rings = [0, 1, 2, 3].map(() => { const m = new T.Mesh(geo, new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false, opacity: 0 })); m.visible = false; m.renderOrder = 5; m.userData = { t: 0, m: 1 }; this.s.scene.add(m); return m; });
+  }
+  breath(at, m, r = 1) { const x = this.rings.find((q) => !q.visible); if (!x) return; x.visible = true; x.position.set(at.x, .010, at.z); x.rotation.y = Math.random() * TAU; Object.assign(x.userData, { t: 0, m, r }); x.material.opacity = 0; }
+  puffs(dt) { for (const x of this.rings) if (x.visible) { const u = x.userData, k = (u.t += dt) / (.46 + .30 * u.m); if (k >= 1) { x.visible = false; continue; } x.scale.setScalar(u.r * lerp(1.08, 1.55 + .34 * u.m, 1 - (1 - k) ** 2.6)); x.material.opacity = (.35 + .6 * u.m) * Math.min(1, k * 9) * (1 - k) ** 1.15; } }
 
   // ---------- плиты ----------
   // Поле — те же картинка и камень, но из 64 отдельных плит с боками: в покое от прежнего не отличить
@@ -154,6 +167,6 @@ export class Heft {
     if (!this.crack.visible) return; this.t += dt; const s = this.s, u = this.crack.material.uniforms, k = this.gone(), q = this.t / RUN; u.uR.value = this.far * Math.min(1.2, q); u.uPx.value = Math.tan(s.camera.fov * Math.PI / 360) * 2 / (s.h * s.renderer.getPixelRatio()); u.uA.value = clamp(1 - k, 0, 1) * lerp(1, .35, clamp((q - 1.2) / 2.5, 0, 1)); if (k >= 1) this.crack.visible = false;
   }
 
-  step(dt) { if (this.rocks.size) this.sway(dt); if (this.waves.length || this.shaken) this.tremble(dt); this.run(dt); }
+  step(dt) { if (this.rocks.size) this.sway(dt); if (this.waves.length || this.shaken) this.tremble(dt); this.run(dt); this.puffs(dt); }
 }
 const QI = new Q4(), QT = new Q4(), AX = new V3();

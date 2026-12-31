@@ -453,7 +453,7 @@ export class Stage {
   setDown(p, to) { return this.fall_(p, to, .14, 1); }
   fall_(p, to, sec, vol) {
     const s = p.g.position.clone(), q = p.g.quaternion.clone(), e = new Q4().setFromAxisAngle(UP, p.face + p.turn), y = s.y, id = p.tok = {};
-    return this.tween(sec / this.rate, (t) => { if (p.tok !== id) return; p.g.position.lerpVectors(s, to, easeOut(t)).setY(y * (1 - t * t)); p.g.quaternion.slerpQuaternions(q, e, t); if (t === 1) p.g.position.copy(to); }).then(() => { if (p.tok !== id) return; this.emit('stop', p, 1, vol); if (vol > .5) { this.puff(to, .3, .42, 3); this.shake = Math.max(this.shake, .012); if (this.heavy) { const a = Math.random() * 7; this.heft.rock(p, { x: Math.sin(a), z: Math.cos(a) }, 0, .22 + .16 * HEFT[p.kind].m); this.heft.jolt(to, .16 + .22 * HEFT[p.kind].m, p); } } });
+    return this.tween(sec / this.rate, (t) => { if (p.tok !== id) return; p.g.position.lerpVectors(s, to, easeOut(t)).setY(y * (1 - t * t)); p.g.quaternion.slerpQuaternions(q, e, t); if (t === 1) p.g.position.copy(to); }).then(() => { if (p.tok !== id) return; this.emit('stop', p, 1, vol); if (vol > .5) { this.puff(to, .3, .42, 3); this.shake = Math.max(this.shake, .012); if (this.heavy) { const a = Math.random() * 7; this.heft.rock(p, { x: Math.sin(a), z: Math.cos(a) }, 0, .22 + .16 * HEFT[p.kind].m); this.heft.jolt(to, .16 + .22 * HEFT[p.kind].m, p); this.heft.breath(to, HEFT[p.kind].m); } } });
   }
 
   // Каменный шаг: дрогнула, пошла, встала. Стоит ровно там, где была, и останавливается ровно в центре клетки.
@@ -477,20 +477,21 @@ export class Stage {
 
   // Тяжёлый шаг: упёрлась, сорвалась с места, набрала ход, встала и качнулась — у каждой фигуры по-своему (HEFT в js/heft.js). Идти дальше можно, как только встала: качка никого не держит
   stride(p, a, b, sec, vol = 1, soft_) {
-    const H = HEFT[p.kind], d = a.distanceTo(b), T0 = sec || H.sec * stepTime(d) / this.rate, dir = b.clone().sub(a).setY(0).normalize(), ax = new V3(dir.z, 0, -dir.x), face = new Q4(), q = new Q4(), k = soft_ ? .5 : 1; let puff = 0, foot = 0;
+    const H = HEFT[p.kind], d = a.distanceTo(b), T0 = sec || H.sec * stepTime(d) / this.rate, dir = b.clone().sub(a).setY(0).normalize(), ax = new V3(dir.z, 0, -dir.x), face = new Q4(), q = new Q4(), k = soft_ ? .5 : 1, g = k * this.heft.tall; let puff = 0, foot = 0, go = H.stick > .1 && !soft_;
     this.emit('slide', p, T0, vol);
     return this.tween(T0, (t) => {
       const o = this.heft.go(H, t, d, T0), far = o.k * d; p.g.position.lerpVectors(a, b, o.k).setY(o.hop * k); face.setFromAxisAngle(UP, p.face + p.turn + o.yaw * k);
-      p.g.quaternion.setFromAxisAngle(dir, o.roll * k).multiply(q.setFromAxisAngle(ax, o.pitch * k)).multiply(face);
+      p.g.quaternion.setFromAxisAngle(dir, o.roll * g).multiply(q.setFromAxisAngle(ax, o.pitch * g)).multiply(face);
+      if (go && t > H.stick) { go = false; this.heft.breath(a, H.m * .5); } // сорвалась с места
       if (!soft_ && far - puff > .55 - .2 * H.m && t < .95) { puff = far; this.puff(p.g.position, .2, .26 + .12 * H.m, 1 + Math.round(H.m), .4); } // пыль — по пути, а не по времени
       if (o.step > foot && t < .95) { foot = o.step; this.emit('stop', p, 1, .22 * vol); } // переступила
-      if (t < 1) return; p.g.position.copy(b); p.g.quaternion.setFromAxisAngle(UP, p.face + p.turn); this.grounded(p, b, dir, H.nod * k * clamp(d, .4, 1), vol);
+      if (t < 1) return; p.g.position.copy(b); p.g.quaternion.setFromAxisAngle(UP, p.face + p.turn); this.grounded(p, b, dir, H.nod * g * clamp(d, .4, 1), vol);
     });
   }
   // Встала: стук, пыль, плита под ней просела, а верх по инерции клонится вперёд и качается обратно
   grounded(p, at, dir, nod, vol = 1) {
     const m = HEFT[p.kind].m; if (nod) this.heft.rock(p, dir, nod, 0, 0, .25 * vol); this.emit('stop', p, 1, vol); if (vol < 1) return;
-    this.puff(at, .32, .34 + .16 * m, 3 + Math.round(3 * m)); this.shake = Math.max(this.shake, .010 + .014 * m); this.heft.jolt(at, .16 + .22 * m, p);
+    this.puff(at, .32, .34 + .16 * m, 3 + Math.round(3 * m)); this.shake = Math.max(this.shake, .010 + .014 * m); this.heft.jolt(at, .16 + .22 * m, p); this.heft.breath(at, m);
   }
 
   // Прыжок коня: присел, взлетел дугой, приземлился. Если внизу чужая фигура — charge (или копытами сверху, если рука у всадника не поднимается)
@@ -563,7 +564,7 @@ export class Stage {
   // Рыцарь приземлился: пыль кольцом, обломки подскакивают, плиты проседают, соседи вздрагивают, сам он качается
   landed(p, at, dir) {
     this.puff(at, .42, .6, 8); this.emit('land', p); for (const d of this.debris) d.quake(at, 1.2); this.shake = Math.max(this.shake, .05);
-    if (this.heavy) { this.heft.rock(p, dir, HEFT.n.nod, .2, 0, .3); this.heft.jolt(at, .75, p); }
+    if (this.heavy) { this.heft.rock(p, dir, HEFT.n.nod * this.heft.tall, .2, 0, .3); this.heft.jolt(at, .75, p); this.heft.breath(at, 1, 1.08); }
   }
 
   // Удар: замах, рывок, касание
@@ -869,8 +870,8 @@ export class Stage {
     this.emit('slide', p, T0);
     if (this.heavy) { // той же тяжёлой поступью, что и обычный шаг, наклон — вдоль поворота пути
       const H = HEFT.r, L = c.getLength(), e = new V3(); return this.tween(T0, (k) => {
-        const o = this.heft.go(H, k, L, T0), u = clamp(o.k, 0, 1); c.getPointAt(u, p.g.position); c.getTangentAt(u, e); e.setY(0).normalize(); p.g.quaternion.setFromAxisAngle(AX.set(e.z, 0, -e.x), o.pitch).multiply(face);
-        if (k === 1) { p.g.position.copy(b); p.g.quaternion.copy(face); this.grounded(p, b, e, H.nod); }
+        const o = this.heft.go(H, k, L, T0), u = clamp(o.k, 0, 1); c.getPointAt(u, p.g.position); c.getTangentAt(u, e); e.setY(0).normalize(); p.g.quaternion.setFromAxisAngle(AX.set(e.z, 0, -e.x), o.pitch * this.heft.tall).multiply(face);
+        if (k === 1) { p.g.position.copy(b); p.g.quaternion.copy(face); this.grounded(p, b, e, H.nod * this.heft.tall); }
       });
     }
     await this.tween(T0, (k) => { c.getPoint(ease(k), p.g.position); p.g.position.y = Math.abs(Math.sin(k * T0 * 41)) * .008 * Math.sin(k * Math.PI); if (k === 1) { p.g.position.copy(b); p.g.quaternion.copy(face); } });
@@ -936,7 +937,7 @@ export class Stage {
     if (shot) { film.p = film.v = n; film.after = () => this.settle(n); film.move(g.clone().setY(n.K.height * .60), n.K.height * (n.kind === 'n' ? .78 : .62), 1.3); }
     this.emit('rise', n, (shot ? 1.15 / R : .95) / this.rate);
     await this.tween((shot ? 1.15 / R : .95) / this.rate, (t) => { n.g.position.y = -(n.K.height + .05) * (1 - easeOut(clamp((t - .1) / .9, 0, 1))); own.userData.u.uGlow.value = 1 - .5 * ease(t); });
-    this.puff(at(sq), .42, .6, 7); this.shake = Math.max(this.shake, .04); this.emit('land', n); n.glow = .5; if (this.heavy) this.heft.jolt(g, .6, n);
+    this.puff(at(sq), .42, .6, 7); this.shake = Math.max(this.shake, .04); this.emit('land', n); n.glow = .5; if (this.heavy) { this.heft.jolt(g, .6, n); this.heft.breath(g, 1); }
     this.tween(.6, (t) => { if (n.own !== own) return; n.glow = own.userData.u.uGlow.value = .5 * (1 - ease(t)); if (t === 1) { if (!n.life) n.mesh.material = skin(n); n.own = null; own.dispose(); } });
     if (shot && film.goal) { const foe = [...this.all].find((q) => q.kind === 'k' && q.side !== n.side); this.rouse(n, foe || n, .5); n.life.at.copy(g).addScaledVector(ahead, 2).setY(n.K.height * .86); await this.wait(.85 / R); }
     return film;
