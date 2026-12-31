@@ -530,7 +530,7 @@ export function buildHall(scene, tex, renderer) {
   });
   const gd = new Uint8Array(128 * 64 * 4);
   for (let j = 0; j < 64; j++) for (let i = 0; i < 128; i++) {
-    const u = (i % 64) / 63, v = j / 63, a = i < 64 ? Math.sin(u * Math.PI) ** 1.5 * (1 - v) ** 1.3 * Math.min(1, v * 14) : Math.max(0, 1 - Math.hypot(u - .5, v - .5) * 2) ** 2;
+    const u = (i % 64) / 63, v = j / 63, a = i < 64 ? Math.sin(u * Math.PI) ** 1.5 * (1 - v) ** 1.2 * sm(v, 0, .3) * 1.25 : Math.max(0, 1 - Math.hypot(u - .5, v - .5) * 2) ** 2;
     gd.set([255 * a, 255 * a, 255 * a, 255], (j * 128 + i) * 4);
   }
   const gt = new T.DataTexture(gd, 128, 64); gt.magFilter = gt.minFilter = T.LinearFilter; gt.needsUpdate = true;

@@ -139,10 +139,10 @@ export class Stage {
       const c = n / 2; x.strokeStyle = col; x.shadowColor = col; x.shadowBlur = glow; x.lineWidth = (r1 - r0) * n; x.beginPath(); x.arc(c, c, (r0 + r1) / 2 * n, 0, 7); x.stroke(); x.stroke();
     };
     this.markKind = {
-      dot: mk((x, n) => { const g = x.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n * .24); g.addColorStop(0, 'rgba(255,222,150,1)'); g.addColorStop(.55, 'rgba(240,180,80,.95)'); g.addColorStop(.72, 'rgba(230,150,50,.35)'); g.addColorStop(1, 'rgba(230,150,50,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); }, .95),
+      dot: mk((x, n) => { const g = x.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n * .26); g.addColorStop(0, 'rgba(255,214,126,1)'); g.addColorStop(.56, 'rgba(246,170,50,1)'); g.addColorStop(.68, 'rgba(150,84,14,.75)'); g.addColorStop(.80, 'rgba(40,20,4,.38)'); g.addColorStop(1, 'rgba(20,10,2,0)');   /* тёмный ободок — чтобы точка читалась и в лунном пятне */ x.fillStyle = g; x.fillRect(0, 0, n, n); }, .95),
       hit: mk((x, n) => { ringOf('rgba(255,86,48,.95)', .405, .455, 9)(x, n); }, 1),
       sel: mk((x, n) => { x.fillStyle = 'rgba(255,196,92,.30)'; x.fillRect(4, 4, n - 8, n - 8); x.strokeStyle = 'rgba(255,214,130,.95)'; x.lineWidth = 5; x.strokeRect(6, 6, n - 12, n - 12); }, 1),
-      last: mk((x, n) => { x.fillStyle = 'rgba(226,168,70,.34)'; x.fillRect(3, 3, n - 6, n - 6); }, 1),
+      last: mk((x, n) => { x.fillStyle = 'rgba(232,168,58,.40)'; x.fillRect(3, 3, n - 6, n - 6); }, 1),
       check: mk((x, n) => { const g = x.createRadialGradient(n / 2, n / 2, n * .1, n / 2, n / 2, n * .5); g.addColorStop(0, 'rgba(255,60,30,.95)'); g.addColorStop(.6, 'rgba(230,40,20,.6)'); g.addColorStop(1, 'rgba(200,20,10,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); }, 1),
     };
     this.marks = new T.Group(); this.scene.add(this.marks);
