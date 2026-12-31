@@ -24,7 +24,7 @@ export function readGame(g) { // { game, chess, whole } или null; испор�
   const chess = new Chess(), ok = [];
   for (const u of g.moves) { try { chess.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); ok.push(u); } catch (e) { break; } }
   const whole = ok.length === g.moves.length, foe = botById(g.bot);
-  return { chess, whole, game: { v: 1, mode: g.mode === 'friend' ? 'friend' : 'bot', bot: foe.id, rate: okRate(g.rate) || foe.rate, u: okRate(g.rate) ? !!g.u : ok.length > 0, me: g.me === 'b' ? 'b' : 'w', moves: ok, over: whole && (g.over === 'w' || g.over === 'b') ? g.over : null, counted: !!g.counted, id: ID.test(g.id) ? g.id : '', n: cleanClock(g.n), t: num(g.t), b: num(g.b) } };
+  return { chess, whole, game: { v: 1, mode: g.mode === 'friend' ? 'friend' : 'bot', bot: foe.id, rate: okRate(g.rate) || foe.rate, u: okRate(g.rate) ? !!g.u : ok.length > 0, me: g.me === 'b' ? 'b' : 'w', moves: ok, over: whole && ['w', 'b', 'd'].includes(g.over) ? g.over : null, counted: !!g.counted, ...(num(g.s) ? { s: num(g.s) } : {}), id: ID.test(g.id) ? g.id : '', n: cleanClock(g.n), t: num(g.t), b: num(g.b) } };
 }
 const idle = (g) => !g.moves.length && !g.over;
 const ended = (g) => !!g.over || !!(readGame(g) || { chess: new Chess() }).chess.isGameOver();
@@ -140,8 +140,8 @@ export class Shelves {
         const g = d.g ? readGame(d.g) : null; return { ...d, g: g && g.whole && g.game.id ? g.game : null, p: (Array.isArray(d.p) ? d.p : []).filter(cleanRec).sort(byTime), o: cleanOld(d.o), s: cleanMine(d.s) };
       },
       text(d) { // одинаковое содержимое — одинаковый текст; поля, которых эта версия не знает, остаются как были
-        const { v, g, p, o, s, ...rest } = d, { id: i, n, t, b, mode, bot, rate, u, me, moves, over } = g || {};
-        return JSON.stringify({ v, g: g ? { id: i, n: sorted(n), t, b, mode, bot, rate, u, me, moves, over } : null, p: p.map(sorted), o, s, ...sorted(rest) });
+        const { v, g, p, o, s, ...rest } = d, { id: i, n, t, b, mode, bot, rate, u, me, moves, over, s: tips } = g || {};
+        return JSON.stringify({ v, g: g ? { id: i, n: sorted(n), t, b, mode, bot, rate, u, me, moves, over, ...(tips ? { s: tips } : {}) } : null, p: p.map(sorted), o, s, ...sorted(rest) });
       },
       join(d) { const m = mix(d); return { ...(d || {}), v: DOC, g: m.q.ask ? d.g : m.q.g && (m.q.g.id && (!idle(m.q.g) || Object.keys(m.q.g.n).length)) ? m.q.g : null, p: m.p, o: m.o, s: m.s }; }, // спросим человека — до ответа в облаке остаётся то, что там было
       take(d) {
