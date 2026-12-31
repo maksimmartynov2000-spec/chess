@@ -333,8 +333,9 @@ export function buildHall(scene, tex, renderer) {
   // ---- факел: кованая корзина на рукояти, обручи, накладка на колонне и кронштейн; огонь — отдельный прямоугольник, всегда лицом к зрителю.
   // Железо освещено по-своему: холодный блик со стороны торцового окна, тёплый край от колонны, которую греет огонь; край корзины и её нутро горят.
   // Всё лежит в общей сетке камня, лишних вызовов нет. off — где поверхность колонны считая от (x, z) вдоль (dx, dz)
+  // far — факелы в глубине хора: близко к ним камера не подходит, граней вдвое меньше
   const torch = (x, z, dx, dz, off, y = 2.8) => {
-    const cx = x + dx * .42, cz = z + dz * .42, W = world(S.M, cx, y, cz), D = world(S.M, cx + dx, y, cz + dz).sub(W), F = W.clone().setY(y + .26);
+    const far = Math.abs(z) > CROSS + 2, cx = x + dx * .42, cz = z + dz * .42, W = world(S.M, cx, y, cz), D = world(S.M, cx + dx, y, cz + dz).sub(W), F = W.clone().setY(y + .26);
     const Q = new V3(D.z, 0, -D.x); if (Q.z * (W.z > .1 ? 1 : -1) < 0) Q.negate();   // вбок, к ближнему торцовому окну
     const C = Q.clone().multiplyScalar(.8).addScaledVector(D, .5).setY(.3).normalize(), H = Q.clone().multiplyScalar(-.75).addScaledVector(D, .6).setY(.25).normalize();
     const iron = (heat) => (px, py, pz, nx, ny, nz, out) => {
@@ -342,13 +343,13 @@ export function buildHall(scene, tex, renderer) {
       out[0] = b + .55 * k; out[1] = b * 1.02 + .74 * k; out[2] = b * 1.2 + 1.05 * k;
       out[3] = heat * Math.max(0, (nx * vx + ny * vy + nz * vz) / l + .1) / (1 + l * l * 6) + .20 * sm(py, y - .01, y + .09) * (1 - .55 * Math.max(0, ny)) + (.36 * h ** 6 + .012) * Math.exp(-1.6 * Math.max(0, y - .2 - py));
     };
-    const turn = (prof, lit, from) => S.loft(prof.map(([q, h]) => Array.from({ length: 10 }, (_, i) => { const t = i * Math.PI / 5; return [cx + q * Math.cos(t), y + h, cz + q * Math.sin(t)]; })), { closed: true, from: [cx, y + from, cz], lit, us: 3 });
+    const turn = (prof, lit, from) => S.loft(prof.map(([q, h]) => Array.from({ length: far ? 6 : 10 }, (_, i) => { const t = i * Math.PI / (far ? 3 : 5); return [cx + q * Math.cos(t), y + h, cz + q * Math.sin(t)]; })), { closed: true, from: [cx, y + from, cz], lit, us: 3 });
     turn([[.01, -1.03], [.045, -1.01], [.064, -.965], [.045, -.92], [.034, -.905], [.046, -.89], [.056, -.5], [.056, -.5], [.092, -.49], [.10, -.455], [.092, -.42], [.06, -.41], [.066, -.24], [.066, -.24], [.105, -.232], [.115, -.205], [.09, -.18],
       [.15, -.15], [.235, -.07], [.285, .015], [.285, .015], [.325, .02], [.338, .055], [.325, .09], [.325, .09], [.285, .096]], iron(.42), -.96);
     turn([[.285, .096], [.262, .05], [.19, -.01], [.19, -.01], [.01, .01]], (px, py, pz, nx, ny, nz, out) => { const q = Math.hypot(px - F.x, pz - F.z) / .285; out[0] = .02 + .75 * (1 - q) ** 1.5; out[1] = .012 + .10 * (1 - q) ** 2; out[2] = .012; out[3] = .13; }, -.9);   // угли
     for (let i = 0; i < 6; i++) {   // шесть полос корзины с отогнутыми концами
       const t = Math.atan2(dz, dx) + (i + .5) * Math.PI / 3, ct = Math.cos(t), st = Math.sin(t);
-      S.loft([[.112, -.19, .020], [.172, -.153, .022], [.254, -.073, .024], [.306, .010, .025], [.354, .045, .026], [.374, .15, .022], [.350, .25, .008]].map(([q, h, w]) => [[-w, 0], [w, 0], [w, -.024], [-w, -.024]].map(([a, b]) => [cx + (q + b) * ct - a * st, y + h, cz + (q + b) * st + a * ct])), { closed: true, from: [cx + .12 * ct, y - .14, cz + .12 * st], lit: iron(.5), us: 3 });
+      S.loft([[.112, -.19, .020], [.172, -.153, .022], [.254, -.073, .024], [.306, .010, .025], [.354, .045, .026], [.374, .15, .022], [.350, .25, .008]].map(([q, h, w]) => [[-w, 0], [w, 0], [0, -.026]].map(([a, b]) => [cx + (q + b) * ct - a * st, y + h, cz + (q + b) * st + a * ct])), { closed: true, from: [cx + .12 * ct, y - .14, cz + .12 * st], lit: iron(.5), us: 3 });
     }
     const at = (u, h, d) => [x + dx * d - dz * u, y + h, z + dz * d + dx * u], back = [x - dx, y - .45, z - dz];
     S.loft([[.012, -.86], [.075, -.79], [.085, -.74], [.05, -.68], [.058, -.45], [.05, -.24], [.085, -.18], [.075, -.13], [.012, -.06]].map(([w, h]) => [[-w, off - .06], [-w, off + .022], [0, off + .045], [w, off + .022], [w, off - .06]].map(([u, d]) => at(u, h, d))), { from: back, lit: iron(.28), us: 3 });   // накладка
