@@ -128,6 +128,7 @@ function say(k, p = 1) {
 // Что сказать после хода: редкое важнее обычного
 function remark(m, byBot, check, gift) {
   if (byBot && gift) return ['sac', .7]; if (byBot && m.piece !== 'k' && fork(m)) return ['fork', .8]; if (byBot && check) return ['check', .5];
+  const late = bot().say.late; if (late && !late.some((t) => said.has(t)) && chess.board().flat().filter((p) => p && p.type !== 'p' && p.type !== 'k').length <= 4) return ['late', 1]; // разменялись до окончания: один раз за партию
   if (game.moves.length === 90 || game.moves.length === 91) return ['long', 1]; return m.captured ? [byBot ? 'take' : 'lose', .4] : [];
 }
 function fork(m) { // пошедшая фигура напала сразу на две ценнее себя или без защиты, а взять её нечем
