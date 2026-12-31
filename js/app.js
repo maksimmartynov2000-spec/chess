@@ -163,7 +163,11 @@ const told = new Set([].concat(store.get('tips', [])));
 function once(k, text, ms = 4000) { if (told.has(k)) return; told.add(k); store.set('tips', [...told]); if (text) toast(text, ms); }
 // Как пропустить показ — в самом начале первого же; показ кончился — и надпись больше не нужна
 const SKIP = 'Показ можно пропустить: коснитесь экрана.';
-function skipTip(on) { if (on) { if (stage.film && !stage.film.quiet) once('skip', SKIP, 5000); } else if ($('#say').textContent === SKIP) $('#say').classList.remove('on'); }
+// Ждёт обычного взятия: при шахе и мате в кадре лицо короля и лента, совет бы им мешал
+function skipTip(on) {
+  const e = $('#say'), f = stage.film; if (!on) { if (e.textContent === SKIP) e.classList.remove('on'); return; }
+  if (f && !f.quiet && !f.solo && !f.tense) { once('skip', SKIP, 5000); if (e.textContent === SKIP) e.classList.add('low'); }
+}
 // Почему фигуре некуда пойти: новичок иначе думает, что игра зависла
 let dull = 0;
 function stuck(sq) {
@@ -588,5 +592,5 @@ async function begin() {
   } else if (!over()) { if (cloud.now.on()) await Promise.race([synced, new Promise((r) => setTimeout(r, 2500))]); if (free() && !over()) wakeBot(); } // соперник ответит после сверки: вдруг партию уже продолжили на другом устройстве
   which();
 }
-window.__app = { weight, shelves, cloud, score: () => scoreOf(shelves.past(shelves.on)), rating: () => rating(shelves.past(shelves.on)), get said() { return said; }, words: SAY, get set() { return set; }, figs, openFigs, closeFigs, get stage() { return stage; }, get game() { return game; }, get chess() { return chess; }, get idle() { return !!stage && !splash && !playing && !thinking && !stage.moving; }, go, onPick, engine, sound, newGame, undo, replay, put: (g) => { shelves.set(shelves.on, 'game', g); return reload(); } };
+window.__app = { weight, told, shelves, cloud, score: () => scoreOf(shelves.past(shelves.on)), rating: () => rating(shelves.past(shelves.on)), get said() { return said; }, words: SAY, get set() { return set; }, figs, openFigs, closeFigs, get stage() { return stage; }, get game() { return game; }, get chess() { return chess; }, get idle() { return !!stage && !splash && !playing && !thinking && !stage.moving; }, go, onPick, engine, sound, newGame, undo, replay, put: (g) => { shelves.set(shelves.on, 'game', g); return reload(); } };
 begin();

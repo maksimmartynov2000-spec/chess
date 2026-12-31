@@ -391,7 +391,7 @@ export class Stage {
     // на проходе бьёт вбок, с новой клетки; stand — откуда ударит, конь — над чем окажется, когда рубит
     const ep = victim && m.capture !== m.to, hitDir = ep ? at(m.capture).sub(b).normalize() : dir, stand = !victim || ep ? b : b.clone().addScaledVector(dir, hop ? -STAND : -Math.min(p.K.radius + victim.K.radius + .03, len));
     if (victim && this.heavy) this.heft.ready(victim.K); // швы для трещины считаем заранее, пока никто не движется
-    let film = victim ? this.shootHit(p, victim, a, b, stand, !!(m.check && m.check.mate)) : air ? null : this.shoot(this.quietly(p, a, b, m.check));
+    let film = victim ? this.shootHit(p, victim, a, b, stand, m.check) : air ? null : this.shoot(this.quietly(p, a, b, m.check));
     const live = film && film.wakes, R = this.rate; // в кино статуя просыпается, пока камера подлетает
     const brisk = !!film && !!victim && (film.short || film.brisk), quick = !!film && !film.short && brisk; // brisk — без пустых мест: так идут все взятия, кроме «Всегда»
     const from = film ? (film.short ? 0 : film.cut ? .20 : quick ? .32 : .48) : 0, pre = film ? (victim ? (film.short ? .02 : film.cut ? (quick ? .22 : .28) : quick ? .36 : .5) + (live ? (film.short ? .04 : quick ? .34 : .42) : 0) : film.mate ? .85 : .22) : 0; // когда просыпается, когда трогается
@@ -438,9 +438,9 @@ export class Stage {
     return { ...o, mate: true, by, king: k.g.position, heading: by.face + by.turn + (by.K.bend.fwd || 0) };
   }
 
-  shootHit(p, v, a, b, stand, mate) {
+  shootHit(p, v, a, b, stand, c) {
     const wakes = !!(p.K.bend && p.K.bend.eyes);
-    return this.shoot({ p, v, a, b, at: at(v.sq), wakes, mate, way: wakes ? this.vary(p.kind, 3) : 0, heading: p.face + p.turn + (p.K.bend ? p.K.bend.fwd : 0), view: 1, stand, ...(BLOW[p.kind] || 0).shot });
+    return this.shoot({ p, v, a, b, at: at(v.sq), wakes, tense: !!c, mate: !!(c && c.mate), way: wakes ? this.vary(p.kind, 3) : 0, heading: p.face + p.turn + (p.K.bend ? p.K.bend.fwd : 0), view: 1, stand, ...(BLOW[p.kind] || 0).shot });
   }
 
   // ---------- фигура в руке ----------
