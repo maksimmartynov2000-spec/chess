@@ -120,7 +120,7 @@ function stone2(side, normal, data) {
     tData: { value: data }, cStone: { value: new T.Color(c.stone) }, cDeep: { value: new T.Color(c.deep) }, cDust: { value: new T.Color(c.dust) }, cEdge: { value: new T.Color(c.edge) },
     cGild: { value: new T.Color(c.gild) }, cRim: { value: new T.Color(c.rim) }, uRim: { value: c.rimK }, uFire: shared.fire, uFireDir: shared.fireDir, uGlow: { value: 0 }, tGrain: shared.grain,
     uLive: { value: 0 }, uAng: { value: Array(8).fill(0) }, uJoint: { value: Array.from({ length: 8 }, () => new T.Vector3()) }, uAxis: { value: new Float32Array(32) }, // подвижные части: углы, места и оси суставов
-    uEyes: { value: 0 }, uEye: { value: new Float32Array(8) }, uSlit: { value: 1 }, cEye: { value: new T.Color(c.eye) }, // глаза: яркость, места и радиусы, во сколько раз сплющены, цвет
+    uEyes: { value: 0 }, uEye: { value: new Float32Array(16).fill(-9) }, uSlit: { value: [1, 1, 1, 1] }, cEye: { value: new T.Color(c.eye) }, // глаза: яркость, места и радиусы, во сколько раз сплющены, цвет
   };
   m.userData.u = u;
   m.onBeforeCompile = (s) => {
@@ -136,7 +136,7 @@ function stone2(side, normal, data) {
           vTurn = vec4(q.w * vTurn.xyz + vTurn.w * q.xyz + cross(q.xyz, vTurn.xyz), q.w * vTurn.w - dot(q.xyz, vTurn.xyz));
         }`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vObj; varying vec4 vTurn; uniform sampler2D tData, tGrain; uniform vec3 cStone, cDeep, cDust, cEdge, cGild, cRim, cEye, uFireDir; uniform vec4 uEye[2]; uniform float uRim, uFire, uGlow, uEyes, uSlit;\n${NOISE}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vObj; varying vec4 vTurn; uniform sampler2D tData, tGrain; uniform vec3 cStone, cDeep, cDust, cEdge, cGild, cRim, cEye, uFireDir; uniform vec4 uEye[4]; uniform float uRim, uFire, uGlow, uEyes, uSlit[4];\n${NOISE}`)
       .replace('#include <color_fragment>', `
         vec3 dm = texture2D(tData, vNormalMapUv).rgb;
         float cav = dm.r, bronze = smoothstep(.16, .7, dm.g), bright = smoothstep(.86, .97, dm.g), edge = smoothstep(.57, .88, dm.b), pit = 1. - smoothstep(.18, .46, dm.b);
@@ -169,7 +169,7 @@ function stone2(side, normal, data) {
         float fr = pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.6);
         totalEmissiveRadiance += cRim * uRim * uFire * fr * saturate(dot(wn, uFireDir) * 1.3 + .12) * cav * smoothstep(.3, .85, cav);   // в складках отсвет факела гаснет: иначе между ними рыжие полосы
         totalEmissiveRadiance += vec3(1., .72, .32) * uGlow * (.10 + .8 * fr);
-        if (uEyes > 0.) { float e = 0.; for (int i = 0; i < 2; i++) { vec3 d = (vObj - uEye[i].xyz) * vec3(1., uSlit, 1.); e = max(e, 1. - smoothstep(uEye[i].w * .2, uEye[i].w, length(d))); } // свет в самих глазницах, без ореола
+        if (uEyes > 0.) { float e = 0.; for (int i = 0; i < 4; i++) if (uEye[i].w > 0.) { vec3 d = (vObj - uEye[i].xyz) * vec3(1., uSlit[i], 1.); e = max(e, 1. - smoothstep(uEye[i].w * .2, uEye[i].w, length(d))); } // свет в самих глазницах, без ореола
           totalEmissiveRadiance += (cEye + .22 * e * e) * e * uEyes * 1.8; }`);
   };
   m.customProgramCacheKey = () => 'stone2';

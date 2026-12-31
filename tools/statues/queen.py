@@ -405,8 +405,9 @@ def pack_():
     """Файлы для сайта: models/queen.bin с обломками и две карты."""
     L, S, B, k = need('low'), need('solid'), need('body'), float(need('high')['k'])
     C, E, W, K_ = (fig(B[f'j_{b}.R'], k) for b in ('upperarm01', 'lowerarm01', 'wrist', 'finger3-1'))
-    return write_statue(NAME, L, need('bake'), S['d'], DMAP, SHARDS, arm={'mov': L['mov'], 'S': (S['body'], S['arm']), 'shards': 4, 'tris': 420, 'weights': arm_weights,
-                        'joints': [C, C, E], 'axes': [(0, 0, 1), (1, 0, 0), (0, 0, 1)], 'tips': [(K_ + unit(K_ - W) * .04, .050), (W, .045)]})
+    return write_statue(NAME, L, need('bake'), S['d'], DMAP, SHARDS, arm=robe_arm(
+        B, k, L, S, arm_weights, waist=(.79, .90), neck=(1.335, 1.40), nape=(0, .0, 1.375), eye=(.0155, .0105), brow=(1.55, .075), joints=[C, C, E], axes=[(0, 0, 1), (1, 0, 0), (0, 0, 1)],
+        tips=[(K_ + unit(K_ - W) * .04, .050), (W, .045)], shards=[SHARDS - 4, 4], tris=[2180, 420], more=[B['j_lowerarm01.L'], B['j_lowerarm01.R']]))
 
 
 MAKE = {'body': body, 'bodygrid': bodygrid, 'dress': dress, 'g1': g1, 'sleeves': sleeves, 'cloak': cloak, 'g3': g3, 'hair': hair, 'crown': crown, 'high': high, 'cut': cut, 'solid': solid, 'low': low, 'gbuf': gbuf, 'bake': bake, 'pack': pack_}

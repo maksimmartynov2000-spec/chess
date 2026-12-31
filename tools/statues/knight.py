@@ -927,12 +927,39 @@ def arm_weights(P, mov):
     return np.stack([np.ones(len(P)), smooth((P - E) @ unit(f + unit(E - C)), -.026, .026), smooth((P - W) @ f, -.006, .010) * (np.linalg.norm(P - C, axis=1) > .09)], 1) * mov
 
 
+# суставы: всадник поворачивается в седле, откидывается, шлем вбок и вверх, рука с мечом; последний — голова и шея коня вверх
+BONES = ['yaw', 'pitch', 'hy', 'hp', 'a0', 'a1', 'a2', 'n0']
+NECK0, NECK1 = np.array([.58, 0, 1.0]), np.array([.80, 0, 1.53])       # основание шеи и затылок, в осях коня
+
+
+def weights(P, k):
+    """Веса ожившей фигуры. Что чьё, решают сами части: торс всадника — над седлом, левая кисть лежит на холке и стоит, щит жёсткий (один вес на весь),
+    шлем с плюмажем — за головой; голова коня целиком, шея — всё сильнее от основания к затылку."""
+    G = GR['g']; names = list(G)
+    P = np.asarray(P, float); w = np.zeros((len(P), len(BONES))); w[:, 4:7] = arm_weights(P, bool(k))
+    if k:
+        w[:, :2] = 1; return w
+    pid = union(G, P)[1]; is_ = lambda *n: np.isin(pid, [names.index(x) for x in n])
+    w[is_('armor'), :2] = smooth(P[is_('armor'), 2], .995, 1.085)[:, None]; w[is_('shield'), :2] = .6; w[is_('helmet', 'plume'), :2] = 1
+    w[is_('helmet', 'plume'), 2:4] = 1
+    horse = is_('horse', 'mane', 'chanfron', 'cloth', 'strap'); c = ((P[horse] - O3) @ RH3.T / SC); up = unit(NECK1 - NECK0)
+    H = Shape(exact=True); HORSE.head(H); d = H(c.astype(F32))
+    w[horse, 7] = np.maximum(smooth((c - NECK0) @ up, .10, .42), (1 - smooth(d, .006, .050)) * smooth(c[:, 2], .98, 1.06))
+    return w
+
+
+GR = {}
+
+
 def pack_():
     """Файлы для сайта: models/knight.bin с обломками и моделью для тени и две карты."""
     L, S, B = need('low'), need('solid'), need('rider')
-    _, D = sword_prim(B)
-    return write_statue(NAME, L, need('bake'), S['d'], DMAP, SHARDS, arm={'mov': L['mov'], 'S': (S['body'], S['arm']), 'shards': 4, 'tris': 420, 'weights': arm_weights,
-                        'joints': [B[f'j_{b}.R'] for b in ('upperarm01', 'lowerarm01', 'wrist')], 'axes': [-LEFT] * 3, 'tips': [(D['g0'] + D['a'] * D['L'] * s, .030) for s in (.75, .92, .58, .42, .26)]})
+    _, D = sword_prim(B); GR['g'] = groups(); hc = FR['hc']; W = B['j_spine03'] * [1, 1, 0] + [0, 0, 1.02]; N = hs(NECK0 + (NECK1 - NECK0) * .25)
+    eyes = [(hc + UP * .006 + LEFT * x + FWD * .070, .017) for x in (.022, -.022)] + [(hs(HORSE.hd(.14, sg * .062, .008)), .017) for sg in (-1, 1)]       # в прорези шлема и у коня
+    dust = [B['j_upperarm01.' + q] + UP * .06 for q in 'LR'] * 2 + [hc + UP * .09, hc + UP * .06 - FWD * .06] + [hs(NECK0 + (NECK1 - NECK0) * t - np.array([.10, 0, 0])) for t in (.5, .75, 1)] + [hs(HORSE.hd(.02, 0, .03))]
+    return write_statue(NAME, L, need('bake'), S['d'], DMAP, SHARDS, arm={'mov': L['mov'], 'S': [S['body'], S['arm']], 'shards': [SHARDS - 4, 4], 'tris': [2180, 420], 'weights': weights, 'names': BONES,
+                        'joints': [W, W, B['j_neck01'], B['j_neck01']] + [B[f'j_{b}.R'] for b in ('upperarm01', 'lowerarm01', 'wrist')] + [N], 'axes': [UP, -LEFT, UP, -LEFT] + [-LEFT] * 4,
+                        'tips': [(D['g0'] + D['a'] * D['L'] * s, .030) for s in (.75, .92, .58, .42, .26)], 'tipw': [1, 1, 0, 0, 1, 1, 1, 0], 'eyes': eyes, 'shed': dust})
 
 
 MAKE = {'rider': rider, 'armor': armor, 'solid': solid, 'low': low, 'gbuf': gbuf, 'bake': bake, 'pack': pack_}

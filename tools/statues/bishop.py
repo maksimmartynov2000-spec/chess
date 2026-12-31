@@ -578,9 +578,10 @@ def pack_():
     L, S, B, k = need('low'), need('solid'), need('body'), float(need('high')['k'])
     (xs, ys), e, zc = staff_place(B); c = np.array([xs, ys, zc])
     tips = [(c + e * R0, .065), (c - [0, 0, .06], .035), (c - [0, 0, .16], .030), (c - [0, 0, .26], .030)]
-    return write_statue(NAME, L, need('bake'), S['d'], DMAP, SHARDS, shadow=SHADOW, arm={'mov': L['mov'], 'S': (S['body'], S['arm']), 'shards': 5, 'tris': 480, 'weights': arm_weights,
-                        'joints': [fig(B[f'j_{b}.R'], k) for b in ('upperarm01', 'lowerarm01')] + [fig([xs, ys, B['j_finger3-1.R'][2]], k)],
-                        'axes': [(1, 0, 0), (1, 0, 0), (.95, .3, 0)], 'tips': [(fig(q, k), r) for q, r in tips]})      # посох наклоняется чуть к середине: низ уходит наружу, мимо плаща
+    return write_statue(NAME, L, need('bake'), S['d'], DMAP, SHARDS, shadow=SHADOW, arm=robe_arm(
+        B, k, L, S, arm_weights, waist=(.76, .88), neck=(1.215, 1.275), chin=(1.195, 1.225), nape=(0, -.012, 1.25), eye=(.015, .010), brow=(1.42, .075),
+        joints=[fig(B[f'j_{b}.R'], k) for b in ('upperarm01', 'lowerarm01')] + [fig([xs, ys, B['j_finger3-1.R'][2]], k)],
+        axes=[(1, 0, 0), (1, 0, 0), (.95, .3, 0)], tips=[(fig(q, k), r) for q, r in tips], shards=[SHARDS - 5, 5], tris=[SHADOW - 480, 480], more=[book_frame(B)[0]]))      # посох наклоняется чуть к середине: низ уходит наружу, мимо плаща
 
 
 MAKE = {'body': body, 'bodygrid': bodygrid, 'dress': dress, 'g1': g1, 'sleeves': sleeves, 'g3': g3, 'cloak': cloak, 'hard': hard, 'high': high, 'cut': cut, 'solid': solid, 'low': low,

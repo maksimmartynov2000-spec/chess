@@ -33,7 +33,7 @@ function lighter(K) {
   const ix = new (all > 65535 ? Uint32Array : Uint16Array)(i + b.index.count); ix.set(a.index.array); for (let k = 0; k < b.index.count; k++) ix[i + k] = b.index.array[k] + n;
   a.setIndex(new T.BufferAttribute(ix, 1)); a.setDrawRange(0, i); K.cast = [i, b.index.count]; K.shadow = null;
   K.n = n; // дальше этой вершины — тень
-  if (K.bend) K.swing = { w: {}, b: {} };
+  if (K.bend) { K.swing = { w: {}, b: {} }; const q = K.bend.A[K.bend.id.pitch]; K.bend.fwd = q ? Math.atan2(q.z, q.x) : 0; } // fwd — куда смотрит сама статуя: конь стоит вполоборота
 }
 
 // Своя модель фигуры в движении: материал с углами суставов и места вершин тени (их считает flush, саму статую поворачивает шейдер)
@@ -45,7 +45,7 @@ function make(K, side) {
   g.setAttribute('position', a.attributes.position.clone()); g.setIndex(a.index); g.setDrawRange(0, K.cast[0]);
   const mat = K.make(side), u = mat.userData.u, B = K.bend; u.uLive.value = 1;
   B.J.forEach((q, i) => { u.uJoint.value[i].copy(q); u.uAxis.value.set([B.A[i].x, B.A[i].y, B.A[i].z, B.move[i]], i * 4); });
-  if (B.eyes) { u.uEye.value.set(B.eyes.flat()); u.uSlit.value = (WAKE[K.letter] || {}).slit || 1; }
+  if (B.eyes) { u.uEye.value.set(B.eyes.flat()); const s = [].concat((WAKE[K.letter] || {}).slit || 1); u.uSlit.value = [0, 1, 2, 3].map((i) => s[i % s.length]); }
   return { geo: g, mat };
 }
 
@@ -66,19 +66,24 @@ const wrap = (x) => Math.atan2(Math.sin(x), Math.cos(x));
 const BLOW = {
   r: { up: [2.45, 1.45, 0], low: [.55, .1, 0], lag: [1, 1.7, 1], twist: -.28, lean: [-.07, .15], push: [-.10, .06], sec: [.46, .1, .17, .16, .42] },
   n: { up: [.8, .35, .3], low: [.35, -.3, -2.0], lag: [1, 1.2, 1.25] }, // рубит в прыжке, см. charge
-  b: { up: [1.25, .35, -1.45], low: [.5, 0, -2.3], lag: [1, 1.5, 1.1], even: true, twist: -.2, lean: [-.06, .14], push: [-.08, .08], sec: [.5, .1, .2, .16, .46] }, // третий угол — посох: верхом вперёд
+  b: { up: [1.25, .35, -1.45], low: [.5, 0, -2.3], lag: [1, 1.5, 1.1], even: true, twist: -.2, lean: [-.06, .14], push: [-.08, .13], sec: [.5, .1, .2, .16, .46] }, // третий угол — посох: верхом вперёд
   k: { up: [1.55, .1, 1.75], low: [.6, 0, 0], lag: [1, 1, 1.5], twist: 0, round: -.95, lean: [-.08, .15], push: [-.10, .06], sec: [.75, .2, .26, .2, .6] }, // двумя руками, медленно и тяжело
-  q: { up: [.45, 1.0, .45], low: [-.55, .35, -1.6], lag: [1.1, 1.5, 1.2], twist: .4, aim: 0, shot: { off: [1.45, 1.8] }, lean: [-.05, .22], push: [-.04, .14], sec: [.42, .1, .2, .14, .45] }, // наотмашь: плечо вокруг вертикали, подъём, локоть
+  q: { up: [.45, 1.0, .45], low: [-.55, .35, -1.6], lag: [1.1, 1.5, 1.2], twist: .4, aim: 0, shot: { off: [1.45, 1.8] }, lean: [-.05, .22], push: [-.04, .18], sec: [.42, .1, .2, .14, .45] }, // наотмашь: плечо вокруг вертикали, подъём, локоть
   p: { up: [2.5, 1.2, 0], low: [.55, .15, 0], lag: [1, 1.7, 1], twist: -.3, round: -.55, lean: [-.08, .16], push: [-.08, .08], sec: [.42, .08, .16, .15, .4] },
 };
 
 // Как статуя просыпается перед взятием (только в кино). Кто бьёт: rise, yaw, pitch — торс в замахе и в конце удара: приподняться, довернуться, откинуться (плюс — назад);
-// кого бьют: guard — поза защиты. slit — глаза сплющены: у ладьи они светят сквозь щель шлема
+// кого бьют: guard — поза защиты, half — полширины крупного кадра с лицом. look — насколько поворачивается голова (без него .8). n0 — голова коня. slit — глаза сплющены: у ладьи они светят сквозь щель шлема
 const STIR = .6; // какая доля этой позы набрана ещё до замаха, при пробуждении
 const WAKE = {
-  r: { slit: 3.4, rise: [.035, 0], pitch: [.16, -.16], l0: [.10, 0] },
-  p: { slit: 1.1, pitch: [.12, -.14], guard: { l0: 1.35, l1: -1.2, pitch: .10 } },
+  r: { slit: 3.4, rise: [.035, 0], pitch: [.16, -.16], l0: [.10, 0], half: .16, guard: { rise: .02, l0: .55, pitch: .12 } },
+  n: { slit: [3, 3, 1.4, 1.4], pitch: [.10, -.12], n0: [.24, -.05], look: .7, half: .31, guard: { a0: .5, a1: .5, a2: 0, pitch: .12, n0: .28 } },
+  b: { slit: 1.1, pitch: [.10, -.12], look: .5, guard: { a0: .7, a1: .3, a2: -.6, pitch: .10 } },
+  k: { slit: 1.1, pitch: [.10, -.12], look: .45 }, // короля не бьют, защищаться ему не от кого
+  q: { slit: 1.1, pitch: [.08, -.12], look: .5, guard: { a0: .1, a1: 1.45, a2: .2, pitch: .10 } },
+  p: { slit: 1.1, pitch: [.12, -.14], half: .17, guard: { l0: 1.35, l1: -1.2, pitch: .10 } },
 };
+const stepTime = (d) => .34 + .27 * Math.sqrt(d) + .05 * d; // сколько фигура идёт это расстояние
 const STAND = .72; // на таком расстоянии от жертвы конь опускается и всадник рубит
 const TURN = { n: .8 }; // конь стоит вполоборота: прямо со спины его голову закрывает всадник, и фигуру не узнать
 export class Stage {
@@ -243,7 +248,7 @@ export class Stage {
     o.short = !o.quiet && performance.now() - this.shown < 5000; // взяли в ответ сразу же — второй показ короче
     return (this.film = new Film(this, o));
   }
-  unroll() { const f = this.film; this.film = null; if (f) { f.over = true; for (const q of this.all) this.unveil(q); f.ends.forEach((r) => r()); } this.dark(0); this.onFilm(0); }
+  unroll() { const f = this.film; this.film = null; if (f) { f.back(); f.over = true; for (const q of this.all) this.unveil(q); f.ends.forEach((r) => r()); } this.dark(0); this.onFilm(0); }
   dark(k) { if (k !== this.darkK) { this.darkK = k; this.canvas.style.opacity = k ? 1 - k : ''; } } // затемнение на смене кадра
   skip() { this.hurry = true; if (this.film) this.film.stop(true); this.wake(); } // коснулись во время показа — сразу к концу
   dim(p, k) { // прозрачная статуя: свой материал только на время показа
@@ -278,11 +283,13 @@ export class Stage {
     const live = film && film.wakes; // в кино статуя просыпается, пока камера подлетает
     if (live) this.wait(film.short ? 0 : film.cut ? .22 : .48).then(() => this.rouse(p, victim, film.short ? .55 : .8));
     if (film) await this.wait(victim ? (film.short ? .15 : film.cut ? .3 : .55) + (live ? film.short ? .2 : .5 : 0) : .22);
-    if (live) film.close = 0; // пошла — камера отъезжает к обеим
+    if (live) { film.close = 0; film.back(); } // пошла — камера отъезжает к обеим
+    const meet = live && !film.short; // перед ударом — лицо жертвы крупно
     if (!victim) {
       if (hop) await this.leap(p, a, b); else await this.glide(p, a, b);
       if (m.rook) await this.castleRook(m.rook);
     } else if (hop) {
+      if (meet) await this.meet(film, victim, p, b.clone().addScaledVector(dir, -STAND)); else if (film) this.notice(victim, p);
       await this.leap(p, a, b, victim);
     } else {
       const ep = m.capture !== m.to, tgt = at(m.capture);
@@ -290,27 +297,27 @@ export class Stage {
       const gap = p.K.radius + victim.K.radius + .03;
       const stand = ep ? b : b.clone().addScaledVector(dir, -Math.min(gap, len));
       // к кому бьёт рукой или назад, на проходе, — к тому сперва поворачивается
-      if (film) this.wait(.12 / this.rate).then(() => { if (this.film === film) this.notice(victim, p); });
+      const far = stand.distanceTo(a), walk = Math.min(stepTime(far), 1.15), seen = !film ? null : meet ? this.wait(Math.max(0, walk - .26)).then(() => this.meet(film, victim, p, stand)) : this.wait(.12 / this.rate).then(() => { if (this.film === film) this.notice(victim, p); });
       const yaw = p.K.bend || ep ? Math.atan2(-hitDir.x, -hitDir.z) - p.face : 0, turned = this.face(p, Math.atan2(Math.sin(yaw), Math.cos(yaw)));
-      if (stand.distanceTo(a) > .02) await Promise.all([turned, this.glide(p, a, stand)]); else { p.g.position.copy(stand); await turned; }
+      if (far > .02) await Promise.all([turned, seen, this.glide(p, a, stand, film ? walk / this.rate : 0)]); else { p.g.position.copy(stand); await Promise.all([turned, seen]); }
       await this.strike(p, victim, hitDir, stand, gap);
       if (film) await this.wait(.05);
       await Promise.all([this.face(p, 0), ep ? null : this.glide(p, p.g.position.clone(), b, (film ? .5 : .42) / this.rate, true, .5)]);
     }
     if (m.promo) await this.promote(p, m.promo);
-    if (film) { if (victim) await this.wait(.12 / this.rate); film.stop(); await film.done(); if (victim) this.shown = performance.now(); }
+    if (film) { if (victim && !live) await this.wait(.12 / this.rate); film.stop(); await film.done(); if (victim) this.shown = performance.now(); }
   }
 
   shootHit(p, v, a, b, dir, len, ep) {
-    const wakes = p.kind !== 'n' && !!(p.K.bend && p.K.bend.eyes);
+    const wakes = !!(p.K.bend && p.K.bend.eyes);
     const gap = p.K.radius + v.K.radius + .03;
-    return this.shoot({ p, v, a, b, wakes, view: 1, ...(BLOW[p.kind] || 0).shot, stand: p.kind === 'n' ? b.clone().addScaledVector(dir, -STAND) : ep ? b : b.clone().addScaledVector(dir, -Math.min(gap, len)) });
+    return this.shoot({ p, v, a, b, wakes, heading: p.face + p.turn + (p.K.bend ? p.K.bend.fwd : 0), view: 1, ...(BLOW[p.kind] || 0).shot, stand: p.kind === 'n' ? b.clone().addScaledVector(dir, -STAND) : ep ? b : b.clone().addScaledVector(dir, -Math.min(gap, len)) });
   }
 
   // Каменный шаг: дрогнула, пошла, встала. Стоит ровно там, где была, и останавливается ровно в центре клетки.
   glide(p, a, b, sec, soft_, vol = 1) {
     const d = a.distanceTo(b); if (d < .001) return Promise.resolve();
-    const full = !soft_, T0 = sec || (.34 + .27 * Math.sqrt(d) + .05 * d) / this.rate, lean = clamp(d * .05, .02, .07);
+    const full = !soft_, T0 = sec || stepTime(d) / this.rate, lean = clamp(d * .05, .02, .07);
     const ax = new V3(b.z - a.z, 0, a.x - b.x).normalize(), face = new Q4(), q = new Q4();
     if (vol) this.sound('slide', p.kind, T0, vol);
     let puff = 0;
@@ -361,22 +368,26 @@ export class Stage {
     this.sound('slide', 'n', .22 / R, .6);
     await this.tween(.2 / R, (t) => pose(0, .07 * Math.sin(t * Math.PI / 2)));
     this.puff(a, .3, .4, 4); this.sound('jump', 'n');
+    const L = p.life, act = (ang, k, down = 0) => (L ? this.stir(p, k, down, 0, ang) : this.arm(p, ang)); // ожил — в деле и торс всадника, и голова коня
     const UPTO = .5, CUT = .6, cut = (t) => clamp((t - CUT) / (1 - CUT), 0, 1) ** 2; // доля полёта: рука поднята; начал рубить
     const fly = (t) => {
       p.g.position.lerpVectors(a, c, t).setY(low * t + 4 * (top - low * .5) * t * (1 - t));
       const k = ease(Math.min(1, t / UPTO)); pose(k, lerp(.07, .12, ease(t)) + .24 * Math.sin(t * Math.PI) * (1 - t));
-      const ang = t < CUT ? M.up.map((x) => x * k) : this.blow(M, cut(t)); return this.arm(p, ang);
+      const ang = t < CUT ? M.up.map((x) => x * k) : this.blow(M, cut(t)); return act(ang, lerp(STIR, 1, k), cut(t));
     };
-    const { end, at: point } = this.reach(p, v, CUT, .008, fly); p.g.position.copy(a); pose(0, .07); this.arm(p);
+    if (v.life) { this.gaze(v, { ...v.life, look: 1 }, v.ang); this.guard(v, 1); }
+    const { end, at: point } = this.reach(p, v, CUT, .008, fly); p.g.position.copy(a); pose(0, .07); if (v.life) this.guard(v, 0); act(null, STIR);
+    if (v.life) this.tween(.5 / R, (t) => this.guard(v, ease(t)));
     await this.tween((.56 + .05 * a.distanceTo(b)) / R * end, (t) => fly(t * end));
-    this.shatter(v, dir, point, 1.15);
+    this.shatter(v, dir, point, 1.15); if (L) L.at.copy(b).addScaledVector(dir, 3).setY(p.K.height * .86); // проносится сквозь обломки и смотрит вперёд
     await this.tween(.05 / R, () => {});
     const from = p.g.position.clone(), s0 = cut(end), tilt = lerp(.07, .12, ease(end));
     await this.tween(.36 / R, (t) => {
       const k = easeOut(t) * .5 + t * .5; p.g.position.lerpVectors(from, b, k).setY(from.y * (1 - t ** 1.7)); pose(1, lerp(tilt, 0, ease(t)));
-      this.arm(p, t < .4 ? this.blow(M, lerp(s0, 1, t / .4)) : M.low.map((x) => x * (1 - ease((t - .4) / .6))));
+      const d = ease(clamp((t - .4) / .6, 0, 1)); act(t < .4 ? this.blow(M, lerp(s0, 1, t / .4)) : M.low.map((x) => x * (1 - d)), 1 - d, lerp(s0, 1, Math.min(1, t / .4)));
+      if (L) L.look = 1 - ease(clamp(t * 1.2, 0, 1));
     });
-    p.g.position.copy(b); this.arm(p); pose(1, 0);
+    p.g.position.copy(b); act(null, 0); pose(1, 0); if (L) this.tween(.22 / R, (t) => { if (p.life === L) { L.eyes = 1 - ease(t); if (t === 1) this.sleep(p); } });
     this.puff(b, .42, .6, 8); this.sound('land', 'n'); this.shake = Math.max(this.shake, .05);
     await this.tween(.1 / R, () => {}); await this.face(p, 0);
   }
@@ -423,7 +434,7 @@ export class Stage {
     const pos = M.geo.attributes.position; this.shape(K, v, K.n, pos.count, 1, pos.array, K.n * 3); pos.needsUpdate = true; this.shadows = true;
   }
 
-  // Вершины фигуры в позе v: от from до to через step. Для тени — её грубая модель, для места касания — каждая третья вершина самой статуи
+  // Вершины фигуры в позе v: от from до to через step. Для тени — её грубая модель, для места касания — каждая вторая вершина самой статуи
   shape(K, v, from, to, step, out, at_) {
     const p = K.body.attributes.position, B = v && v.some((x) => x) && K.bend, b = K.body.attributes, o = new V3(), w = B ? B.J.map(() => 0) : null;
     for (let i = from, k = at_; i < to; i += step, k += 3) { o.fromBufferAttribute(p, i); if (B) { for (let j = 0; j < w.length; j++) w[j] = (j < 4 ? b.bend : b.bend2).getComponent(i, j & 3); bent(B, o, v, w); } o.toArray(out, k); }
@@ -433,9 +444,9 @@ export class Stage {
   // ---------- статуя оживает ----------
   // Взгляд: голова поворачивается к цели насколько может, share — какую часть поворота берёт на себя торс
   gaze(p, L, v) {
-    const B = p.K.bend, g = p.g.position, dx = L.at.x - g.x, dz = L.at.z - g.z, to = wrap(Math.atan2(-dx, -dz) - p.face - p.turn);
+    const B = p.K.bend, g = p.g.position, dx = L.at.x - g.x, dz = L.at.z - g.z, to = wrap(Math.atan2(-dx, -dz) - p.face - p.turn - B.fwd), max = (WAKE[p.kind] || 0).look || .8;
     if (L.share) v[B.id.yaw] = clamp(to * L.share, -.35, .35) * L.look;
-    v[B.id.hy] = clamp(to - v[B.id.yaw], -.8, .8) * L.look; v[B.id.hp] = clamp(Math.atan2(L.at.y - p.K.height * .86, Math.hypot(dx, dz)) - v[B.id.pitch], -.34, .3) * L.look;
+    v[B.id.hy] = clamp(to - v[B.id.yaw], -max, max) * L.look; v[B.id.hp] = clamp(Math.atan2(L.at.y - p.K.height * .86, Math.hypot(dx, dz)) - v[B.id.pitch], -.34, .3) * L.look;
   }
 
   // Пробуждение: загораются глаза, сыплется пыль, голова поворачивается к цели q, share — с нею и торс
@@ -447,31 +458,42 @@ export class Stage {
       if (p.life !== L) return;
       L.eyes = ease(clamp(t / .35, 0, 1)); L.look = ease(clamp((t - .22) / .7, 0, 1));
       if (!share) this.stir(p, ease(clamp((t - .15) / .75, 0, 1)) * STIR); // расправляет плечи
-      if (t - fell > .06) { fell = t; this.shed(p, share ? 4 : 8); }
+      if (t - fell > .06) { fell = t; if (share) this.shed(p, 4, Math.random() < .25 ? 1 : 0); else this.shed(p, 8, this.film && this.film.look ? 1 : 2); } // крупно лицо — пыли в воздухе меньше, крошка та же
     });
   }
 
   // Торс и вторая рука нападающего: k — насколько в работе, down — от замаха (0) к концу удара (1), yaw — доворот
   stir(p, k, down = 0, yaw = 0, ang = null) {
-    const W = WAKE[p.kind], o = { yaw }; for (const n of ['rise', 'pitch', 'l0', 'l1']) if (W[n]) o[n] = lerp(W[n][0], W[n][1], down) * k;
+    const W = WAKE[p.kind], o = { yaw }; for (const n of ['rise', 'pitch', 'l0', 'l1', 'n0']) if (W[n]) o[n] = lerp(W[n][0], W[n][1], down) * k;
     return this.arm(p, ang, o);
   }
 
   // Каменная пыль и крошка осыпаются с плеч и головы
-  shed(p, n) {
+  shed(p, n, fog = 2) {
     const S = p.K.bend.shed; if (!S || this.effects === 'off') return; p.g.updateMatrixWorld();
     for (let i = 0; i < n && this.grits.length < GRITS; i++) {
       const q = p.g.localToWorld(S[Math.floor(Math.random() * S.length)].clone()), r = Math.random();
       this.grits.push({ p: q.add(new V3(Math.random() - .5, 0, Math.random() - .5).multiplyScalar(.09)), v: new V3(Math.random() - .5, .1, Math.random() - .5).multiplyScalar(.5), s: .005 + r ** 3 * .016, t: 0, life: .7 + Math.random() * .5, a: r * 6, w: (r - .5) * 14, c: p.side === 'w' ? 0xe0cda6 : 0x7d8aa0 });
-      if (i < 2) { const s = this.puffs.find((x) => !x.visible); if (s) { s.position.copy(q); Object.assign(s.userData, { t: 0, life: .8 + r * .5, size: .2 + r * .2, o: .30 }); s.userData.v.set((r - .5) * .2, -.28, (Math.random() - .5) * .2); s.visible = true; s.material.opacity = 0; } }
+      if (i < fog) { const s = this.puffs.find((x) => !x.visible); if (s) { s.position.copy(q); Object.assign(s.userData, { t: 0, life: .8 + r * .5, size: .2 + r * .2, o: .30 }); s.userData.v.set((r - .5) * .2, -.28, (Math.random() - .5) * .2); s.visible = true; s.material.opacity = 0; } }
     }
   }
 
+  // Лицо жертвы крупно, полсекунды: глаза загорелись, она заметила нападающего. from — откуда он ударит
+  async meet(film, v, p, from) {
+    if (this.film !== film || !v.K.bend || !v.K.bend.eyes) return;
+    const turn = this.notice(v, p, .4, from), E = v.K.bend.eyes, n = E.length, to = wrap(Math.atan2(v.g.position.x - from.x, v.g.position.z - from.z) - v.face - v.K.bend.fwd - turn), max = (WAKE[v.kind] || 0).look || .8, yaw = clamp(to * .35, -.35, .35);
+    const hy = clamp(to - yaw, -max, max), B = v.K.bend, ang = B.J.map(() => 0), all = ang.map((x, i) => (B.J[i] && ['yaw', 'hy'].some((k) => B.id[k] === i) ? 1 : 0)); ang[B.id.yaw] = yaw; ang[B.id.hy] = hy;
+    const mid = (L) => L.reduce((s, e) => s.add(new V3(e[0], e[1], e[2]).multiplyScalar(1 / L.length)), new V3()), at = bent(B, mid(E.slice(0, 2)), ang, all); if (n > 2) at.lerp(mid(E.slice(2)), .45); // у рыцаря — между прорезью шлема и мордой коня
+    at.applyAxisAngle(UP, v.face + turn).add(v.g.position); at.y -= .02;
+    film.face({ at, half: (WAKE[v.kind] || 0).half || .14, head: v.face + turn + B.fwd + yaw + hy, from });
+    await this.wait(.5); film.back();
+  }
+
   // Жертва заметила: глаза, взгляд, при нужде поворот на постаменте. Возвращает угол, на который повернётся
-  notice(v, p, sec = .5) {
-    if (!v.K.bend || !v.K.bend.eyes) return;
-    const d = p.g.position.clone().sub(v.g.position), to = wrap(Math.atan2(-d.x, -d.z) - v.face), turn = clamp(to - clamp(to, -.6, .6), -1.2, 1.2);
-    this.rouse(v, p, sec, .35); v.life.back = Math.abs(to - turn) < 1.3 ? 1 : .35; this.face(v, turn, sec / this.rate);
+  notice(v, p, sec = .5, from = p.g.position) {
+    if (!v.K.bend || !v.K.bend.eyes) return 0;
+    const d = from.clone().sub(v.g.position), to = wrap(Math.atan2(-d.x, -d.z) - v.face - v.K.bend.fwd), turn = clamp(to - clamp(to, -.6, .6), -1.2, 1.2);
+    this.rouse(v, p, sec, .35); v.life.back = Math.abs(to - turn) < 1.3 ? 1 : .35; v.life.at.copy(from).setY(p.K.height * .86); this.face(v, turn, sec / this.rate); return turn;
   }
 
   // Поза, в которой жертву застанет удар: щит вверх, корпус назад; k — насколько уже встала в неё
@@ -487,7 +509,7 @@ export class Stage {
   // Когда и где оружие достанет жертву: step(t) ставит нападающего в положение t и возвращает углы руки. Точки оружия против вершин её оболочки; не достало —
   // берём миг, когда оно ближе всего. Возвращает { end — когда, at — место на жертве, hit — коснулось ли, d — зазор }
   reach(p, v, from, dt, step) {
-    const hull = this.shape(v.K, v.ang, 0, v.K.n, 3, new Float32Array(Math.ceil(v.K.n / 3) * 3), 0), o = new V3(), vq = v.g.quaternion.clone().invert(), best = { d: 1e9, i: 0, end: 1, hit: false };
+    const hull = this.shape(v.K, v.ang, 0, v.K.n, 2, new Float32Array(Math.ceil(v.K.n / 2) * 3), 0), o = new V3(), vq = v.g.quaternion.clone().invert(), best = { d: 1e9, i: 0, end: 1, hit: false };
     for (let t = from; t <= 1 && !best.hit; t += dt) {
       const ang = step(t); p.g.updateMatrixWorld();
       for (const { at: q, r } of p.K.bend.tips) {
@@ -552,7 +574,7 @@ export class Stage {
       if (eye) { vel.addScaledVector(dir, -(down ? .3 : 1.0) * k * small).addScaledVector(eye, (.3 + rnd() * .9) * k * small).addScaledVector(side, (rnd() - .5) * 2.2 * k * small); if (c === hat) vel.copy(eye).multiplyScalar(2.3).addScaledVector(side, rnd() < .5 ? -.45 : .45).setY(3.1); }
       list.push({ m, c, vel, home: m.position.clone(), spin: new V3(rnd() - .5, rnd() - .5, rnd() - .5).multiplyScalar(7 * k * small), rest: false, late: dist * .09, y: Math.max(c.h, .03), f: clamp(1.6 + rnd() * .5, 0, 3) });
     }
-    v.gone = g.position.clone(); this.drop(v); if (this.film) this.slow = this.film.short ? .45 : 0; // удар: время почти замирает
+    v.gone = g.position.clone(); this.drop(v); if (this.film) this.slow = this.film.short ? .22 : 0; // удар: время почти замирает
     this.sound('break', v.kind, power);
     this.shake = Math.max(this.shake, (.05 + K.height * .05) * power);
     this.flash.position.copy(point); this.flash.visible = true;
@@ -853,7 +875,7 @@ export class Stage {
   step(dt) {
     this.dirty = false;
     const real = dt, rush = this.hurry ? (this.film ? 40 : 5) : 1;
-    if (this.slow < .8) { if (rush > 1) this.slow = 9; else { this.slow += dt; dt *= this.slow < .42 ? .14 : lerp(.14, 1, clamp((this.slow - .42) / .38, 0, 1)); } } // замедление в миг удара
+    if (this.slow < .5) { if (rush > 1) this.slow = 9; else { this.slow += dt; dt *= this.slow < .2 ? .14 : lerp(.14, 1, clamp((this.slow - .2) / .3, 0, 1)); } } // замедление в миг удара
     for (const a of [...this.anims]) { a.t = Math.min(1, a.t + (a.cam ? real : dt * rush) / a.sec); a.fn(a.t); if (a.t >= 1) { this.anims.delete(a); a.res(); } if (!a.cam) this.shadows = true; }
     for (const p of [...this.limbs]) this.flush(p);
     for (const d of [...this.debris]) d.step(dt);
