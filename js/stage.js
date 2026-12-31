@@ -143,7 +143,7 @@ export class Stage {
       dot: mk((x, n) => { const g = x.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n * .24); g.addColorStop(0, 'rgba(255,222,150,1)'); g.addColorStop(.55, 'rgba(240,180,80,.95)'); g.addColorStop(.72, 'rgba(230,150,50,.35)'); g.addColorStop(1, 'rgba(230,150,50,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); }, .95),
       hit: mk((x, n) => { ringOf('rgba(255,86,48,.95)', .405, .455, 9)(x, n); }, 1),
       sel: mk((x, n) => { x.fillStyle = 'rgba(255,196,92,.30)'; x.fillRect(4, 4, n - 8, n - 8); x.strokeStyle = 'rgba(255,214,130,.95)'; x.lineWidth = 5; x.strokeRect(6, 6, n - 12, n - 12); }, 1),
-      last: mk((x, n) => { x.fillStyle = 'rgba(226,168,70,.34)'; x.fillRect(3, 3, n - 6, n - 6); }, 1),
+      last: mk((x, n) => { x.fillStyle = 'rgba(232,172,72,.40)'; x.fillRect(3, 3, n - 6, n - 6); x.strokeStyle = 'rgba(255,212,130,.85)'; x.lineWidth = 5; const a = 6, b = n * .2, c = n - 6, d = n - b; for (const [u, v, w, z] of [[a, a, b, b], [c, a, d, b], [a, c, b, d], [c, c, d, d]]) { x.beginPath(); x.moveTo(u, z); x.lineTo(u, v); x.lineTo(w, v); x.stroke(); } }, 1), // уголки: видно и на тёмной клетке, с рамкой выбранной фигуры не спутать
       check: mk((x, n) => { const g = x.createRadialGradient(n / 2, n / 2, n * .1, n / 2, n / 2, n * .5); g.addColorStop(0, 'rgba(255,60,30,.95)'); g.addColorStop(.6, 'rgba(230,40,20,.6)'); g.addColorStop(1, 'rgba(200,20,10,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); }, 1),
     };
     for (const k of ['dot', 'hit']) { const m = this.markKind[k]; this.markKind[k + '2'] = { geo: m.geo, mat: m.mat.clone() }; this.markKind[k + '2'].mat.opacity = .42; } // ход соперника: куда пойдёт моя фигура — бледнее
