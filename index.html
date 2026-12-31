@@ -2,8 +2,8 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2027-01-01·28136d3c">
-<meta name="app-version" content="28">
+<meta name="app-build" content="2027-01-01·91daea73">
+<meta name="app-version" content="29">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070d1c">
@@ -86,6 +86,7 @@
   #say.foe::before { content: ''; position: absolute; left: 14px; top: -7px; width: 13px; height: 13px; transform: rotate(45deg); background: linear-gradient(135deg, #0a1022 50%, transparent 50%); border: solid rgba(214, 170, 96, .72); border-width: 1px 0 0 1px; }
   #foeInfo i { font-style: normal; } #foeInfo u, #status s { text-decoration: none; }
   #say.on { opacity: 1; transform: none; }
+  #say.low { top: auto !important; bottom: calc(22px + env(safe-area-inset-bottom)); left: 16px !important; right: 16px !important; width: fit-content !important; max-width: min(560px, 100vw - 32px); margin: 0 auto; text-align: center; } /* совет о пропуске: внизу кадра, лиц там нет */
 
   /* просмотр фигур: сцена та же, поверх неё — поле для пальцев, название и выбор */
   #figs { position: fixed; inset: 0; z-index: 4; display: none; } .figs #figs { display: block; } .figs .bar, .figs #say, .figs #call { visibility: hidden; }
@@ -313,7 +314,7 @@
   <button type="button" class="icon x" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <h3>Кино во время хода</h3>
   <div class="seg" data-set="kino"><button type="button" data-v="all">Всегда</button><button type="button" data-v="hits">Главное</button><button type="button" data-v="off">Нет</button></div>
-  <p class="hint" id="kinoHint"></p>
+  <p class="hint" id="kinoHint">«Главное» — целиком первый бой каждой пары фигур, взятие ферзя, первый шах, превращение и мат. Остальное — коротко.</p>
   <h3>Скорость ходов и боёв</h3>
   <div class="seg" data-set="tempo"><button type="button" data-v="slow">Медленно</button><button type="button" data-v="norm">Обычно</button><button type="button" data-v="fast">Быстро</button></div>
   <h3>Звуки</h3>
@@ -417,7 +418,7 @@
   let toastTm = 0;
   function sayTop() { $('#say').style.top = Math.max($('#top').getBoundingClientRect().bottom, $('#foeWon').getBoundingClientRect().bottom) + 10 + 'px'; } // под именем и под взятыми фигурами
   function toast(text, ms, foe) { // foe — это слова соперника
-    const el = $('#say'); el.textContent = text; el.classList.toggle('foe', !!foe); sayTop();
+    const el = $('#say'); el.textContent = text; el.classList.toggle('foe', !!foe); el.classList.remove('low'); sayTop();
     el.style.width = ''; const r = document.createRange(); r.selectNodeContents(el); el.style.width = Math.ceil(r.getBoundingClientRect().width) + 36 + 'px'; // по тексту: после переноса строки справа не остаётся пустоты
     el.classList.add('on'); clearTimeout(toastTm); toastTm = setTimeout(() => el.classList.remove('on'), ms || 2600);
   }
