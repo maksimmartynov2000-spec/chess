@@ -103,8 +103,8 @@ class Shell {
 // uEye: косинус и синус наклона камеры, расстояние до линии отгиба и её высота в кадре.
 // Возвращает место в координатах камеры; k — глубина для дымки и насколько это место отогнуто
 // deep — L, D и E: на вытянутом экране (tall) над доской много места, и зал крупный; на коротком (Safari с панелями, iPad стоя) его мало,
-// и зал уходит глубже: окно с луной помещается целиком, ниже имени соперника
-const BEND = { at: 5.72, tall: [1.6, 6.5, .6], short: [.6, 4, .35] };
+// и зал уходит глубже: окно помещается целиком, а не обрезано верхом экрана
+const BEND = { at: 5.72, tall: [2.2, 11, 1.7], short: [.6, 4, .35] };
 const HAZE = 1.9; // дымка в зале гуще, чем над доской: там она съедала бы цвет фигур
 const OPEN = `uniform vec4 uOpen, uEye; uniform vec3 uDeep;
   vec4 hallView(vec3 p, out vec2 k){ vec4 mv = viewMatrix * vec4(p, 1.); k = vec2(-mv.z, 0.); float u = -dot(p.xz, uOpen.xy) - uOpen.z; if (uOpen.w < .001 || u <= 0.) return mv;
@@ -289,7 +289,7 @@ export function buildHall(scene, tex, renderer) {
   const beam = (pts, I) => Gl.loft([[pts[0], pts[1]], [pts[3], pts[2]]], { raw: 1, tint: COOL.map((c) => c * I), uv: (p, i, j) => [.02 + .46 * j, .02 + .96 * i] });
 
   // большое окно в торце рукава: три стрельчатых проёма и роза
-  const WIN = { a: 3, y0: 1.6, ys: 5.6, h: 3.8 }, MOON_AT = [2.0, 4.96, .54], STARS = [[-2.25, 4.95, .080], [-1.6, 3.5, .055], [.45, 4.6, .072], [1.52, 3.75, .060], [-1.75, 7.62, .064], [2.4, 3.0, .050], [-.5, 5.6, .05]];
+  const WIN = { a: 3, y0: 1.6, ys: 5.6, h: 3.8 }, MOON_AT = [1.94, 7.20, .46], STARS = [[-2.25, 4.95, .080], [-1.6, 3.5, .055], [.45, 4.6, .072], [1.52, 3.75, .060], [-1.75, 7.62, .064], [2.35, 4.6, .055]];
   const grand = (map, I) => {
     const { a, y0, ys, h } = WIN, to = map(0, 5, 30), D = -.42;
     sweep(S, map, path(a, ys, h, 10, [[y0, 0], [3.6, 0]]), [[0, 0, .9, 0, 0], [-.3, -.7, .5, 0, 0]], { to, raw: 1, tint: COOL.map((c) => c * .13 * I), ao: [.12, 1], mat: 1 });   // откосы светятся у стекла
@@ -300,12 +300,12 @@ export function buildHall(scene, tex, renderer) {
     for (let i = 0; i < 8; i++) { const t = i * Math.PI / 4 + Math.PI / 8, c = Math.cos(t), s = Math.sin(t); bar(map, [{ x: c * .34, y: 7.55 + s * .34, nx: -s, ny: c }, { x: c * 1.2, y: 7.55 + s * 1.2, nx: -s, ny: c }], .12, .26, D, to); }
     for (const u of [-1.85, 1.85]) bar(map, circle(u, 6.25, .42, 8), .14, .28, D, to);
     glass(map, 0, a - .05, y0 + .2, ys, h - .1, -.7, NIGHT * I);
-    // луна в правом проёме, ниже имени соперника на любом телефоне: тот же лист стекла, поэтому свинцовая сетка видна и на ней; кольца от середины к краю
+    // луна справа от розы: тот же лист стекла, поэтому свинцовая сетка видна и на ней; кольца от середины к краю
     { const [x, y, r] = MOON_AT, seas = (t, k) => 1 - .50 * Math.max(0, Math.sin(t * 2 + 1.1)) * (1 - k) - .34 * Math.max(0, Math.cos(t * 3 - .6)) * k;
       Pt.loft([.001, .45, .8, .96, 1.06].map((k) => Array.from({ length: 24 }, (_, i) => { const t = i * Math.PI / 12; return map(x + r * k * Math.cos(t), y + r * k * Math.sin(t), -.69); })),
         { closed: true, raw: 1, tint: [1.7, 1.9, 2.3], to: map(x, y, 30), ao: (i, j) => [1, .96, .92, .72, .12][i] * seas(j * Math.PI / 12, [0, .45, .8, 1, 1][i]), uv: (p, i, j) => { const k = [.001, .45, .8, .96, 1.06][i], t = j * Math.PI / 12, q = (y + r * k * Math.sin(t)) / 1.6; return [(x + r * k * Math.cos(t)) / 3.2, .52 + .46 * Math.abs(((q % 2) + 2) % 2 - 1)]; } });
-      halo(map, x, y, r * 6, r * 6, -.38, .36);
-      for (const [u, v, q] of STARS) Pt.loft([.001, 1].map((k) => Array.from({ length: 5 }, (_, i) => map(u + q * k * Math.cos(i * 1.2566), v + q * k * Math.sin(i * 1.2566), -.69))), { closed: true, raw: 1, tint: [2.2, 2.4, 2.9], to: map(u, v, 30), ao: (i) => i ? .1 : 1, uv: () => [.40, .70] }); }
+      halo(map, x, y, r * 6.6, r * 6.6, -.38, .36);
+      for (const [u, v, q] of STARS) Pt.loft([.001, 1].map((k) => Array.from({ length: 8 }, (_, i) => map(u + q * k * Math.cos(i * Math.PI / 4), v + q * k * Math.sin(i * Math.PI / 4), -.69))), { closed: true, raw: 1, tint: [2.2, 2.4, 2.9], to: map(u, v, 30), ao: (i) => i ? .03 : 1, uv: () => [.40, .70] }); }
     halo(map, 0, 5.8, 7.5, 7, .5, .05 * I);
   };
   // простое окно заподлицо со стеной: рама выступает, стекло чуть перед стеной
@@ -474,7 +474,7 @@ export function buildHall(scene, tex, renderer) {
   const lt = new T.DataTexture(lm, LN, LN); lt.magFilter = lt.minFilter = T.LinearFilter; lt.needsUpdate = true;
   const fl = new T.Mesh(floorGrid(15, 30), new T.ShaderMaterial({ vertexShader: FLOOR_V, fragmentShader: FLOOR_F, fog: true,
     uniforms: { map: { value: tex.floor }, tGrain: shared.grain, tLight: { value: lt }, uFrom: { value: gaze }, uFlick: flick, uDusk: dusk, uWarm: warmC, uOpen: open, uEye: eye, uDeep: deep, fogColor: { value: new T.Color() }, fogDensity: { value: 0 }, fogNear: { value: 0 }, fogFar: { value: 0 } } }));
-  fl.frustumCulled = false; scene.add(fl);
+  fl.frustumCulled = false; fl.renderOrder = 3; scene.add(fl);   // сначала фигуры, потом доска, помост, пол: закрытое ими не считается зря (без этого кадр дольше на четверть)
 
   // ---- помост доски
   const st = [], strip = (l) => l.map((g) => worldUV(g));
@@ -485,7 +485,7 @@ export function buildHall(scene, tex, renderer) {
     .replace('#include <common>', `#include <common>\nvarying vec2 vQ; uniform float uFire;\n${POOL}`).replace('#include <aomap_fragment>', `vec2 a = abs(vQ), t1 = a - vec2(6.1, 0.), t2 = a - vec2(6.2, 5.7); float off = max(a.x, a.y) - 4.5, shade = mix(.22, 1., smoothstep(0., .5, off)), lit = shade * mix(.42, 1.7, pool(vQ)), fire = 1. / (1. + dot(t1, t1) * .7) + .8 / (1. + dot(t2, t2) * .7);
       reflectedLight.directDiffuse *= lit; reflectedLight.indirectDiffuse *= lit; reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .46, .16) * (fire * fire * shade * 9. * uFire);`);   // у самой доски тень, на помосте — те же лунные пятна и тёплый свет ближних факелов
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vQ;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvQ = position.xz;'); }; // плиты и мелкая деталь — в каналах листа камня
-  scene.add(dais);
+  dais.renderOrder = 2; scene.add(dais);
   const board = new T.Mesh(new T.PlaneGeometry(8, 8).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ map: tex.board, normalMap: tex.boardN, roughness: .6, metalness: .02, envMapIntensity: .42 }));
   // лунные пятна из окон лежат на плитах, у краёв доски темнее; в стёртых местах камень глаже
   const lunar = (m, rough, sheen = '') => { m.onBeforeCompile = (s) => { s.uniforms.uPool = shared.pool; Object.assign(s.uniforms, { uFrom: { value: gaze }, uFire: flick, uFine: shared.fine, tGrain: shared.grain }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vQ;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvQ = position.xz;');
@@ -498,7 +498,7 @@ export function buildHall(scene, tex, renderer) {
       float win = smoothstep(1., -1., x - 2.9) * smoothstep(-1., 1., y - 1.9) * smoothstep(1., -1., y - 9. + x * x * .42) * (1. - .5 * smoothstep(.5, .1, abs(x - 1.))) * step(0., t);
       vec3 r = vec3(R.x, -R.y, R.z) / len, q = cross(vec3(sign(vQ.x) * 7.4, 2.9, side * 5.6) - vec3(vQ.x, 0., vQ.y), r); float fire = exp(-dot(q, q) * 1.1), g = 1. + R.y / len;
       totalEmissiveRadiance += (vec3(.06, .085, .135) * win + vec3(.21, .11, .045) * (fire * uFire)) * (min(g * g, .5) * (.35 + .65 * worn) * smoothstep(.86, .99, texture2D(normalMap, vNormalMapUv).b) * SHEEN); }`.replace('SHEEN', '.5'));
-  board.receiveShadow = true; scene.add(board);
+  board.receiveShadow = true; board.renderOrder = 1; scene.add(board);
 
   // рамка с золотыми буквами: рисуется целым квадратом, а в видеопамять идут только четыре её планки, одна под другой
   const N = 1024, u = N / (2 * EDGE), fc = document.createElement('canvas'), sides = {}; fc.width = fc.height = N;
