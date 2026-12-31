@@ -170,7 +170,7 @@ function askPromo(c) {
     const d = $('#dlgPromo'); let got = null;
     $('#promo').innerHTML = ['q', 'n', 'r', 'b'].map((k) => `<button type="button" data-k="${k}" aria-label="${{ q: 'Ферзь', n: 'Конь', r: 'Ладья', b: 'Слон' }[k]}">${svg(LETTER[k])}</button>`).join('');
     $('#promo').onclick = (e) => { const b = e.target.closest('[data-k]'); if (b) { got = b.dataset.k; d.close(); } };
-    d.addEventListener('close', () => res(got), { once: true }); d.showModal();
+    d.addEventListener('close', () => res(got), { once: true }); open_('#dlgPromo');
   });
 }
 
@@ -271,10 +271,16 @@ function showEnd() {
 }
 
 // ---------- окна ----------
-const open_ = (id) => { const d = $(id); if (!d.open) d.showModal(); };
+// Доска отвечает, когда палец поднят, а браузер следом шлёт click в ту же точку. Окно, которое за это мгновение открылось, такой click закрыл бы или нажал бы в нём кнопку.
+// Поэтому в окне считается только нажатие, начатое после его открытия; а если окно открыла доска — не раньше чем через треть секунды: второй удар двойного касания тоже не для него
+let press = { t: 0, up: 0, board: false, out: false }, opened = 0;
+addEventListener('pointerdown', (e) => { press = { t: performance.now(), up: 0, board: e.target.id === 'hall', out: e.target.nodeName === 'DIALOG' }; }, true);
+addEventListener('pointerup', () => { press.up = performance.now(); }, true);
+addEventListener('click', (e) => { if (e.detail && press.t < opened && performance.now() - press.up < 700) { e.stopPropagation(); e.preventDefault(); } }, true); // detail 0 — с клавиатуры; давно не касались — нажал голосовой помощник
+const open_ = (id) => { const d = $(id); if (!d.open) { const now = performance.now(); opened = now + (press.board && (!press.up || now - press.up < 400) ? 350 : 0); d.showModal(); } };
 document.querySelectorAll('dialog').forEach((d) => {
   d.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => d.close()));
-  d.addEventListener('click', (e) => { if (e.target === d) { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } });
+  d.addEventListener('click', (e) => { if (e.target === d && press.out) { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } });
 });
 const seg = (box, v, cb) => { box.querySelectorAll('button').forEach((b) => { b.setAttribute('aria-pressed', String(b.dataset.v === v)); if (cb) b.onclick = () => { seg(box, b.dataset.v); cb(b.dataset.v); }; }); };
 
