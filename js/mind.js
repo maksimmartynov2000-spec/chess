@@ -123,6 +123,20 @@ function press(desk, u, k) {
 // Сколько моих прошлых ходов подряд уже стояла та же угроза (или та же возможность): её замечают не сразу, но чем дольше, тем вернее
 function age(key, past) { const a = at(key.slice(1)), z = at(key.slice(3)); let n = 0; for (const d of past) { const now = past.now, p = d.b[a], q = d.b[z], P = now.b[a], Q = now.b[z]; if (!P || !p || p.t !== P.t || p.c !== P.c || (Q ? !q || q.t !== Q.t || q.c !== Q.c : !!q) || !d.hits(a, z)) break; n++; } return n; }
 
+// Осмысленность хода. Слабый не видит, чем ход плох, но зачем-то его делает: нападает, идёт вперёд, ведёт пешку, прячется от удара. Ходить туда-обратно — бессмысленно.
+// last — мой прошлый ход [откуда, куда]
+function sense_(desk, u, foeKing, last, opening) {
+  const a = at(u), z = at(u.slice(2)), p = desk.b[a], me = p.c, foe = me === 'w' ? 'b' : 'w', got = desk.b[z], y = me === 'w' ? z >> 3 : 7 - (z >> 3), y0 = me === 'w' ? a >> 3 : 7 - (a >> 3), men = desk.men(); let s = 0;
+  if (last) { if (a === last[1] && z === last[0]) s -= 1.6; else if (a === last[1] && !got) s -= .35; } // вернуться откуда пришёл; гонять одну и ту же фигуру
+  const hurt = p.t !== 'p' && desk.by(a, foe).length > 0; if (hurt) s += .5; // увести из-под удара
+  const d = desk.copy(); d.move(u); let hit = 0;
+  for (let i = 0; i < 64; i++) { const q = d.b[i]; if (!q || q.c !== foe || q.t === 'k' || !d.hits(z, i)) continue; const free = !d.by(i, foe).length; hit = Math.max(hit, COST[q.t] > COST[p.t] + 50 ? .9 : free ? .7 : .15); } s += hit; // напал: на старшую или на беззащитную
+  if (p.t === 'p') { let free = true; for (let r = z + (me === 'w' ? 8 : -8); r >= 0 && r < 64; r += me === 'w' ? 8 : -8) if (d.b[r] && d.b[r].t === 'p') free = false; s += free && men < 5000 ? .25 + y * .12 : opening ? 0 : .15; }
+  else if (p.t === 'k') { if (Math.abs((z & 7) - (a & 7)) !== 2) s += men > 4200 ? -.9 : .1 * (Math.min(z & 7, 7 - (z & 7)) - Math.min(a & 7, 7 - (a & 7))) + .12 * (y - y0); }
+  else if (!got && !hurt) { if (y < y0) s -= y ? .3 : .8; else if (y === 0 && y0 === 0 && p.t !== 'r') s -= .9; else if (y0 < 2) s += .35; }
+  return s;
+}
+
 // Выбор хода. hero — { love, blind }, lines — от движка (uci, cp, pv), again(uci) — сколько раз такая позиция уже была, past — позиции на моих прошлых ходах, от последней. → { uci, hard }: hard от 0 до 1 — насколько трудный был выбор
 export function decide(hero, skill, fen, lines, again = () => 0, rnd = Math.random, past = []) {
   if (!lines.length) return null; if (lines.length === 1) return { uci: lines[0].uci, hard: 0 };
@@ -136,6 +150,8 @@ export function decide(hero, skill, fen, lines, again = () => 0, rnd = Math.rand
   const luck = new Map(), roll = (k) => { if (!luck.has(k)) luck.set(k, rnd()); return luck.get(k); }, gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(6.2832 * rnd());
   // know — одинокого короля и слабый теснит уверенно: этому учат на первых уроках, и партия не тянется без конца
   const top = lines[0].cp, eased = won ? .3 : Math.abs(top) > 500 ? .6 : 1, know = won ? Math.max(skill, 800) : skill, dim = fog(know) * (1 + 1.1 * late) * eased * (hero.end ? mix(men, [[1500, .5], [4500, 1.15]]) : 1) * (opening ? mix(skill, [[250, 1], [800, .6]]) : 1) * (hero.wise ? (opening ? .7 : 1.15) : 1), feel = sense(know) * (1 - .6 * late), taste_ = mix(skill, [[400, 95], [1400, 55], [2000, 26], [2400, 10]]) * eased;
+  let last = null; if (old.length) { let f = -1, t = -1; for (let i = 0; i < 64; i++) { const was = old[0].b[i], now = desk.b[i], mine_ = (q) => q && q.c === desk.turn; if (mine_(was) && !mine_(now)) f = f < 0 || was.t === 'k' ? i : f; if (mine_(now) && !(mine_(was) && was.t === now.t)) t = t < 0 || now.t === 'k' ? i : t; } if (f >= 0 && t >= 0) last = [f, t]; }
+  const aim = won ? 0 : mix(skill, [[300, 85], [900, 60], [1400, 30], [1900, 10], [2200, 0]]) * eased; // чем слабее, тем больше ходит «по смыслу», а не по расчёту
   let best = null; const view = [];
   for (const { l, r } of all) {
     const q = l.uci[4] && l.uci[4] !== 'q' && all.find((x) => x.l.uci === l.uci.slice(0, 4) + 'q'); if (q && q.l.cp > l.cp - 150) continue; // превращают в ферзя, если слабая фигура не нужна всерьёз
@@ -144,7 +160,7 @@ export function decide(hero, skill, fen, lines, again = () => 0, rnd = Math.rand
     else if (won && r.mate > 0) v = ref + 900 - r.mate * 25; // мат в уме не досчитал, но чувствует, что король прижат
     else if (won && Math.abs(l.cp) < 20 && !r.sum && top > 400) v = ref - 700; // пат или потеря всей победы
     else v = ref + (r.mate ? 0 : (Math.max(-900, Math.min(900, l.cp - r.sum - ref))) * feel) + sum;
-    v += (won && !r.mate ? press(desk, l.uci, foeKing) * 14 : taste(love, desk, l.uci, foeKing, opening) * taste_) + gauss() * dim;
+    v += (won && !r.mate ? press(desk, l.uci, foeKing) * 14 : taste(love, desk, l.uci, foeKing, opening) * taste_ + (aim ? sense_(desk, l.uci, foeKing, last, opening) * aim : 0)) + gauss() * dim;
     const n = again(l.uci); if (n) v += (v > 50 ? -90 : v < -150 ? 60 : -15) * n; // по кругу не ходит, если стоит лучше; проигрывая — не прочь повторить
     if (love.trick && l.cp > top - 80) { const d = desk.copy(); d.move(l.uci); if (settle(d).v >= 100) v += love.trick * taste_ * 1.3; } // приманка: взять можно, но это ничего не даёт
     view.push(v); if (!best || v > best.v) best = { v, uci: l.uci, r, saw };

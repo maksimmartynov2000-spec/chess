@@ -113,5 +113,9 @@ export async function botMove(engine, bot, chess, rate = bot.rate, rnd = Math.ra
   const seen = {}; for (let i = past.length - 1; i >= 0 && !past[i].captured && past[i].piece !== 'p'; i--) { const k = key(past[i].before); seen[k] = (seen[k] || 0) + 1; }
   const after = Object.fromEntries(all.map((m) => [m.from + m.to + (m.promotion || ''), key(m.after)])), r = await engine.think(fen, alone(fen, chess.turn()) ? { depth: 10, pv: 30, ms: 1500 } : plan(skill, rnd));
   const before = [2, 4, 6].map((k) => past[past.length - k]).filter(Boolean).map((m) => m.before); // мои прошлые ходы: старую угрозу заметить легче
-  return decide(bot, skill, fen, r.lines, (u) => seen[after[u]] || 0, rnd, before) || { uci: r.best, hard: 0 };
+  const pick = (l) => decide(bot, skill, fen, l, (u) => seen[after[u]] || 0, rnd, before); let m = pick(r.lines);
+  if (m && m.gift && bot.love.trick && r.lines.length > 1) { // шут дарит фигуру только со смыслом: досмотреть глубже, что он за неё получит
+    const a = all.find((x) => x.from + x.to + (x.promotion || '') === m.uci), t = await engine.think(a.after, { depth: 12, ms: 700 }), got = t.lines[0] ? -t.lines[0].cp : 0, top = r.lines[0].cp; if (got < Math.min(top, 150) - 90) m = pick(r.lines.filter((x) => x.uci !== m.uci));
+  }
+  return m || { uci: r.best, hard: 0 };
 }
