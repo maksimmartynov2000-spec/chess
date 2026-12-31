@@ -33,7 +33,7 @@ function outline(K) {
   K.girth = Float32Array.from({ length: BINS }, (_, b) => Math.max(...o.subarray(b * SIDES, (b + 1) * SIDES))); K.widest = Math.max(...K.girth); return (K.outline = o);
 }
 // Самое широкое место между высотами lo и hi, если смотреть со стороны a, на половину угла half в обе стороны
-function wide(K, lo, hi, a = 0, half = 9) {
+export function wide(K, lo, hi, a = 0, half = 9) {
   const o = outline(K), b0 = clamp(Math.floor(lo / K.height * BINS), 0, BINS - 1), b1 = clamp(Math.floor(hi / K.height * BINS), 0, BINS - 1); let m = 0;
   if (half > 1.4) { for (let b = b0; b <= b1; b++) m = Math.max(m, K.girth[b]); return m; }
   const c = SIDES / TURN, k0 = Math.floor((a - half) * c), k1 = Math.floor((a + half) * c); for (let b = b0; b <= b1; b++) for (let k = k0; k <= k1; k++) m = Math.max(m, o[b * SIDES + (k % SIDES + SIDES) % SIDES]); return m;
