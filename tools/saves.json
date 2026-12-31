@@ -492,5 +492,50 @@
       "#foeName": "Алембик",
       "#foeInfo": "алхимик · 1950"
     }
+  },
+  {
+    "что": "Версия 26: сказанные один раз советы (tips) и свой вид человека — с прежним наклоном",
+    "данные": {
+      "settings": {
+        "effects": "full",
+        "sound": "on",
+        "music": "off",
+        "spin": "off",
+        "kino": "hits"
+      },
+      "tips": [
+        "skip",
+        "undo"
+      ],
+      "view": {
+        "az": 0.3,
+        "pol": 0.54,
+        "zoom": 1.2
+      },
+      "game": {
+        "v": 1,
+        "mode": "bot",
+        "bot": "korica",
+        "rate": 600,
+        "u": true,
+        "me": "w",
+        "moves": [
+          "e2e4",
+          "e7e5"
+        ],
+        "over": null,
+        "counted": false,
+        "id": "jjjj6666kk",
+        "n": {
+          "dev1dev1dev1dev1": 3
+        },
+        "t": 1798900000000,
+        "b": 1798899000000
+      }
+    },
+    "видно": {
+      "#moves": "1. e4 e5",
+      "#foeName": "Корица"
+    }
   }
 ]

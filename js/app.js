@@ -158,7 +158,7 @@ async function useLater() {
   const g = gen; await stage.calm(); if (!later || g !== gen || playing) return; const [x, y] = later; later = null; const t = stage.under(x, y), own = (sq) => { const p = sq && chess.get(sq); return !!p && p.color === mine(); }; if ([...t.bodies, t.floor].some(own)) onPick(t);
 }
 // Совет, который говорим один раз на устройстве: экран партии чистый, и узнать о таком больше неоткуда
-const told = new Set(store.get('tips', []));
+const told = new Set([].concat(store.get('tips', [])));
 function once(k, text, ms = 4000) { if (told.has(k)) return; told.add(k); store.set('tips', [...told]); if (text) toast(text, ms); }
 // Почему фигуре некуда пойти: новичок иначе думает, что игра зависла
 let dull = 0;
