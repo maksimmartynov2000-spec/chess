@@ -60,14 +60,14 @@ function trick(c, pv, base = 0, wait = 4, other_ = []) { // wait — через 
     const one = all(c).find((m) => m.from === from && m.to === x.to);
     got = { kind: 'take', v, at: j, hit: { t: was.type, sq: from }, prey: [{ t: prey.type, sq: x.to }], free: play(c, one, () => !c.attackers(x.to, foe).length) };
   }
-  const back = flip(c);
+  const back = flip(c), most = (b, z) => Math.max(0, ...b.attackers(z, me).map((s) => hit(b, s, z))), old = Object.fromEntries(men(c, foe).map((p) => [p.sq, c.isCheck() && c.attackers(p.sq, me).length ? 5000 : most(c, p.sq)])); // что можно было взять и без этого хода: удар — это новое нападение
   const t = a.up || (got && got.v >= net * .6) ? null : play(c, a, () => { // удар следующим ходом: защиты нет ни у одного ответа
     const q = flip(c), F = c.get(a.to); if (!q) return null; const w = sure(c), v = Math.min(net, w > 5000 ? net : Math.max(w, 0)); if (w < 80 || net < 80 || (w < 5000 && net < w * .35)) return null;
     const val = (p) => (p.t === 'k' ? 1e4 : COST[p.t]), aim = men(c, foe).map((p) => ({ ...p, by: c.attackers(p.sq, me).filter((s) => p.t === 'k' || hit(q, s, p.sq) >= 80).sort((x, y) => (COST[c.get(x).type] || 5000) - (COST[c.get(y).type] || 5000)) })).filter((p) => p.by.length).sort((x, y) => val(y) - val(x));
-    const G = { t: F.type, sq: a.from, to: a.to, got: a.got }, P = (p) => ({ t: p.t, sq: p.sq }), one = aim.filter((p) => p.by.includes(a.to)), mans = aim.filter((p) => p.t !== 'k'), man = mans[0];
+    const G = { t: F.type, sq: a.from, to: a.to, got: a.got }, P = (p) => ({ t: p.t, sq: p.sq }), one = aim.filter((p) => p.by.includes(a.to)), mans = aim.filter((p) => p.t !== 'k' && (old[p.sq] < 80 || most(q, p.sq) >= old[p.sq] + 200)), man = mans[0];
     if (one.length > 1) return { kind: 'fork', v, hit: G, prey: one.slice(0, 2).map(P), check: one[0].t === 'k' };
     if (one.length && LONG.has(F.type)) { const front = one[0], rear = men(c, foe).find((p) => p.t !== 'p' && p.t !== 'k' && between(a.to, front.sq, p.sq) && clear(c, front.sq, p.sq)); if (rear && front.t !== 'p' && val(front) > COST[F.type] && !mans.some((p) => p.sq !== front.sq)) return { kind: 'line', v, hit: G, prey: [P(front), P(rear)] }; }
-    if (!man) return null;
+    if (!man || COST[man.t] < v * .6 - (mans[1] ? COST[mans[1].t] : 0)) return null; // выигрывают не на том, на кого напали
     for (const L of men(c, me)) if (LONG.has(L.t) && (L.sq === a.to || mans.length < 2) && c.attackers(man.sq, me).includes(L.sq)) for (const z of men(c, foe)) if ((z.t === 'k' || COST[z.t] > COST[man.t] + 100) && between(L.sq, man.sq, z.sq) && clear(c, man.sq, z.sq)) { // связка: за добычей стоит тот, кто дороже
       const h = man.by[0] === a.to ? G : { t: c.get(man.by[0]).type, sq: man.by[0] }; return { kind: 'pin', v, hit: L.sq === a.to ? G : { t: L.t, sq: L.sq }, by: h, prey: [P(man), P(z)] };
     }
@@ -197,8 +197,8 @@ export function why(fen, line, { best = null, prev = null, plain = false, wait =
   // мат ближе двух ходов важнее всего
   const theirs = line.cp < -9000 ? saidMate(P, m, Q, line) : null, ours = best.cp > 9000 && line.cp < 9000 ? saidMyMate(P, best) : null;
   if (theirs && theirs.kind !== 'mateN') return theirs; if (ours && ours.kind !== 'missMateN') return ours;
-  // фигуры: что отдали и что не взяли. Причина должна объяснять бо́льшую часть потери, а лучший ход — её избегать
-  const L = run(P, line.pv), B = run(P, best.pv), drop = cut(best.cp) - cut(line.cp), fits = (r) => r && r.v >= Math.min(drop * (r.at === 0 ? .22 : .3), 500), foe = trick(Q, line.pv.slice(1), worth(m) - B.end, wait, B.s.filter((_, i) => i % 2)), own = trick(P, best.pv, L.end, 0, L.s.filter((_, i) => !(i % 2)));
+  // фигуры: что отдали и что не взяли. Причина должна объяснять заметную часть потери (фигуры всегда довольно), а лучший ход — её избегать
+  const L = run(P, line.pv), B = run(P, best.pv), drop = cut(best.cp) - cut(line.cp), fits = (r) => r && r.v >= Math.min(drop * (r.at ? .3 : .22), 300), foe = trick(Q, line.pv.slice(1), worth(m) - B.end, wait, B.s.filter((_, i) => i % 2)), own = trick(P, best.pv, L.end, 0, L.s.filter((_, i) => !(i % 2)));
   const l = fits(foe) && !(foe.kind === 'take' && foe.v < worth(m) + 80) && foe, o = fits(own) && !(m.got && own.prey.some((x) => x.sq === m.to)) && own; // размен поровну — не «отдали»; взяли ту же фигуру — не «не взяли»
   const top = l && (!o || l.v >= o.v) ? l : o, far = theirs || ours; if (far && (!top || top.v < 500)) return far; // дальний мат важнее мелочи, но потерянную ладью или ферзя понять проще
   if (top) return top === l ? saidLost(P, m, Q, l) : saidMissed(o, prev);
