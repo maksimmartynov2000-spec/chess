@@ -124,7 +124,7 @@ let spoke = -9, said = new Set(); const ago = {}; // ago — что говори
 function line(k, last) { const all = bot().say[k], fresh = all.filter((t) => !said.has(t) && t !== ago[k]); if (!fresh.length && !last) return ''; const l = fresh.length ? fresh : all, t = l[Math.floor(Math.random() * l.length)]; said.add(t); ago[k] = t; return t; }
 function say(k, p = 1) {
   if (game.mode !== 'bot' || !k || Math.random() >= p) return; const n = game.moves.length; if (n < spoke) spoke = -9; if (n - spoke < 6 && n) return;
-  const t = line(k); if (t) { spoke = n; toast(`${bot().name}: «${t}»`, 2400 + t.length * 50); } // длинное читают дольше
+  const t = line(k); if (t) { spoke = n; toast(`«${t}»`, 2400 + t.length * 50, true); } // длинное читают дольше
 }
 // Что сказать после хода: редкое важнее обычного
 function remark(m, byBot, check, gift) {
@@ -339,7 +339,7 @@ async function offer() {
   if (game.mode === 'friend') { open_('#dlgDraw'); return; }
   const n = game.moves.length, g = gen; if (peace.id === game.id && n - peace.n < 10 && n >= peace.n) { toast(`${bot().name} уже ответил${SHE.has(game.bot) ? 'а' : ''}. Спросите через несколько ходов.`); return; }
   peace = { id: game.id, n }; let yes = false; try { yes = await peaceful(engine, bot(), chess, other(game.me)); } catch (e) { yes = false; } if (g !== gen || game.moves.length !== n || over()) return;
-  if (yes) agree(); else toast(`${bot().name}: «${line('no', true)}»`, 2800);
+  if (yes) agree(); else toast(`«${line('no', true)}»`, 3400, true);
 }
 const SHE = new Set(['korica', 'soroka', 'garda', 'ineya']);
 function agree() { reset(); if (stage) stage.setPosition(boardMap(), true); game.over = 'd'; save(); finish(); }
