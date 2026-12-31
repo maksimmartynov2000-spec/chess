@@ -156,6 +156,7 @@ const FLOOR_F = `uniform sampler2D map; uniform sampler2D tGrain; uniform sample
     vec3 R = vec3(vP.x, ${FLOOR.toFixed(2)}, vP.y) - uFrom; float side = sign(R.z), t = (side * 27. - vP.y) / R.z, x = abs(vP.x + R.x * t), y = -R.y * t, b = .35 + .05 * t * abs(R.z);
     float win = smoothstep(b, -b, x - 2.9) * smoothstep(-b, b, y - 1.9) * smoothstep(b, -b, y - 9. + x * x * .42) * (1. - .55 * smoothstep(.45, .1, abs(x - 1.)));
     float graze = 1. - min(1., -R.y / length(R)); c += vec3(.20, .34, .62) * (win * graze * graze * graze * step(0., t) * (.25 + 1.1 * det * slab) * (.55 + .9 * g) * .55);
+    c *= 1. - .78 * smoothstep(6.4, 12., dot(vP, uFrom.xz) / max(length(uFrom.xz), 1.));   // пол под ногами у зрителя темнее: при низком виде там кнопки
     gl_FragColor = vec4(c, 1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -429,6 +430,7 @@ export function buildHall(scene, tex, renderer) {
     const ax = Math.abs(x), az = Math.abs(z);
     let k = az > CROSS + .3 ? mix(.8, .5, sm(az, 8, 26)) * (ax > ARM.face + .5 ? .55 : 1) : ax > NAVE + .2 ? .5 : 1;
     k *= mix(1, .7, sm(y, 7, 18)) * (.68 + .32 * ny);
+    const lid = ny > .5 && y > 2.2 ? .3 : 1; k *= lid;   // верх капителей и полок: снизу его не видно, а в раскрытом зале он светился бы плоским пятном
     let c = 0, w = 0;
     for (const m of moons) {
       const p = m.ax ? z : x, D = m.D, t = (p - m.at) / D[m.ax]; if (t <= .05) continue;
@@ -439,7 +441,7 @@ export function buildHall(scene, tex, renderer) {
     }
     for (const g of glows) { const dx = g[0] - x, dy = g[1] - y, dz = g[2] - z, d2 = dx * dx + dy * dy + dz * dz, d = Math.sqrt(d2) || 1; const f = 1 + d2 / (g[4] * g[4]); c += GLOW * g[3] * Math.max(0, ((nx * dx + ny * dy + nz * dz) / d + .3) / 1.3) / (f * f); }
     for (const f of torches) { const dx = f.p.x - x, dy = f.p.y + .3 - y, dz = f.p.z - z, d2 = dx * dx + dy * dy + dz * dz, d = Math.sqrt(d2) || 1; if (d < 9) w += FIRE * Math.max(0, ((nx * dx + ny * dy + nz * dz) / d + .35) / 1.35) / (1 + d2 * .75) ** 1.6; }   // тепло только рядом с огнём: камень сам холодный
-    out[0] = AMB[0] * k + COOL[0] * c; out[1] = AMB[1] * k + COOL[1] * c; out[2] = AMB[2] * k + COOL[2] * c; out[3] = w / (1 + w * .85);
+    c *= lid; w *= lid; out[0] = AMB[0] * k + COOL[0] * c; out[1] = AMB[1] * k + COOL[1] * c; out[2] = AMB[2] * k + COOL[2] * c; out[3] = w / (1 + w * .85);
   };
 
   const gaze = new V3(0, 9, 9), open = { value: [0, 1, 9, 0] }, eye = { value: [0, 1, 1, 0] };
@@ -595,7 +597,7 @@ export function buildHall(scene, tex, renderer) {
       hinge.set(-sa * at, FLOOR, -ca * at).applyMatrix4(cam.matrixWorldInverse);
       open.value = [sa, ca, at, sm(cp, .34, .70) * (1 - sm(cp, .93, .985))]; eye.value = [cp, sp, -hinge.z, hinge.y]; const far = at - BEND.D; gaze.lerp(hinge.set(-sa * far, FLOOR + BEND.E, -ca * far), open.value[3]);
     }
-    [-c.z, c.z, -c.x, c.x].forEach((d, i) => { const k = 1 - sm(d, 3.2, 5.6); v[i] = k * top; v[i + 5] = k; }); v[4] = top * (1 - open.value[3]); v[9] = cam ? .55 : .15;   // лучи над доской: в игре вполсилы, чтобы не спорить с фигурами; в просмотре — едва, иначе они белят камень
+    [-c.z, c.z, -c.x, c.x].forEach((d, i) => { const k = 1 - sm(d, 3.2, 5.6); v[i] = k * top; v[i + 5] = k; }); v[4] = top * (1 - open.value[3]); v[9] = (cam ? .55 : .15) * (1 - sm(-c.x / (Math.hypot(c.x, c.y, c.z) || 1), .05, .4));   // лучи над доской: в игре вполсилы, чтобы не спорить с фигурами; в просмотре — едва, иначе они белят камень; смотрим с запада, сквозь них, — гаснут
     const view = cam && open.value[3] < .001 ? seen.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).elements : null; for (const m of [stoneMesh, paintMesh, shm]) trim(m.geometry, v, view);
     paintMesh.visible = top > .003; if (open.value[3] < .001) fl.geometry.setDrawRange(0, 6); else fl.geometry.setDrawRange(6, Infinity);
     for (const m of flames) { const on = v[m.userData.grp] > .5; if (on !== m.userData.on) { m.userData.on = on; m.visible = on; } }

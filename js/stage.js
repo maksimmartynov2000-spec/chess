@@ -961,7 +961,7 @@ export class Stage {
     c.up.set(flat ? -Math.sin(az) : 0, flat ? 0 : 1, flat ? -Math.cos(az) : 0); c.lookAt(tgt);
     c.position.y = Math.max(c.position.y, FLOOR + .5);
     if (this.shake > .0005) { c.position.x += (Math.random() - .5) * this.shake; c.position.y += (Math.random() - .5) * this.shake; }
-    c.near = Math.max(.4, Math.min(d - 14, 30)); c.far = d + 110; // раскрытый зал уходит дальше обычного
+    c.near = Math.max(.4, Math.min(d - 14, 30) * (1 - .9 * clamp((pol - .9) / .35, 0, 1))); c.far = d + 110; // раскрытый зал уходит дальше обычного; смотрим низко — ближняя граница у самых глаз, иначе она режет пол
     c.setViewOffset(this.w, this.h, v.sx, v.sy, this.w, this.h);
     this.scene.fog.density = .010 * Math.min(1, 19 / d); if (this.lens) this.lens(c); // заставка (js/intro.js) смотрит своей камерой
     this.hall.look(c.position, this.lens ? null : c);
