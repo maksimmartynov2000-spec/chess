@@ -616,7 +616,10 @@ def relief(P, pid, par, B, M, Fr, Bt):
     riv2 = bump(np.hypot(((a / kb) % 1 - .5) * kb * Rm * D['RB'], (rho - D['RB'] + .12) * Rm), .0036) * (q[:, 2] > D['zb'] - .003 - (rho - 1) * Rm * D['slope'])
     h[m] = .0020 * riv + .0014 * riv2 + .0008 * np.maximum(bump(zz - .0068, .0018), bump(zz + .0068, .0018)) * band
     crest = (np.abs(q[:, 0]) < .0062) & (q[:, 2] > D['zb'] + .016) & (rho < .99)
-    br[m] = np.maximum(1.0 * band, .85 * crest)
+    # сверху пешка — это прежде всего шлем: кромка полей окована, вторая полоса идёт через темя от уха до уха
+    lip = smooth(rho, D['RB'] - .135, D['RB'] - .115); arch = bump(q[:, 1], .0115) * (q[:, 2] > D['zb'] + .014) * (rho < .97)
+    h[m] += .0024 * lip + .0024 * arch
+    br[m] = np.maximum(np.maximum(1.0 * band, .85 * crest), np.maximum(lip, .9 * smooth(arch, .25, .6))); gild = np.zeros(n); gild[m] = br[m]
     # щит: кайма с заклёпками, солнце вокруг умбона — гребни лучей и умбон в бронзе
     m = pid == PID['shield']
     q = P[m] - Fr['h_c']
@@ -647,17 +650,52 @@ def relief(P, pid, par, B, M, Fr, Bt):
     plaq = bump(np.hypot(((np.arctan2(P[m][:, 0], P[m][:, 1]) / (2 * np.pi / 18)) % 1 - .5) * .035, z), .0075)       # бляхи по ремню
     h[m] += .0014 * plaq
     br[m] = np.maximum(.75 * (np.abs(z) < .0125), 1.0 * (np.linalg.norm((P[m] - Bt['buckle']) * [1, 1, .8], axis=1) < .024) * (np.abs(z) < .024))
+    gold, flats = straps(P, pid, M, h, br, calm, shade); gild = np.maximum(gild, gold)
     calm[pid == PID['skin']] = 1; calm[pid == PID['ped']] = 0
-    return h, br, calm, shade
+    return h, br, calm, shade, gild, flats
+
+
+def straps(P, pid, M, h, br, calm, dark):
+    """Перевязь от правого плеча к левому бедру и ремень ей навстречу: петли вокруг груди, на спине сходятся под круглой бляхой. Край оплечья — кантом.
+    Дополняет высоту, бронзу, спокойствие и тень на месте, возвращает новое золото и место под бляхой."""
+    was = br.copy()
+    m = np.flatnonzero(np.isin(pid, [PID['gamb'], PID['coif']]) & (P[:, 2] < M['neck'] + .012) & (P[:, 2] > M['waist'] - .004))
+    x, y, z = P[m].T
+    # край оплечья — кант в бронзе
+    e = z - mantle_hem(x, y, M); c = pid[m] == PID['coif']
+    k = bump(e - .0055, .0065) * c; h[m] = np.where(k > 0, .0030 * k, h[m]); br[m] = np.maximum(br[m], .95 * smooth(k, .2, .5))
+    A, zc = np.array([.080, .100]), M['shoulder'] - .050            # плечо относительно середины, где ремни сходятся
+    n = np.hypot(*A)
+    back = y < M['hyc'] - .03
+    for sg, half, gold in ((-1, .0135, 0), (1, .0195, 1)):           # перевязь — поверх ремня
+        t = (sg * x * A[1] - (z - zc) * A[0]) / n; s = (sg * x * A[0] + (z - zc) * A[1]) / n      # поперёк и вдоль, вверх к плечу
+        on = np.abs(t) < half; flat = smooth(half - np.abs(t), 0, .002)
+        rail = bump(np.abs(t) - half + .0052, .0054)
+        stud = bump(np.hypot((s / .034 - np.round(s / .034)) * .034, t), .0058) * on
+        hh = .0042 * flat + .0022 * (rail * gold + stud)
+        h[m] = np.where(on, hh, h[m]) - .0016 * bump(np.abs(t) - half - .002, .003) * ~on
+        br[m] = np.where(on, np.maximum(gold * smooth(rail, .3, .6), smooth(stud, .3, .6)), br[m])
+        dark[m] = np.where(on, np.maximum(1 - br[m], 0), dark[m]); calm[m] = np.where(on, .9, calm[m])
+        if gold:                                                    # пряжка на лопатке
+            u, v = np.abs(t), np.abs(s - .078); q = np.maximum(u - .0265, v - .0200)
+            frame = back & (q < 0) & (q > -.0070); tongue = back & (u < .0032) & (v < .0165)
+            on = frame | tongue
+            h[m] = np.where(on, .0085, h[m]); br[m] = np.where(on, 1., br[m]); dark[m] = np.where(on, 0, dark[m])
+    rho = np.hypot(x, z - zc)                                       # бляха: кольцо, поле, середина
+    on = back & (rho < .0400); ring = bump(rho - .0320, .0078); mid = bump(rho, .0165)
+    h[m] = np.where(on, .0060 + .0040 * np.maximum(ring, mid), h[m]); br[m] = np.where(on, np.maximum(smooth(ring, .2, .5), smooth(mid, .2, .5)), br[m])
+    dark[m] = np.where(on, 1 - br[m], dark[m])
+    w = np.zeros((3, len(P))); w[0, m], w[1, m], w[2, m] = back * smooth(.046 - rho, 0, .006), x, z      # под бляхой край оплечья сглажен
+    return br * (br > was), [tuple(w)]
 
 
 def bake():
     """Карты: нормали с резьбой и следами камня; тень в складках, бронза, рёбра и ямки."""
     G, B, M = need('gbuf'), need('body'), marks()
     pid = G['pid']; P = G['P'].astype(np.float64)
-    h, br, calm, shade = relief(P, pid, G['par'], B, M, need('frames'), need('belt'))
+    h, br, calm, shade, gild, flats = relief(P, pid, G['par'], B, M, need('frames'), need('belt'))
     skin = pid == PID['skin']
-    Mp = bake_maps(G, need('solid')['d'], h, br, calm, lone=need('solid')['body'], ped=pid == PID['ped'], skin=skin, bright=np.zeros(len(pid), bool), hair=pid == PID['coif'],
+    Mp = bake_maps(iron(G, flats), need('solid')['d'], h, br, calm, lone=need('solid')['body'], ped=pid == PID['ped'], skin=skin, bright=np.zeros(len(pid), bool), hair=pid == PID['coif'],
                      worn=[pid == PID['gamb'], pid == PID['shield']], face=skin & (P[:, 2] > M['neck'] + .02), seed=17)
     mask, hit = G['mask'], G['hit']; d = Mp['d'].astype(np.float32)
 
@@ -667,7 +705,7 @@ def bake():
     put(0, lambda r: r * (1 - .5 * shade * hit))                    # тень под краем оплечья — прямо в карту тени
     near = (pid == PID['coif']) & (P[:, 1] > M['hyc'] - .01) & (P[:, 2] > M['neck'] - .01)
     put(2, lambda e: np.where(near & (e > 127.5), 127.5 + (e - 127.5) * .2, e))       # кольчуга вокруг лица: стёртые рёбра колец не белеют, иначе это борода
-    return {'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}
+    return tint({'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}, mask, (flats[0][0] * shade - gild) * hit, flats)
 
 
 def grow(P):
@@ -710,9 +748,9 @@ def pack_():
                         'eyes': [(B['j_eye.' + s] + [0, .012, -.001], .0088) for s in 'LR'], 'shed': dust})
 
 
-MAKE = {'body': body, 'bodygrid': bodygrid, 'gambeson': gambeson, 'soft': soft, 'frames': frames, 'hard': hard, 'belt': belt, 'high': high, 'cut': cut, 'solid': solid, 'low': low, 'gbuf': gbuf, 'bake': bake, 'pack': pack_}
+MAKE = {'body': body, 'bodygrid': bodygrid, 'gambeson': gambeson, 'soft': soft, 'frames': frames, 'hard': hard, 'belt': belt, 'high': high, 'cut': cut, 'solid': solid, 'low': low, 'gbuf': gbuf, 'bake': bake, 'pack': pack_, 'maps': lambda: write_maps(NAME, need('bake'), DMAP)}
 DEPS = {'bodygrid': ['body'], 'gambeson': ['bodygrid'], 'soft': ['gambeson'], 'frames': ['body'], 'hard': ['frames'], 'belt': ['gambeson'], 'high': ['soft', 'hard', 'belt'], 'cut': ['high'], 'solid': ['cut'], 'low': ['solid'],
-        'gbuf': ['low'], 'bake': ['gbuf'], 'pack': ['bake']}
+        'gbuf': ['low'], 'bake': ['gbuf'], 'pack': ['bake'], 'maps': ['bake']}
 need = steps(NAME + ('' if FINE else '-draft'), MAKE, DEPS, FORCE, '--only' in sys.argv)
 COL = np.array([(.62, .58, .54), (.45, .47, .52), (.50, .52, .58), (.47, .50, .57), (.5, .4, .3), (.40, .43, .5), (.5, .53, .6), (.52, .5, .46), (.6, .6, .65), (.5, .5, .55), (.36, .33, .3), (.4, .42, .46)])
 

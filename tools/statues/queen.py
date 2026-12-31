@@ -361,6 +361,8 @@ def relief(P, pid, par, D, B):
     # плащ: широкая кайма по кромкам и подолу
     m = pid == PID['cloak']
     band(m & (u < .058), u - .028, v, .019, lambda s_, t: roundels(s_, t, .040, .0112))
+    dark = np.zeros(n)
+    flats = back(Back(need('cloak'), P, m)).lay(h, br, dark)
     # волосы: мелкие бороздки вдоль прядей
     m = pid == PID['hair']
     uu = hair_flow(P[m], HAIR_Y - .03) + .0012 * np.sin(P[m][:, 2] * 55 + P[m][:, 0] * 31)
@@ -377,7 +379,37 @@ def relief(P, pid, par, D, B):
     soft[:] = .45
     soft[(pid == PID['dress']) & (v < vb - .03)] = .85               # лиф гладкий: мелкая волна на нём читается как чеканка
     soft[pid == PID['hair']] = .7; soft[pid == PID['skin']] = 1; soft[pid == PID['ped']] = 0
-    return h, br, soft
+    return h, br, soft, dark, flats
+
+
+ROSE_Z, ROSE_R, OVAL = 1.034, .134, 1.15      # роза на спине: высота середины, радиус поперёк и во сколько раз она вытянута вверх
+
+
+def back(K):
+    """Спина плаща: большая роза между лопаток, от неё вниз прямой стебель с двумя парами листьев, по подолу кайма с побегом, через лопатки — оплечье."""
+    inner = K.side > .051                                           # боковые кромки спереди не трогаем
+    ax, half = .058, .034
+    K.clear = inner & (K.hem < .078)
+    s = K.across(); x = np.abs(s); z = K.v
+    # стебель и листья одним знаком
+    z1, z0 = ROSE_Z - ROSE_R * OVAL, TOP + .014 + ax + half + .030
+    near = (x < .150) & (z > z0 - .02) & (z < z1 + .03); xn, zn = x[near], z[near]
+    d = np.full(len(x), 9.); vein = np.zeros(len(x)); dn = seg2(xn, zn, (0, z1 + .02), (0, z0), .0120, .0150)
+    for q, k in ((z0 + .035, 1.), (z0 + .215, .88)):
+        dn = np.minimum(dn, path2(xn, zn, [(0, q, .008), (.036 * k, q + .046 * k, .030 * k), (.080 * k, q + .088 * k, .029 * k), (.118 * k, q + .118 * k, .003)]))
+        vein[near] = np.maximum(vein[near], bump(seg2(xn, zn, (.016 * k, q + .020 * k), (.100 * k, q + .106 * k), 0), .0050))
+    d[near] = dn
+    K.sign(d, .0056, .0120); K.h -= .0024 * vein * (d < -.004)      # жилки
+    K.border(K.hem - ax, s, half, lambda s_, t: scroll(s_, t, .150, .0170, .0085), inner, .0062)
+    # оплечье: кайма через лопатки от одной боковой кромки до другой
+    yo = K.z - (1.212 + .060 * np.minimum(np.abs(K.q), 1) ** 2)
+    K.border(yo, s, .0155, lambda s_, t: roundels(s_, t, .046, .0085), inner, .0056)
+    # роза — главный знак: вытянута вверх, потому что игрок видит спину сверху; ткань под ней гладкая
+    y = (z - ROSE_Z) / OVAL; rho = np.hypot(K.x, y)
+    g = np.zeros(len(x)); f = rho < ROSE_R; g[f] = rose_sign(K.x[f], y[f], ROSE_R)
+    K.dark = np.maximum(K.dark * (rho > ROSE_R), smooth(ROSE_R + .008 - rho, 0, .008)); K.flat = np.maximum(K.flat, smooth(ROSE_R + .016 - rho, 0, .012))
+    K.put(g, smooth(g, .12, .34), .0076)
+    return K
 
 
 def bake():
@@ -385,10 +417,11 @@ def bake():
     G, k = need('gbuf'), float(need('high')['k'])
     pid = G['pid']; B = need('body')
     P = fig(G['P'].astype(np.float64), 1 / k)
-    h, br, calm = relief(P, pid, G['par'], need('dress'), B)
+    h, br, calm, dark, flats = relief(P, pid, G['par'], need('dress'), B)
     skirt = P[:, 2] < B['j_wrist.L'][2] - .06                       # следы времени на платье — ниже пояса, лиф чистый
-    return bake_maps(G, need('solid')['d'], h, br, calm, ped=pid == PID['ped'], skin=pid == PID['skin'], bright=pid == PID['crown'], hair=pid == PID['hair'],
+    M = bake_maps(iron(G, flats), need('solid')['d'], h, br, calm, ped=pid == PID['ped'], skin=pid == PID['skin'], bright=pid == PID['crown'], hair=pid == PID['hair'],
                      worn=[(pid == PID['dress']) & skirt, pid == PID['sleeve'], pid == PID['cloak']], face=(pid == PID['skin']) & (P[:, 2] > B['j_neck01'][2] + .03), blend=.013)
+    return tint(M, G['mask'], dark * G['hit'], flats)
 
 
 def arm_weights(P, mov):
@@ -410,8 +443,8 @@ def pack_():
         tips=[(K_ + unit(K_ - W) * .04, .050), (W, .045)], shards=[SHARDS - 4, 4], tris=[2180, 420], more=[B['j_lowerarm01.L'], B['j_lowerarm01.R']]))
 
 
-MAKE = {'body': body, 'bodygrid': bodygrid, 'dress': dress, 'g1': g1, 'sleeves': sleeves, 'cloak': cloak, 'g3': g3, 'hair': hair, 'crown': crown, 'high': high, 'cut': cut, 'solid': solid, 'low': low, 'gbuf': gbuf, 'bake': bake, 'pack': pack_}
-DEPS = {'bodygrid': ['body'], 'dress': ['bodygrid'], 'g1': ['dress'], 'sleeves': ['g1'], 'hair': ['sleeves'], 'g3': ['hair'], 'cloak': ['g3'], 'crown': ['body'], 'high': ['cloak', 'crown'], 'cut': ['high'], 'solid': ['cut'], 'low': ['solid'], 'gbuf': ['low'], 'bake': ['gbuf'], 'pack': ['bake']}
+MAKE = {'body': body, 'bodygrid': bodygrid, 'dress': dress, 'g1': g1, 'sleeves': sleeves, 'cloak': cloak, 'g3': g3, 'hair': hair, 'crown': crown, 'high': high, 'cut': cut, 'solid': solid, 'low': low, 'gbuf': gbuf, 'bake': bake, 'pack': pack_, 'maps': lambda: write_maps(NAME, need('bake'), DMAP)}
+DEPS = {'bodygrid': ['body'], 'dress': ['bodygrid'], 'g1': ['dress'], 'sleeves': ['g1'], 'hair': ['sleeves'], 'g3': ['hair'], 'cloak': ['g3'], 'crown': ['body'], 'high': ['cloak', 'crown'], 'cut': ['high'], 'solid': ['cut'], 'low': ['solid'], 'gbuf': ['low'], 'bake': ['gbuf'], 'pack': ['bake'], 'maps': ['bake']}
 need = steps(NAME + ('' if FINE else '-draft'), MAKE, DEPS, FORCE, '--only' in sys.argv)
 
 
