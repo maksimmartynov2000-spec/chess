@@ -88,7 +88,7 @@ function heap(list, scale, cell) {
     for (const c of cells.values()) for (const b of c.by.values()) { b.i = P.length / 3; P.push(c.s.x + x, c.s.y - low, c.s.z + z); U.push(b.u / b.n, b.v / b.n); Q.push(turn.x, turn.y, turn.z, turn.w); }
     geo.groups.forEach((g, m) => { for (let t = g.start; t < g.start + g.count; t += 3) { const [a, b, c] = [0, 1, 2].map((k) => where[ix[t + k]]); if (a[0] !== b[0] && b[0] !== c[0] && c[0] !== a[0]) I[m].push(a[1].i, b[1].i, c[1].i); } });
   }
-  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); g.setAttribute('bend', new T.Float32BufferAttribute(Q, 4));
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); g.setAttribute('bend', new T.Float32BufferAttribute(Q, 4)); g.setAttribute('rim', new T.BufferAttribute(new Float32Array(P.length).fill(9), 3));
   g.setIndex([...I[0], ...I[1]]); g.addGroup(0, I[0].length, 0); g.addGroup(I[0].length, I[1].length, 1); g.computeVertexNormals(); return g;
 }
 const wrap = (x) => Math.atan2(Math.sin(x), Math.cos(x));
@@ -267,7 +267,7 @@ export class Stage {
     if (K.cast) { mesh.onBeforeShadow = (r, o, c, sc, geo) => geo.setDrawRange(K.cast[0], K.cast[1]); mesh.onAfterShadow = (r, o, c, sc, geo) => geo.setDrawRange(0, K.cast[0]); }
     const badge = new T.Mesh(this.badgeGeo, this.badgeMat[id]); badge.renderOrder = 20; badge.position.y = .5; badge.visible = false; this.scene.add(badge);
     const p = { id, no, side, kind: id[1], K, g, mesh, badge, sq, rest: restOf(K, id[1], no), face: (side === 'w' ? 0 : Math.PI) + (TURN[id[1]] || 0) + (id[1] === 'p' ? .16 * Math.sin(no * 2.4 + 1) : 0), blob: 1, turn: 0 };
-    if (p.rest) mesh.material = skin(p);
+    mesh.material = p.rock = skin(p); // rock — камень покоя: у пешек он свой на каждую позу
     g.rotation.y = p.face; g.position.copy(at(sq)); this.scene.add(g); this.all.add(p);
     return p;
   }
@@ -967,7 +967,7 @@ export class Stage {
     this.hall.look(c.position, this.lens ? null : c);
     const o = ease(clamp((topK - .35) / .5, 0, 1)); this.badgeOn = o; this.coords(this.tall > .5 && !this.film, Math.cos(az) >= 0);
     for (const k in this.badgeMat) this.badgeMat[k].opacity = o;
-    this.markKind.last.mat.opacity = this.markKind.last.lit.opacity = this.markKind.check.mat.opacity = 1 - v.k; const fk = this.film ? Math.max(v.k, this.film.fade) : v.k; if (fk !== this.filmK) { this.filmK = fk; this.onFilm(fk); }
+    this.markKind.last.mat.opacity = this.markKind.last.lit.opacity = this.markKind.check.mat.opacity = 1 - v.k; const fk = this.film ? Math.max(v.k, this.film.fade) : v.k; if (fk !== this.filmK) { this.filmK = fk; this.onFilm(fk); } this.hall.dusk(v.k);
     shared.fire.value = 1 - .5 * topK;
     // отблеск огня всегда за доской от зрителя: за чёрных стороны видны так же ясно, как за белых
     const ca = Math.cos(az), sa = Math.sin(az), turn = (x, y, z, to) => to.set(x * ca + z * sa, y, z * ca - x * sa);

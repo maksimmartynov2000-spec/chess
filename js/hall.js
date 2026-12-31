@@ -283,7 +283,7 @@ export function buildHall(scene, tex, renderer) {
   const beam = (pts, I) => Gl.loft([[pts[0], pts[1]], [pts[3], pts[2]]], { raw: 1, tint: COOL.map((c) => c * I), uv: (p, i, j) => [.02 + .46 * j, .02 + .96 * i] });
 
   // большое окно в торце рукава: три стрельчатых проёма и роза
-  const WIN = { a: 3, y0: 1.6, ys: 5.6, h: 3.8 }, MOON_AT = [2.02, 2.72, .62];
+  const WIN = { a: 3, y0: 1.6, ys: 5.6, h: 3.8 }, MOON_AT = [1.80, 7.42, .56], STARS = [[-2.15, 5.15, .05], [-1.45, 3.7, .034], [.42, 4.35, .042], [2.3, 5.2, .036], [-1.75, 7.75, .040], [1.5, 3.1, .030]];
   const grand = (map, I) => {
     const { a, y0, ys, h } = WIN, to = map(0, 5, 30), D = -.42;
     sweep(S, map, path(a, ys, h, 10, [[y0, 0], [3.6, 0]]), [[0, 0, .9, 0, 0], [-.3, -.7, .5, 0, 0]], { to, raw: 1, tint: COOL.map((c) => c * .13 * I), ao: [.12, 1], mat: 1 });   // откосы светятся у стекла
@@ -294,11 +294,12 @@ export function buildHall(scene, tex, renderer) {
     for (let i = 0; i < 8; i++) { const t = i * Math.PI / 4 + Math.PI / 8, c = Math.cos(t), s = Math.sin(t); bar(map, [{ x: c * .34, y: 7.55 + s * .34, nx: -s, ny: c }, { x: c * 1.2, y: 7.55 + s * 1.2, nx: -s, ny: c }], .12, .26, D, to); }
     for (const u of [-1.85, 1.85]) bar(map, circle(u, 6.25, .42, 8), .14, .28, D, to);
     glass(map, 0, a - .05, y0 + .2, ys, h - .1, -.7, NIGHT * I);
-    // луна за правым проёмом: тот же лист стекла, поэтому свинцовая сетка видна и на ней; кольца от середины к краю
+    // луна справа от розы: тот же лист стекла, поэтому свинцовая сетка видна и на ней; кольца от середины к краю
     { const [x, y, r] = MOON_AT, seas = (t, k) => 1 - .50 * Math.max(0, Math.sin(t * 2 + 1.1)) * (1 - k) - .34 * Math.max(0, Math.cos(t * 3 - .6)) * k;
       Pt.loft([.001, .45, .8, .96, 1.06].map((k) => Array.from({ length: 24 }, (_, i) => { const t = i * Math.PI / 12; return map(x + r * k * Math.cos(t), y + r * k * Math.sin(t), -.69); })),
         { closed: true, raw: 1, tint: [.60, .62, .78], to: map(x, y, 30), ao: (i, j) => [1, .96, .92, .72, .12][i] * seas(j * Math.PI / 12, [0, .45, .8, 1, 1][i]), uv: (p, i, j) => { const k = [.001, .45, .8, .96, 1.06][i], t = j * Math.PI / 12, q = (y + r * k * Math.sin(t)) / 1.6; return [(x + r * k * Math.cos(t)) / 3.2, .52 + .46 * Math.abs(((q % 2) + 2) % 2 - 1)]; } });
-      halo(map, x, y, r * 4.6, r * 4.6, -.38, .13); }
+      halo(map, x, y, r * 5.6, r * 5.6, -.38, .17);
+      for (const [u, v, q] of STARS) Pt.loft([.001, 1].map((k) => Array.from({ length: 5 }, (_, i) => map(u + q * k * Math.cos(i * 1.2566), v + q * k * Math.sin(i * 1.2566), -.69))), { closed: true, raw: 1, tint: [2.2, 2.4, 2.9], to: map(u, v, 30), ao: (i) => i ? .1 : 1, uv: () => [.40, .70] }); }
     halo(map, 0, 5.8, 7.5, 7, .5, .05 * I);
   };
   // простое окно заподлицо со стеной: рама выступает, стекло чуть перед стеной
@@ -475,8 +476,7 @@ export function buildHall(scene, tex, renderer) {
   const dais = new T.Mesh(T.mergeGeometries(strip(st)), new T.MeshStandardMaterial({ map: tex.floor, color: new T.Color(0x77736c).multiplyScalar(.22), roughness: .85, envMapIntensity: .5 })); dais.receiveShadow = true;
   dais.material.onBeforeCompile = (s) => { s.uniforms.uFire = flick; s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.rgb *= texture2D(map, vMapUv * .81).b * (.55 + .9 * texture2D(map, vMapUv * 4.9).g) * 2.;')
     .replace('#include <common>', `#include <common>\nvarying vec2 vQ; uniform float uFire;\n${POOL}`).replace('#include <aomap_fragment>', `vec2 a = abs(vQ), t1 = a - vec2(6.1, 0.), t2 = a - vec2(6.2, 5.7); float off = max(a.x, a.y) - 4.5, shade = mix(.22, 1., smoothstep(0., .5, off)), lit = shade * mix(.42, 1.7, pool(vQ)), fire = 1. / (1. + dot(t1, t1) * .7) + .8 / (1. + dot(t2, t2) * .7);
-      float rib = smoothstep(.045, .0, min(abs(off - .67), abs(off - 1.17)));   // стёртые края ступеней
-      reflectedLight.directDiffuse *= lit * (1. + .9 * rib); reflectedLight.indirectDiffuse *= lit * (1. + .9 * rib); reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .46, .16) * (fire * fire * shade * 9. * uFire);`);   // у самой доски тень, на помосте — те же лунные пятна и тёплый свет ближних факелов
+      reflectedLight.directDiffuse *= lit; reflectedLight.indirectDiffuse *= lit; reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .46, .16) * (fire * fire * shade * 9. * uFire);`);   // у самой доски тень, на помосте — те же лунные пятна и тёплый свет ближних факелов
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vQ;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvQ = position.xz;'); }; // плиты и мелкая деталь — в каналах листа камня
   scene.add(dais);
   const board = new T.Mesh(new T.PlaneGeometry(8, 8).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ map: tex.board, normalMap: tex.boardN, roughness: .6, metalness: .02, envMapIntensity: .42 }));
