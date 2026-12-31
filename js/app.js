@@ -93,7 +93,7 @@ function render() {
   for (let i = 0; i < h.length; i += 2) s += `<span>${i / 2 + 1}.&nbsp;<b${i === h.length - 1 ? ' class="now"' : ''}>${ruSan(h[i])}</b>${h[i + 1] ? ` <b${i + 1 === h.length - 1 ? ' class="now"' : ''}>${ruSan(h[i + 1])}</b>` : ''}</span> `;
   $('#moves').innerHTML = s.trim();
   const n = h.length - 1 >> 1; $('#myInfo').textContent = h.length ? `${n + 1}. ` + h.slice(n * 2).map(ruSan).join(' ') : friend ? 'Партия вдвоём' : `Вы играете за ${me === 'w' ? 'белых' : 'чёрных'}`;
-  $('#undo').disabled = !canUndo();
+  $('#undo').disabled = !canUndo(); document.body.classList.toggle('end', !!end && !playing); if (end) { $('#anew span').textContent = won(result()); $('#anew b').textContent = $('#again').textContent = again(); }
   if (stage) { viewName(stage.isHome); layout(); }
   marks();
 }
@@ -160,6 +160,9 @@ async function useLater() {
 // Совет, который говорим один раз на устройстве: экран партии чистый, и узнать о таком больше неоткуда
 const told = new Set([].concat(store.get('tips', [])));
 function once(k, text, ms = 4000) { if (told.has(k)) return; told.add(k); store.set('tips', [...told]); if (text) toast(text, ms); }
+// Как пропустить показ — в самом начале первого же; показ кончился — и надпись больше не нужна
+const SKIP = 'Показ можно пропустить: коснитесь экрана.';
+function skipTip(on) { if (on) { if (stage.film && !stage.film.quiet) once('skip', SKIP, 5000); } else if ($('#say').textContent === SKIP) $('#say').classList.remove('on'); }
 // Почему фигуре некуда пойти: новичок иначе думает, что игра зависла
 let dull = 0;
 function stuck(sq) {
@@ -171,7 +174,7 @@ function stuck(sq) {
   if (t) toast(t, 3600);
 }
 // Пропустил два показа подряд — значит, насмотрелся: до конца партии рядовые взятия идут коротко
-let bored = 0, skipped = false, shows = 0;
+let bored = 0, skipped = false;
 addEventListener('pointerdown', (e) => { if (e.target.id === 'hall' && playing && stage && stage.film) { skipped = true; once('skip'); } }, true);
 let later = null; // коснулись во время показа: он сразу кончится, и касание сработает как обычное
 // Дважды коснулись пустого места — доска возвращается в обычный вид (из вида сверху — в ровный вид сверху)
@@ -251,7 +254,7 @@ async function go(uci, gift = false) {
   const cap = m.captured ? (m.isEnPassant() ? m.to[0] + m.from[1] : m.to) : null, r = m.to[1];
   const rook = m.isKingsideCastle() ? ['h' + r, 'f' + r] : m.isQueensideCastle() ? ['a' + r, 'd' + r] : null;
   const next = nextBot(), c = danger(); // соперник думает, пока фигура идёт
-  if (stage) { await stage.calm(); if (g !== gen) return; stage.hurry = skipped = false; const w = cap ? weight(m) : 1; await stage.play({ from: m.from, to: m.to, capture: cap, weight: w, promo: m.promotion || null, rook, check: c && (c.mate || !c.again) ? c : null }); stage.hurry = false; if (cap && w && bored < 2) bored = skipped ? bored + 1 : 0; if (cap && !skipped && set.kino !== 'off' && ++shows > 2) once('skip', 'Показ можно пропустить: коснитесь экрана.'); }
+  if (stage) { await stage.calm(); if (g !== gen) return; stage.hurry = skipped = false; const w = cap ? weight(m) : 1; await stage.play({ from: m.from, to: m.to, capture: cap, weight: w, promo: m.promotion || null, rook, check: c && (c.mate || !c.again) ? c : null }); stage.hurry = false; if (cap && w && bored < 2) bored = skipped ? bored + 1 : 0; }
   if (g !== gen) return;
   playing = false;
   const byBot = game.mode === 'bot' && m.color !== game.me;
@@ -418,7 +421,8 @@ $('#quit').onclick = () => {
   const who = mine(); reset(); if (stage) stage.setPosition(boardMap(), true); game.over = who; save(); finish();
 };
 $('#dlgEnd').addEventListener('close', () => { if (endGen === gen && over() && stage) stage.setPosition(boardMap(), true); }); // gen — та же ли партия: событие close приходит не сразу // осмотреть доску: разбитый король снова стоит на своей клетке, позиция целая
-$('#again').onclick = () => { $('#dlgEnd').close(); newGame(game.mode, game.bot, pick.side === 'r' ? 'r' : other(game.me), game.rate); };
+const again = () => (game.mode === 'friend' || pick.side === 'r' ? 'Сыграть ещё' : `Сыграть ещё ${game.me === 'w' ? 'чёрными' : 'белыми'}`); // цвета меняются по очереди — говорим заранее
+$('#again').onclick = $('#anew').onclick = () => { sound.unlock(); $('#dlgEnd').close(); newGame(game.mode, game.bot, pick.side === 'r' ? 'r' : other(game.me), game.rate); };
 $('#other').onclick = () => { $('#dlgEnd').close(); openNew(); };
 $('#undo').onclick = () => { sound.unlock(); undo(); };
 $('#view').onclick = () => {
@@ -542,10 +546,7 @@ async function replay(name, hold) {
   await opening(intro); splash = false;
 }
 
-function place() { // расставить фигуры сразу, без движения; после мата побеждённого короля на доске нет
-  stage.setPosition(boardMap(), true);
-  if (over() && result().win && chess.isCheckmate()) { const k = chess.board().flat().find((p) => p && p.type === 'k' && p.color === chess.turn()); if (k) stage.remove(k.square); }
-}
+function place() { stage.setPosition(boardMap(), true); } // расставить фигуры сразу, без движения; после мата король тоже стоит: позицию видно целиком, как после «Осмотреть доску»
 async function begin() {
   const synced = cloud.start(); // с кодом — сверяемся с облаком, пока открывается зал
   if (window.__noHall) { splash = false; $('#splash').remove(); return; } // проверкам обновления зал не нужен
@@ -553,7 +554,7 @@ async function begin() {
   try {
     s = new Stage($('#hall')); s.effects = wreck(); s.kino = set.kino; s.tempo = TEMPO[set.tempo] || 1; s.eco = set.eco === 'on';
     s.sound = (...a) => sound.play(...a); s.onPick = onPick; s.onGrab = (t) => { sound.unlock(); return grab(t); }; s.onLift = (sq) => { choose(sq); stuck(sq); }; s.onCarry = near; s.onDrop = (a, b) => tryMove(a, b, true); s.onOver = () => sound.play('tap'); s.still = calm;
-    s.onFilm = (k) => { const b = document.body.classList, on = k > .02; if (on !== b.contains('kino')) { b.toggle('kino', on); $('#call').classList.remove('on'); } for (const q of ['#top', '#bottom', '#shade']) { const e = $(q).style, o = Math.max(0, 1 - 1.8 * k); e.opacity = o; e.visibility = o ? '' : 'hidden'; } }; // на время показа экран чистый
+    s.onFilm = (k) => { const b = document.body.classList, on = k > .02; if (on !== b.contains('kino')) { b.toggle('kino', on); $('#call').classList.remove('on'); skipTip(on); } for (const q of ['#top', '#bottom', '#shade']) { const e = $(q).style, o = Math.max(0, 1 - 1.8 * k); e.opacity = o; e.visibility = o ? '' : 'hidden'; } }; // на время показа экран чистый
     if (splash && !calm && !M.brief) intro = new Intro(s, M.intro, $('#splash'));
     await Promise.all([s.load((k) => { $('#load i').style.transform = `scaleX(${k})`; }), intro && intro.load().catch((e) => { console.error(e); intro = null; })]);
   } catch (e) {

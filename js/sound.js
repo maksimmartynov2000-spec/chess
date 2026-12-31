@@ -101,6 +101,7 @@ export class Sound {
       case 'swing': { const r = rnd(.03), p = PEAK[kind] / r; S('swing' + kind.toUpperCase(), .27, { rate: r, after: Math.max(0, a - p), skip: Math.max(0, p - a) * r, wet: .6, cut: true }); break; }
       case 'hit': S('hit' + kind.toUpperCase(), kind === 'k' || kind === 'r' ? 1 : .92, { rate: rnd(.025), wet: 1.1 }); this.duck(.35, .7); break;
       case 'break': /* чуть позже удара: сначала слышно оружие, потом треск */ S('crack' + z, .72 * Math.min(1.1, a), { rate: rnd(.04), after: .07 }); this.duck(.35, .7); break;
+      case 'quake': S('boom', lerp(.34, .52, m) * Math.min(1.1, a), { rate: lerp(1.12, .92, m) * rnd(.03), wet: 1.1 }); break; // от удара загудел пол
       case 'fall': S('fall' + z, .42, { rate: rnd(.05), wet: .8 }); break; // первые обломки долетели до пола
       case 'clatter': { const t = this.now; if (t - this.clat < .030) return; this.clat = t; S(a > .55 ? 'chipL' : a > .22 ? 'chipM' : 'chipS', .12 + .48 * a, { rate: rnd(.12), wet: .7 }); break; }
       case 'shove': S(a > .5 ? 'chipL' : 'chipM', .07 + .20 * a, { rate: .86 * rnd(.10), wet: .6 }); break; // постамент отодвинул обломок
