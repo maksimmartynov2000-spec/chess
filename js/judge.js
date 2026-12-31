@@ -60,13 +60,13 @@ function run(c, pv, n = 12) {
 // ---------- в чём приём ----------
 // Чем хорош вариант pv для того, чей сейчас ход. base — чем для него кончилось бы дело без этого приёма (по фигурам). → { kind, v: сколько он выигрывает, hit: кто бьёт, prey: кого } или null. Фигуры — на клетках до первого хода варианта
 const LONG = new Set(['b', 'r', 'q']);
-function trick(c, pv, base = 0, wait = 4, other_ = []) { // wait — через сколько полуходов ещё считается «просто взять»: про свой ход говорим только о нём самом. other_ — его же ходы, если играть иначе
+function trick(c, pv, base = 0, wait = 4, other_ = [], sole = false) { // sole — только этот ход и решает: первое же взятие в нём и есть причина. wait — через сколько полуходов ещё считается «просто взять»: про свой ход говорим только о нём самом. other_ — его же ходы, если играть иначе
   const a = find(c, pv[0]); if (!a) return null; const me = c.turn(), foe = other(me), R = run(c, pv), top_ = pv.length > 6 ? Math.max(R.end, run(c, pv, 6).end) : R.end, net = R.end - base, keep = (v) => net >= v * .6;
   // просто взять: сразу или после промежуточного хода; из двух взятий называем то, что заметно дороже
   let got = null; for (const j of [0, 2, 4]) {
     const x = R.s[j]; if (j > wait || !x || !x.got || x.up) continue; let from = x.from; for (let i = j - 2; i >= 0; i -= 2) if (R.s[i].to === from) from = R.s[i].from;
     const was = c.get(from), prey = c.get(x.to); if (!was || was.color !== me || !prey || prey.color === me || prey.type !== x.got || R.s.slice(0, j).some((y) => y.to === x.to)) continue;
-    const v = hit(c, from, x.to); if (v < 80 || (got && v < got.v * 1.5) || other_.some((y) => y.got === x.got && y.to === x.to) || !(keep(v) || (!j && top_ >= v * .6 && R.end >= v * .3 && top_ - base >= v * .6 - 200))) continue; // при лучшем ходе эту фигуру не взяли бы, и к концу варианта её не отыграть; 200 — на то, что варианты обрываются посреди игры
+    const v = hit(c, from, x.to); if (v < 80 || (got && v < got.v * 1.5) || (!(sole && !j) && (other_.some((y) => y.got === x.got && y.to === x.to) || !(keep(v) || (!j && top_ >= v * .6 && R.end >= v * .3 && top_ - base >= v * .6 - 200))))) continue; // при лучшем ходе эту фигуру не взяли бы, и к концу варианта её не отыграть; 200 — на то, что варианты обрываются посреди игры
     const one = all(c).find((m) => m.from === from && m.to === x.to);
     got = { kind: 'take', v, at: j, hit: { t: was.type, sq: from }, prey: [{ t: prey.type, sq: x.to }], ...play(c, one, () => ({ free: !c.attackers(x.to, foe).length, check: c.isCheck() })) };
   }
@@ -221,7 +221,7 @@ function trade(x) {
   const of_ = (g, f) => 'qrbnp'.split('').filter((t) => d[t] * g > 0).map((t) => (Math.abs(d[t]) > 4 ? '' : much(t, Math.abs(d[t]), f))), got = of_(1, 0), lost = of_(-1, got.length ? 3 : 1); if (!lost.length || lost.concat(got).includes('')) return '';
   return got.length ? `у вас ${row(got)} за ${row(lost)}` : `вы останетесь без ${row(lost)}`;
 }
-const RU = { p: '', n: 'К', b: 'С', r: 'Л', q: 'Ф', k: 'Кр' }, ruSan = (m) => (m.san[0] === 'O' ? m.san.replace(/O/g, '0') : RU[m.piece] + m.san.replace(/^[NBRQK]/, '').replace(/=([NBRQ])/, (_, k) => '=' + RU[k.toLowerCase()])).replace(/[+#]/, '');
+const RU = { p: '', n: 'К', b: 'С', r: 'Л', q: 'Ф', k: 'Кр' }, ruSan = (m) => (m.san[0] === 'O' ? 'рокировкой' : RU[m.piece] + m.san.replace(/^[NBRQK]/, '').replace(/=([NBRQ])/, (_, k) => '=' + RU[k.toLowerCase()])).replace(/[+#]/, '');
 // Причина не доказана: говорим только то, что видно на доске, — ответ соперника и, если фигур к спокойному концу варианта стало меньше, а при лучшем ходе не стало, чего не хватит
 function tale(fen, Q, line, best) {
   const u = line.pv[1], x = u && find(Q, u); if (!x) return null; const y = Q.move({ from: x.from, to: x.to, promotion: x.up || undefined }), first = `Соперник ответит ${ruSan(y)}${Q.isCheckmate() ? ' и поставит мат' : Q.isCheck() ? ' с шахом' : ''}`; Q.undo();
@@ -257,7 +257,7 @@ export function why(fen, line, { best = null, prev = null, plain = false, wait =
   // фигуры: что отдали и что не взяли. Причина должна объяснять заметную часть потери (фигуры всегда довольно), а лучший ход — её избегать
   const L = run(P, line.pv), B = run(P, best.pv), drop = cut(best.cp) - cut(line.cp), fits = (r, k = .22, one = '') => r && (r.v >= Math.min(drop * (r.at ? .3 : k), 300) || (r.kind === 'take' && !r.at && one && only.includes(one)));
   const seek = (had, got) => { // had и got — чем кончатся варианты сыгранного и лучшего хода
-    const foe = trick(Q, line.pv.slice(1), worth(m) - got, wait, B.s.filter((_, i) => i % 2)), own = trick(P, best.pv, had, 0, L.s.filter((_, i) => !(i % 2)));
+    const foe = trick(Q, line.pv.slice(1), worth(m) - got, wait, B.s.filter((_, i) => i % 2), only.includes('-')), own = trick(P, best.pv, had, 0, L.s.filter((_, i) => !(i % 2)), only.includes('+'));
     const l = fits(foe, .22, '-') && !(foe.kind === 'take' && foe.v < worth(m) + 80) && foe, o = fits(own, prev && prev.captured && own && own.kind === 'take' && own.prey[0].sq === prev.to ? .15 : .22, '+') && !(m.got && own.prey.some((x) => x.sq === m.to)) && own; // размен поровну — не «отдали»; взяли ту же фигуру — не «не взяли»
     return l && (!o || l.v >= o.v) ? { r: l, say: () => saidLost(P, m, Q, l) } : o ? { r: o, say: () => saidMissed(o, prev) } : null;
   };
@@ -300,7 +300,7 @@ export async function review(engine, { moves, me = 'w', mode = 'bot', won, z }, 
   const deep = {}; const check = async (i) => {
     if (i in deep) return deep[i]; const A = await score(i, { depth: 14, pv: 2, ms: 300 }), Z = await score(i + 1, { depth: 13, pv: 3, ms: 300 });
     if (Math.abs(lost(i, A, Z) - LIMIT) < 5 && A.lines.length && Z.lines.length) for (const [k, x] of [[i, A], [i + 1, Z]]) { const d = await score(k, { depth: 16, ms: 400 }), t = d.lines[0], old = x.lines.findIndex((l) => l.uci === t.uci); x.cp = d.cp; if (old >= 0) x.lines.splice(old, 1); x.lines.unshift(t); } // на самой границе — ещё глубже
-    const loss = lost(i, A, Z), gap = (l) => l.length > 1 && chance(l[0].cp) - chance(l[1].cp) >= loss * .6, only = (gap(Z.lines) ? '-' : '') + (gap(A.lines) ? '+' : ''), easy = a_mate(A.cp) && Z.cp > -9000; S[i] = { ...S[i], cp: A.cp }; S[i + 1] = { ...S[i + 1], cp: Z.cp };
+    const loss = lost(i, A, Z), gap = (l) => l.length > 1 && chance(l[0].cp) - chance(l[1].cp) >= loss * .5, only = (gap(Z.lines) ? '-' : '') + (gap(A.lines) ? '+' : ''), easy = a_mate(A.cp) && Z.cp > -9000; S[i] = { ...S[i], cp: A.cp }; S[i + 1] = { ...S[i + 1], cp: Z.cp };
     if (!A.lines.length || (easy ? chance(-Z.cp) < WON && loss < LIMIT : loss < LIMIT || !live(i, A, Z))) return (deep[i] = null);
     const u = step[i].uci, prev = i ? step[i - 1] : null, mk = (l) => ({ uci: u, cp: l ? -l.cp : -Z.cp, pv: [u, ...(l ? l.pv : [])] }), list = [];
     for (const [ai, a] of A.lines.entries()) if (a.uci !== u && chance(a.cp) >= chance(A.cp) - 4) for (const [zi, z] of (Z.lines.length ? Z.lines : [null]).entries()) {
