@@ -156,10 +156,11 @@ export class Intro {
   async reveal(quick) {
     const s = this.s, open = this.done, live = !!this.scene.map && !open, slide = this.scene.out && !quick; let shot = null;
     if (live) { s.step(0); shot = document.createElement('canvas'); shot.width = s.canvas.width; shot.height = s.canvas.height; shot.className = 'shot'; shot.getContext('2d').drawImage(s.canvas, 0, 0); this.root.append(shot); }
+    for (const a of this.tail || []) s.anims.delete(a); // коснулись, когда доска уже открывалась: прежний пролёт и ожидание не нужны
     this.end(); const v = this.home, top = v.pol < .3, jobs = [];
     if (quick && open) jobs.push(s.fly(v, .3)); // доска уже видна — не прыгаем, а долетаем
     else if (quick) { s.lookId = null; s.setView(v); } else if (!top) { s.setView({ az: v.az + .5, pol: 1.36, zoom: v.zoom * 1.5 }); jobs.push(s.fly(v, 1.7)); }
-    const wait = (sec) => s.tween(sec, () => {}, true); wait(quick || top ? 0 : 1.15).then(() => { const b = document.body.classList; b.add('opened'); b.remove('opening'); setTimeout(() => b.remove('opened'), 700); });
+    const wait = (sec) => s.tween(sec, () => {}, true); wait(quick || top ? 0 : 1.15).then(() => { const b = document.body.classList; b.add('opened'); b.remove('opening'); setTimeout(() => b.remove('opened'), 700); }); this.tail = [...s.anims].filter((a) => a.cam);
     if (slide) jobs.push(this.scene.out(this).then(() => this.root.classList.add('gone')));
     else { const old = [...this.root.children]; jobs.push(s.tween(quick ? .25 : .45, (t) => { for (const e of old) if (e !== shot || t) e.style.opacity = Math.min(e.style.opacity === '' ? 1 : +e.style.opacity, 1 - ease(t)); }, true).then(() => this.root.classList.add('gone'))); }
     await Promise.all(jobs); removeEventListener('keydown', this.keys); this.root.remove();

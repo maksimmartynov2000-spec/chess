@@ -87,6 +87,7 @@ const WAKE = {
   p: { slit: 1.1, pitch: [.12, -.14], half: .17, guard: { l0: 1.35, l1: -1.2, pitch: .10 } },
 };
 const SHORT = new Set(['stop', 'step', 'land', 'hit', 'break', 'fall', 'clatter', 'doom']), EAR = new V3(); // эти звуки слышны и при промотке
+const LONG = new Set(['slide', 'turn', 'creak', 'swing', 'magic', 'rise']); // у этих второе число — секунды: они идут в ногу со скоростью боя
 const pivotTime = (d) => (Math.abs(d) < .02 ? 0 : .28 + .24 * Math.abs(d)); // сколько статуя поворачивается на такой угол
 const OPEN = .35; // жертва стоит лицом к нападающему, но чуть развёрнута к зрителю
 const stepTime = (d) => .34 + .27 * Math.sqrt(d) + .05 * d; // сколько фигура идёт это расстояние
@@ -111,7 +112,7 @@ export class Stage {
     this.pieces = new Map(); this.all = new Set(); this.brushed = new Set(); this.hurry = false; this.debris = new Set();
     this.awake = 0; this.live = 0; this.last = 0; this.shake = 0; this.frames = [];
     this.manual = false; this.lost = false; this.sharp = false; this.quiet = 0; this.turned = 0;
-    this.sound = () => {}; this.onPick = () => {}; this.onFilm = () => {}; this.film = null; this.slow = 9; this.shown = -1e9; this.still = false; this.kino = 'hits';
+    this.sound = () => {}; this.onPick = () => {}; this.onFilm = () => {}; this.film = null; this.slow = 9; this.shown = -1e9; this.still = false; this.kino = 'hits'; this.tempo = 1; this.easy = false; this.late = 0; this.cost = 0;
     this.show = null; this.lens = null; // show — открыт просмотр одной фигуры (js/viewer.js)
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
     canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.scene.environment = makeEnv(this.renderer); this.shadows = true; this.wake(); });
@@ -236,7 +237,7 @@ export class Stage {
   tween(sec, fn, cam) { return new Promise((res) => { const a = { t: 0, sec: Math.max(sec, .001), fn, res, cam }; this.anims.add(a); this.wake(); }); }
   wait(sec) { return this.tween(sec, () => {}); }
   // Звук от статуи p (или обломка): слышно с той стороны экрана, где она стоит. a — сила или длительность, список — в js/sound.js. Проматывают — длинное не начинаем
-  emit(what, p, a = 1, vol = 1) { if (this.hurry && !SHORT.has(what)) return; this.sound(what, p.kind, a, vol, clamp(EAR.copy(p.g.position).project(this.camera).x, -1, 1) * .55, p.side); }
+  emit(what, p, a = 1, vol = 1) { if (this.hurry && !SHORT.has(what)) return; this.sound(what, p.kind, LONG.has(what) ? a / this.beat : a, vol, clamp(EAR.copy(p.g.position).project(this.camera).x, -1, 1) * .55, p.side); }
   // Прервать ход: незаконченные движения бросаем (их обещания не исполнятся), а порядок на доске наведёт setPosition
   finish() {
     for (const a of [...this.anims]) if (!a.cam) this.anims.delete(a);
@@ -274,6 +275,8 @@ export class Stage {
 
   remove(sq) { const p = this.pieces.get(sq); if (p) { this.drop(p); this.wake(); } }
   get moving() { return !!this.film || this.debris.size > 0 || [...this.anims].some((a) => !a.cam); }
+  // Скорость ходов и боёв из настроек; в просмотре фигур и на заставке — всегда обычная
+  get beat() { return this.show || this.lens ? 1 : this.tempo; }
   get rate() { return this.film ? (this.film.short ? 1.7 : 1) : this.effects === 'fast' ? 1.9 : 1; }
 
   // ---------- ход ----------
@@ -646,7 +649,7 @@ export class Stage {
     this.puff(base, .5, 1.0, 9, 1.1); this.puff(base.clone().setY(K.height * .5), .35, .8, 6, 1); this.spray(point, dir, v.side, 34);
     for (const p of this.all) (p.was || (p.was = new V3())).copy(p.g.position);
     for (const d of this.debris) for (const x of d.list) x.f = Math.min(x.f, d.t); // прежние обломки уступают место новым
-    this.debris.add(new Rubble(this, list, { rate: R, from: g.position.clone(), height: K.height, side: v.side, kind: v.kind })); this.wake();
+    const D = new Rubble(this, list, { rate: R, from: g.position.clone(), height: K.height, side: v.side, kind: v.kind }); if (this.easy) D.ease(); this.debris.add(D); this.wake();
   }
 
   puff(pos, r, size, n, power = .6) {
@@ -966,6 +969,7 @@ export class Stage {
     this.last = now;
     if (moving && known && raw_ < 1000 && !this.show) { this.pacing.push(raw_); if (this.pacing.length > 600) this.pacing.shift(); }
     if (moving && !this.eco && !this.sharp) this.tune(raw_);
+    if (this.debris.size && known) this.strain(raw_);
     this.step(Math.min(raw_, 50) / 1000);
   }
 
@@ -980,6 +984,13 @@ export class Stage {
     else if (!this.lean) { this.lean = true; this.shadowSize(); } // тени вдвое мельче и через кадр
   }
 
+  // Обломки не успевают посчитаться: несколько кадров подряд дольше 25 мс, и заметная часть — их расчёт. До конца показа считаем проще (ease в js/rubble.js).
+  // Доля нужна потому, что в режиме энергосбережения iPhone сам даёт 30 кадров, и каждый кадр «долгий», хотя расчёт ни при чём
+  strain(ms) {
+    if (ms > 200 || this.easy) return; this.late = ms > 25 && this.cost > ms * .15 ? this.late + 1 : 0;
+    if (this.late >= 4) { this.easy = true; for (const d of this.debris) d.ease(); }
+  }
+
   // Измеренная плавность: обычная и в самые тяжёлые моменты, кадров в секунду. Мало замеров — null
   pace() {
     const a = [...this.pacing].sort((x, y) => x - y); if (a.length < 40) return null;
@@ -988,19 +999,19 @@ export class Stage {
 
   step(dt) {
     this.dirty = false;
-    const real = dt, rush = this.hurry ? (this.film ? 40 : 5) : 1;
+    const wall = dt, beat = this.beat, rush = this.hurry ? (this.film ? 40 : 5) : 1; dt *= beat; const real = dt; // wall — настоящее время, real — с учётом скорости боя, dt — ещё и с замедлением в миг удара
     if (this.slow < .5) { if (rush > 1) this.slow = 9; else { this.slow += dt; dt *= this.slow < .2 ? .14 : lerp(.14, 1, clamp((this.slow - .2) / .3, 0, 1)); } } // замедление в миг удара
-    for (const a of [...this.anims]) { a.t = Math.min(1, a.t + (a.cam ? real : dt * rush) / a.sec); a.fn(a.t); if (a.t >= 1) { this.anims.delete(a); a.res(); } if (!a.cam) this.shadows = true; }
+    for (const a of [...this.anims]) { a.t = Math.min(1, a.t + (a.cam ? wall * Math.max(1, beat) : dt * rush) / a.sec); a.fn(a.t); if (a.t >= 1) { this.anims.delete(a); a.res(); } if (!a.cam) this.shadows = true; }
     for (const p of [...this.limbs]) this.flush(p);
-    if (this.debris.size) { for (const d of [...this.debris]) d.step(dt); for (const p of this.all) (p.was || (p.was = new V3())).copy(p.g.position); } // was — где статуя была в прошлом кадре: обломкам важно, кто и куда едет
-    if (this.film) { this.film.step(real); this.dark(this.film.fade); if (this.film.over) this.film = null; }
-    if (Math.abs(this.vAz) + Math.abs(this.vPol) > .01) { this.az += this.vAz * dt; this.pol = clamp(this.pol + this.vPol * dt, POL_MIN, POL_MAX); const k = Math.exp(-dt * 5.5); this.vAz *= k; this.vPol *= k; }
+    if (this.debris.size) { const t0 = performance.now(); for (const d of [...this.debris]) d.step(dt); this.cost = performance.now() - t0; for (const p of this.all) (p.was || (p.was = new V3())).copy(p.g.position); } // was — где статуя была в прошлом кадре: обломкам важно, кто и куда едет
+    if (this.film) { this.film.step(real); this.dark(this.film.fade); if (this.film.over) this.film = null; } else if (!this.debris.size) { this.easy = false; this.late = 0; }
+    if (Math.abs(this.vAz) + Math.abs(this.vPol) > .01) { const g = dt / beat; this.az += this.vAz * g; this.pol = clamp(this.pol + this.vPol * g, POL_MIN, POL_MAX); const k = Math.exp(-g * 5.5); this.vAz *= k; this.vPol *= k; }
     else if (this.moved && !this.fingers) { this.moved = false; if (this.onView) this.onView(); } // вид повернули пальцем, и он успокоился
     this.shake *= Math.exp(-real * 7);
     // пыль расходится, у статуи огибает её и гаснет
     for (const s of this.puffs) if (s.visible) { const u = s.userData; u.t += dt; const k = u.t / u.life; if (k >= 1) { s.visible = false; continue; } s.position.addScaledVector(u.v, dt); u.v.multiplyScalar(Math.exp(-dt * 2.6)); const o = this.debris.size ? this.inside(s.position, .8) : null; if (o) { const d = Math.min(o.d, dt * 1.5); s.position.x += o.x * d; s.position.z += o.z * d; u.o *= Math.exp(-dt * 2); } s.scale.setScalar(u.size * (.5 + 1.2 * easeOut(k))); s.material.opacity = u.o * Math.min(1, k * 8) * (1 - k) ** 1.3; s.material.rotation += dt * .3; }
     if (this.show) this.show.step(dt);
-    this.moveGrit(dt); this.hall.update(real); this.place(); this.draw();
+    this.moveGrit(dt); this.hall.update(wall); this.place(); this.draw();
   }
 
   // Крошка и пыль у статуи: ближайшая фигура, внутри которой точка оказалась; k — какую долю её ширины считать
