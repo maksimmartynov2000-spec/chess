@@ -54,7 +54,7 @@ const A = 'TEST-2222', B = 'TEST-3333', OFF = 'TEST-4444', PAPA = 'Щукарь'
     const S = srv(), p = await dev(S, OLD); let r = await st(p); ok(r.moves === 'e2e4 e7e5' && r.bot === 'moh' && J(r.score) === J({ fitil: [4, 0, 0], moh: [2, 1, 3] }) && r.tempo === 'fast' && r.kino === 'all', 'прежние партия, счёт и настройки на месте');
     ok(r.row === 'нет', 'в настройках: облака нет'); await start(p, 'bot', 'moh', 'b'); await play(p, MATE); await nap(1100); r = await st(p);
     ok(J(r.score.moh) === J([3, 1, 3]) && r.past.length === 1, 'победа добавилась к прежнему счёту');
-    const q = r.past[0]; ok(q.y === 'mate' && q.r === 'b' && q.c === 'b' && q.f === 'moh' && q.l.length === 4 && q.h === MATE && q.a >= 21 && q.b > 0 && q.e >= q.b, 'в записи партии всё для разбора: ' + J(q));
+    const q = r.past[0]; ok(q.y === 'mate' && q.r === 'b' && q.c === 'b' && q.f === 'moh' && q.q === 1000 && q.k === 4 && q.h === MATE && q.a >= 21 && q.b > 0 && q.e >= q.b, 'в записи партии всё для разбора: ' + J(q));
     await p.evaluate(async () => { __hide(true); __hide(false); window.dispatchEvent(new Event('online')); await new Promise((r) => setTimeout(r, 400)); }); ok(!S.log.length, 'ни одного запроса к облаку');
   });
   part('2. Вход: код, ошибки, окно', async ({ ok, srv, dev, login, st, text }) => {
@@ -82,6 +82,17 @@ const A = 'TEST-2222', B = 'TEST-3333', OFF = 'TEST-4444', PAPA = 'Щукарь'
     ok(await same(a) && await same(b), 'счёт двух устройств сложился один раз'); for (let i = 0; i < 3; i++) { await load(a); await sync(a); await sync(b); } ok(await same(a) && await same(b), 'повторные запуски ничего не добавили');
     S.fail = 'lost'; await a.evaluate(() => { __app.newGame('friend', 'fitil', 'w'); }); await sync(a, false).catch(() => {}); S.fail = null; await sync(a); ok(await same(a), 'потерянный ответ — тоже');
     await a.evaluate(() => { __app.cloud.leave(); }); ok(J((await st(a)).score) === '{}', 'вышли — на устройстве счёта нет'); await login(a, A); await sync(b); ok(await same(a) && await same(b), 'вошли снова тем же кодом — счёт прежний, не двойной');
+  });
+  part('19. Рейтинг на двух устройствах один; записи версии 22', async ({ ok, srv, dev, login, sync, start, play, st, rec }) => {
+    const S = srv(), a = await dev(S), b = await dev(S), R = (p) => p.evaluate(() => __app.rating()); await login(a, A); await login(b, A);
+    for (const [p, r] of [[a, 800], [b, 1200], [a, 1000], [b, 900]]) { await p.evaluate((r) => { __app.newGame('bot', 'moh', 'b', r); document.querySelectorAll('dialog[open]').forEach((d) => d.close()); }, r); await play(p, MATE); await nap(1100); } await sync(a); await sync(b); await sync(a); const x = await R(a), y = await R(b);
+    ok(x.n === 4 && J(x) === J(y) && x.r > 1000, `четыре победы на двух устройствах — рейтинг один: ${x.r} и ${y.r}`); ok(rec(S).v === 2, 'вид записи — 2: приложение версии 22 такую не тронет');
+    await a.evaluate(() => { __app.newGame('bot', 'alembik', 'w', 1950); document.querySelectorAll('dialog[open]').forEach((d) => d.close()); }); await play(a, 'e2e4 e7e5'); await a.evaluate(() => __app.undo()); await play(a, 'd2d4 d7d5'); await sync(a, false); await sync(b); const g = await b.evaluate(() => [__app.game.bot, __app.game.rate, __app.game.u, __app.game.moves.join(' ')].join()); ok(g === 'alembik,1950,true,d2d4 d7d5', 'сила соперника и отметка об отмене дошли: ' + g);
+    // запись, которую сделала версия 22: читаем, ничего не теряем, рейтинга за те партии нет
+    const put = (S, d) => { S.db[A + '/chess'] = { rev: 1, data: zlib.deflateSync(JSON.stringify(d)).toString('base64url') }; };
+    const T = srv(), old = { v: 1, g: { id: 'oldgame111', n: { dev1dev1dev1dev1: 3 }, t: 5, b: 1, mode: 'bot', bot: 'garda', me: 'w', moves: ['e2e4', 'e7e5'], over: null }, p: [{ i: 'oldgame000', b: 1, e: 2, m: 'bot', f: 'moh', c: 'w', r: 'w', y: 'mate', h: 'e2e4', a: 22, l: [5, 85, .09, 0] }], o: { dev1dev1dev1dev1: { moh: [2, 1, 3] } }, s: null };
+    put(T, old); const c = await dev(T); await login(c, A); await sync(c); const q = await st(c), z = await R(c); ok(q.moves === 'e2e4 e7e5' && q.bot === 'garda' && J(q.score) === J({ moh: [3, 1, 3] }) && !z.n, 'запись версии 22 прочитана: партия, счёт; в рейтинг не идёт'); await play(c, 'g1f3 b8c6'); await sync(c, false); const n = rec(T); ok(n.v === 2 && n.g.moves.length === 4 && n.p.length === 1 && n.p[0].l, 'дальше — в новом виде, прежние партии целы');
+    const U = srv(); put(U, { ...old, v: 3 }); const d = await dev(U); const res = await login(d, A); ok(res === 'new' && !U.writes().length, 'запись из ещё более новой версии не трогаем: ' + res);
   });
   part('6. Партии разошлись: спрашиваем один раз', async ({ ok, srv, dev, login, sync, start, play, st, text, rec, load }) => {
     const S = srv(), a = await dev(S), b = await dev(S); await login(a, A); await login(b, A); await start(a); await play(a, 'e2e4 e7e5'); await sync(a, false); await sync(b); await play(a, 'g1f3'); await play(b, 'd2d4 e5d4'); await sync(a, false); await sync(b); let r = await st(b);

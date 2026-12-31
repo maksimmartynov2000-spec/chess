@@ -1,27 +1,56 @@
-// Сила соперников: боты играют друг с другом настоящим движком. Каждый следующий должен обыгрывать предыдущего.
-// Запуск: node tools/check-bots.mjs [партий на пару, по умолчанию 6]
+// Сила соперников: турнир настоящим движком. По всем партиям считается рейтинг каждого, опора — сам Stockfish с ограничением силы (UCI_Elo, от 1320).
+// Запуск: node tools/check-bots.mjs [минут, по умолчанию 1] [new — начать заново]. Партии копятся в .work/bots.jsonl: одна минута даёт грубую оценку, для точной нужно минут двадцать.
+// Соседи (разница 200) должны различаться: старший набирает около 75 %. Поправить силу — поле skill в js/bots.js, потом new.
+// Свои пары: node tools/check-bots.mjs 1 moh@1000/sf:1320 — герой@сила, герой#умение или sf:сила.
 import { Chess } from '../lib/chess.js';
-import { BOTS, Engine, botMove } from '../js/bots.js';
+import { BOTS, Engine, botMove, botById, skillOf } from '../js/bots.js';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-const FILE = fileURLToPath(new URL('../engine/stockfish-19-lite-single.js', import.meta.url));
-const make = () => { // тот же движок, но в node: строки туда и обратно
+import fs from 'node:fs';
+const ME = fileURLToPath(import.meta.url), FILE = fileURLToPath(new URL('../engine/stockfish-19-lite-single.js', import.meta.url)), OUT = process.env.OUT || fileURLToPath(new URL('../.work/bots.jsonl', import.meta.url));
+export const make = () => { // тот же движок, но в node: строки туда и обратно
   const c = spawn(process.execPath, [FILE], { stdio: ['pipe', 'pipe', 'ignore'] }), w = { postMessage: (s) => c.stdin.write(s + '\n'), terminate: () => c.kill(), onmessage: null }; let b = '';
   c.stdout.on('data', (d) => { b += d; const l = b.split('\n'); b = l.pop(); l.forEach((x) => w.onmessage && w.onmessage(x.trim())); }); return w;
 };
-const N = Number(process.argv[2]) || 6, MAX = 160;
-const strong = BOTS.map((b) => (b.ms ? { ...b, ms: 60 } : b)); // мастеру хватает и 60 мс на ход, так быстрее
-let bad = 0;
-async function match([a, b]) {
-  const e = new Engine(make); let s = 0, w = 0, d = 0, l = 0, slow = 0, len = 0;
-  for (let i = 0; i < N; i++) {
-    const c = new Chess(), side = i % 2 ? 'b' : 'w';
-    while (!c.isGameOver() && c.history().length < MAX) { const t = Date.now(), u = await botMove(e, c.turn() === side ? b : a, c); slow = Math.max(slow, Date.now() - t); c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); }
-    len += c.history().length; let r = .5; if (c.isCheckmate()) r = c.turn() === side ? 0 : 1; else if (!c.isGameOver()) { let m = 0; const V = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 }; for (const x of c.board().flat()) if (x) m += (x.color === side ? 1 : -1) * V[x.type]; r = m > 4 ? 1 : m < -4 ? 0 : .5; }
-    s += r; r === 1 ? w++ : r ? d++ : l++;
+const parse = (s) => { if (s.startsWith('sf:')) return { n: s, elo: +s.slice(3) }; const [id, v] = s.split(/[@#]/), bot = botById(id); return s.includes('#') ? { n: s, bot: { ...bot, skill: +v }, rate: bot.rate } : { n: s, bot, rate: +v || bot.rate }; };
+const level = (elo) => { const x = (elo - 1320) / 1870; return Math.max(0, Math.min(19, ((37.2473 * x - 40.8525) * x + 22.2943) * x - .311438)); }; // так Stockfish переводит UCI_Elo в глубину, на которой выбирает ход
+
+async function play(sec, pairs) {
+  const T = Date.now(), e = new Engine(make); await e.start();
+  const move = async (p, c) => {
+    if (p.bot) return (await botMove(e, p.bot, c, p.rate)).uci;
+    e.w.postMessage('setoption name UCI_LimitStrength value true'); e.w.postMessage('setoption name UCI_Elo value ' + p.elo);
+    const r = await e.think(c.fen(), { depth: 2 + Math.ceil(level(p.elo)) }); e.w.postMessage('setoption name UCI_LimitStrength value false'); return r.best;
+  };
+  while (Date.now() - T < sec * 1000) { // следующая — пара, где сыграно меньше всего
+    const had = {}; if (fs.existsSync(OUT)) for (const x of fs.readFileSync(OUT, 'utf8').split('\n')) if (x) { const g = JSON.parse(x), k = [g.w, g.b].sort().join(); had[k] = (had[k] || 0) + 1; }
+    const few = (p) => (had[p.split('/').sort().join()] || 0) + Math.random(), next = pairs.map((p) => [few(p), p]).sort((x, y) => x[0] - y[0])[0][1];
+    const [a, b] = next.split('/').map(parse), w = Math.random() < .5 ? a : b, k = w === a ? b : a, c = new Chess(); let n = 0;
+    while (!c.isGameOver() && n < 260 && Date.now() - T < sec * 1000 + 12000) { const u = await move(c.turn() === 'w' ? w : k, c); c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); n++; }
+    if (!c.isGameOver() && n < 260) break; // время вышло — недоигранную не считаем
+    fs.appendFileSync(OUT, JSON.stringify({ w: w.n, b: k.n, r: c.isCheckmate() ? (c.turn() === 'w' ? 0 : 1) : .5, n, y: c.isCheckmate() ? 'мат' : c.isStalemate() ? 'пат' : c.isThreefoldRepetition() ? 'повторение' : c.isDrawByFiftyMoves() ? '50 ходов' : c.isInsufficientMaterial() ? 'мало фигур' : 'долго', h: c.history({ verbose: true }).map((m) => m.lan).join(' ') }) + '\n');
   }
-  e.stop(); const ok = s > N * .6; if (!ok) bad++;
-  console.log(`${ok ? '✓' : '✗'} ${b.name} против ${a.name}: +${w} =${d} −${l}, средняя длина ${Math.round(len / N / 2)} ходов, самый долгий ход ${slow} мс`);
+  e.stop();
 }
-await Promise.all([[strong[0], strong[1]], [strong[1], strong[2]], [strong[2], strong[3]]].map(match));
-console.log(bad ? 'Порядок по силе нарушен' : 'Каждый следующий сильнее'); process.exit(bad ? 1 : 0);
+
+export function fit(games) { // рейтинги, при которых такие итоги вероятнее всего; белым — 25 пунктов
+  const R = {}, info = {}, E = (d) => 1 / (1 + 10 ** (-d / 400)), G = {}; for (const x of games) for (const n of [x.w, x.b]) { const p = parse(n); R[n] = p.elo || p.rate; }
+  const S = { ...R };
+  const anchor = Object.keys(R).filter((n) => n.startsWith('sf:')), base = anchor.length ? anchor : [Object.keys(R)[0]];
+  for (let it = 0; it < 3000; it++) { for (const n in R) { G[n] = (S[n] - R[n]) / 400 ** 2 * 174; info[n] = (174 / 400) ** 2; } // слабая поправка к задуманной силе: без неё у пары партий 3:0 рейтинг уходит в бесконечность
+    for (const x of games) { const e = E(R[x.w] - R[x.b] + 25), s = x.r - e, v = e * (1 - e); G[x.w] += s; G[x.b] -= s; info[x.w] += v; info[x.b] += v; } for (const n in R) if (!base.includes(n)) R[n] += Math.max(-30, Math.min(30, G[n] / info[n] * 87)); }
+  return Object.fromEntries(Object.keys(R).map((n) => [n, { r: Math.round(R[n]), s: base.includes(n) ? 0 : Math.round(174 / Math.sqrt(info[n])) }]));
+}
+
+if (process.argv[2] === 'worker') { await play(+process.argv[3], process.argv.slice(4)); process.exit(0); }
+if (process.argv[1] === ME) {
+  const a = process.argv.slice(2), min = Number(a[0]) || (a[0] === '0' ? 0 : 1), own = a.filter((x) => x.includes('/')); fs.mkdirSync(fileURLToPath(new URL('../.work', import.meta.url)), { recursive: true }); if (a.includes('new')) fs.rmSync(OUT, { force: true });
+  const B = BOTS.map((b) => `${b.id}@${b.rate}`), box = []; B.forEach((b, i) => { if (i) box.push(`${B[i - 1]}/${b}`); if (i > 1) box.push(`${B[i - 2]}/${b}`); const r = BOTS[i].rate; if (r >= 1000) box.push(`${b}/sf:${Math.max(1320, r)}`); if (r >= 1600) box.push(`${b}/sf:${r - 150}`); });
+  const jobs = own.length ? [own, own, own] : [box, box, box]; // три потока: четвёртое ядро — машине
+  if (min) await Promise.all(jobs.map((p) => new Promise((r) => spawn(process.execPath, [ME, 'worker', String(min * 60 - 8), ...p], { stdio: 'inherit' }).on('exit', r))));
+  const games = fs.readFileSync(OUT, 'utf8').trim().split('\n').map((x) => JSON.parse(x)), F = fit(games), pair = {}, why = {}; let bad = 0;
+  for (const [n, f] of Object.entries(F).sort((x, y) => x[1].r - y[1].r)) { const p = parse(n), off = p.bot && n.includes('@') ? f.r - p.rate : 0, no = Math.abs(off) > 60 + 2 * f.s; if (no) bad++; console.log(`${p.elo ? '  опора' : no ? '✗ мимо ' : '✓      '} ${n.padEnd(16)} ${f.r}${f.s ? ' ±' + f.s : ''}${off ? `, отличие ${off > 0 ? '+' : ''}${off}` : ''}`); }
+  for (const x of games) { const k = [x.w, x.b].sort((p, q) => F[p].r - F[q].r).join(' / '), hi = k.split(' / ')[1], p = pair[k] = pair[k] || { n: 0, s: 0, d: 0, len: 0 }; p.n++; p.s += x.w === hi ? x.r : 1 - x.r; if (x.r === .5) p.d++; p.len += x.n; why[x.y] = (why[x.y] || 0) + 1; }
+  for (const [k, p] of Object.entries(pair)) console.log(`  ${k}: старший набрал ${Math.round(p.s / p.n * 100)} % в ${p.n} партиях, ничьих ${p.d}, в среднем ${Math.round(p.len / p.n / 2)} ходов`);
+  console.log(`Партий ${games.length}: ${Object.entries(why).map(([k, v]) => k + ' ' + v).join(', ')}`); console.log(bad ? `Сила не та: ${bad}` : 'Сила на месте'); process.exit(bad ? 1 : 0);
+}

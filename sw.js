@@ -17,7 +17,7 @@ const FILES = [
   'js/stone.js',
   'js/bots.js',
   'js/sound.js', 'js/foley.js', 'js/music.js',
-  'js/icons.js',
+  'js/icons.js', 'js/mind.js',
   'engine/stockfish-19-lite-single.js',
   'engine/stockfish-19-lite-single.wasm',
   'models/title.bin',

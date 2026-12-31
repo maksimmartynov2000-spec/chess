@@ -2,15 +2,17 @@
 // Полка — всё, что принадлежит одному человеку: текущая партия, законченные партии, прежний счёт и свои настройки (кино, скорость, поворот, разрушение).
 // На общем iPad у каждого личного кода своя полка, они не смешиваются. Полка '' — обычная, её ключи без приставки: так лежали сохранения до версии 21.
 //   shelves — { v: 1, on: какая открыта, list: [{ id, name }] }, name — имя, которое дал человек: только на этом устройстве
-//   game — партия: { v, mode, bot, me, moves, over, counted, id, n, t, b }; n — сколько раз её меняло каждое устройство, t — когда меняли, b — когда начали
+//   game — партия: { v, mode, bot, rate, u, me, moves, over, counted, id, n, t, b }; rate — сила соперника, u — ход отменяли, n — сколько раз её меняло каждое устройство, t — когда меняли, b — когда начали
+// Рейтинг человека нигде не хранится: rating считает его заново из законченных партий, поэтому два устройства не разойдутся.
 //   past — { v: 1, o: прежний счёт { устройство: { бот: [побед, ничьих, поражений] } }, p: законченные партии (rec в js/app.js) }
 //   mine — свои настройки: { t — когда меняли, kino, tempo, spin, wreck }
 //   cloud — код и состояние облака (js/cloud-common.js)
 // Запись в облаке — { v: 1, g: партия, p, o, s: mine }. Имён, звука, вида доски и экономного режима в ней нет.
 import { Chess } from '../lib/chess.js';
-import { botById } from './bots.js';
+import { botById, okRate, LOW } from './bots.js';
 
-export const DOC = 1, KEEP = 200; // сколько последних партий хранят ходы; у более старых остаётся итог
+export const DOC = 2; // DOC — вид записи в облаке: 2 — с версии 23. Прежние версии не знают новых соперников, поэтому такую запись не трогают, а просят обновиться
+export const KEEP = 200; // сколько последних партий хранят ходы; у более старых остаётся итог
 const ID = /^[a-z0-9]{6,20}$/, DEV = /^[a-z0-9]{8,32}$/, num = (x) => (Number.isFinite(x) && x > 0 ? Math.floor(x) : 0), isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
 export const newId = (n = 10) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (x) => (x % 36).toString(36)).join('');
 const sorted = (o) => Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]]));
@@ -21,8 +23,8 @@ export function readGame(g) { // { game, chess, whole } или null; испор�
   if (!isObj(g) || !Array.isArray(g.moves)) return null;
   const chess = new Chess(), ok = [];
   for (const u of g.moves) { try { chess.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); ok.push(u); } catch (e) { break; } }
-  const whole = ok.length === g.moves.length;
-  return { chess, whole, game: { v: 1, mode: g.mode === 'friend' ? 'friend' : 'bot', bot: botById(g.bot).id, me: g.me === 'b' ? 'b' : 'w', moves: ok, over: whole && (g.over === 'w' || g.over === 'b') ? g.over : null, counted: !!g.counted, id: ID.test(g.id) ? g.id : '', n: cleanClock(g.n), t: num(g.t), b: num(g.b) } };
+  const whole = ok.length === g.moves.length, foe = botById(g.bot);
+  return { chess, whole, game: { v: 1, mode: g.mode === 'friend' ? 'friend' : 'bot', bot: foe.id, rate: okRate(g.rate) || foe.rate, u: okRate(g.rate) ? !!g.u : ok.length > 0, me: g.me === 'b' ? 'b' : 'w', moves: ok, over: whole && (g.over === 'w' || g.over === 'b') ? g.over : null, counted: !!g.counted, id: ID.test(g.id) ? g.id : '', n: cleanClock(g.n), t: num(g.t), b: num(g.b) } };
 }
 const idle = (g) => !g.moves.length && !g.over;
 const ended = (g) => !!g.over || !!(readGame(g) || { chess: new Chess() }).chess.isGameOver();
@@ -68,6 +70,19 @@ export function score(past) {
   for (const d of Object.values(past.o)) for (const k in d) add(k, d[k]);
   for (const r of past.p) if (r.m !== 'friend') add(r.f, r.r === '' ? [0, 1, 0] : r.r === r.c ? [1, 0, 0] : [0, 0, 1]);
   return s;
+}
+
+// Рейтинг: Глико — чем меньше партий, тем смелее шаг. В счёт идут партии с соперником из замка, в которых известна его сила (q), ход не отменяли (u) и не сдались в самом начале (k — сколько сделано ходов обеими сторонами)
+export const CALIB = 5, FIRST = 700;
+export const rated = (r) => r.m === 'bot' && okRate(r.q) >= LOW && !r.u && !(r.y === 'resign' && num(r.k) < 10);
+export function rating(past) { // → { r, n, sure, by: { номер партии: [было, стало] } }
+  const Q = Math.LN10 / 400, g = (d) => 1 / Math.sqrt(1 + 3 * (Q * d / Math.PI) ** 2), G = g(60); let r = FIRST, d = 500, n = 0, row = 0; const by = {}; // d — насколько мы не уверены, row — сколько побед или поражений подряд
+  for (const x of past.p) if (rated(x)) {
+    const s = x.r === '' ? .5 : x.r === x.c ? 1 : 0; row = s === .5 ? 0 : s ? Math.max(1, row + 1) : Math.min(-1, row - 1); if (n < 12 && Math.abs(row) > 2) d = Math.max(d, 300); // в начале всё в одну сторону — сила далеко, шагаем шире
+    const e = 1 / (1 + 10 ** (-G * (r - x.q) / 400)), i = 1 / (d * d) + Q * Q * G * G * e * (1 - e), was = r;
+    r = Math.max(100, r + Q / i * G * (s - e)); d = Math.max(65, Math.sqrt(1 / i)); n++; by[x.i] = [Math.round(was), Math.round(r)];
+  }
+  return { r: Math.round(r), n, sure: n >= CALIB, by };
 }
 
 // ---------- свои настройки ----------
@@ -125,8 +140,8 @@ export class Shelves {
         const g = d.g ? readGame(d.g) : null; return { ...d, g: g && g.whole && g.game.id ? g.game : null, p: (Array.isArray(d.p) ? d.p : []).filter(cleanRec).sort(byTime), o: cleanOld(d.o), s: cleanMine(d.s) };
       },
       text(d) { // одинаковое содержимое — одинаковый текст; поля, которых эта версия не знает, остаются как были
-        const { v, g, p, o, s, ...rest } = d, { id: i, n, t, b, mode, bot, me, moves, over } = g || {};
-        return JSON.stringify({ v, g: g ? { id: i, n: sorted(n), t, b, mode, bot, me, moves, over } : null, p: p.map(sorted), o, s, ...sorted(rest) });
+        const { v, g, p, o, s, ...rest } = d, { id: i, n, t, b, mode, bot, rate, u, me, moves, over } = g || {};
+        return JSON.stringify({ v, g: g ? { id: i, n: sorted(n), t, b, mode, bot, rate, u, me, moves, over } : null, p: p.map(sorted), o, s, ...sorted(rest) });
       },
       join(d) { const m = mix(d); return { ...(d || {}), v: DOC, g: m.q.ask ? d.g : m.q.g && (m.q.g.id && (!idle(m.q.g) || Object.keys(m.q.g.n).length)) ? m.q.g : null, p: m.p, o: m.o, s: m.s }; }, // спросим человека — до ответа в облаке остаётся то, что там было
       take(d) {

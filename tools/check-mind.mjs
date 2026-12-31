@@ -1,0 +1,51 @@
+// Как соперники думают: что замечают, что просматривают и похоже ли это на людей. Силу меряет tools/check-bots.mjs.
+// Запуск: node tools/check-mind.mjs — около 10 секунд
+import { Chess } from '../lib/chess.js';
+import { BOTS, Engine, botMove, skillOf, heroFor, okRate, LOW, HIGH, STEP } from '../js/bots.js';
+import { Desk, read, decide, notice, fromBook } from '../js/mind.js';
+import { rating, rated, CALIB, FIRST } from '../js/progress.js';
+import { ICON, CREST } from '../js/icons.js';
+import { make } from './check-bots.mjs';
+let fails = 0; const ok = (c, t) => { console.log((c ? '✓ ' : '✗ ') + t); if (!c) fails++; };
+const dice = (n) => () => { n = (n * 1103515245 + 12345) % 2147483648; return n / 2147483648; }, uci = (m) => m.from + m.to + (m.promotion || '');
+
+// 1. Доска без правил ходит так же, как chess.js: случайные партии с рокировками, взятиями на проходе и превращениями
+{
+  const rnd = dice(7), same = (d, c) => c.board().flat().every((p, i) => { const q = d.b[(7 - (i >> 3)) * 8 + (i & 7)]; return p ? !!q && q.c === p.color && q.t === p.type : !q; }); let bad = 0, n = 0; const kinds = {};
+  for (let g = 0; g < 40; g++) { const c = new Chess(), d = new Desk(c.fen()); let k = 0; while (!c.isGameOver() && k++ < 200) { const l = c.moves({ verbose: true }), rare = l.filter((m) => /[eqkp]/.test(m.flags)), m = rare.length && rnd() < .7 ? rare[rnd() * rare.length | 0] : l[rnd() * l.length | 0]; c.move(m); d.move(uci(m)); for (const f of m.flags) kinds[f] = (kinds[f] || 0) + 1; n++; if (!same(d, c)) { bad++; break; } } }
+  ok(!bad && kinds.e > 5 && kinds.k > 5 && kinds.q > 5 && kinds.p > 20, `расстановка верна после ${n} ходов: рокировок ${kinds.k + kinds.q}, на проходе ${kinds.e}, превращений ${kinds.p}`);
+}
+// 2. Герои
+{
+  ok(BOTS.length === 11 && BOTS.every((b, i) => b.rate === 400 + i * 200), 'одиннадцать соперников, от 400 до 2400 через 200'); ok(['fitil', 'moh', 'garda', 'obsidian'].every((id) => BOTS.some((b) => b.id === id)), 'прежние четверо на месте: их счёт не потеряется');
+  const keys = ['start', 'take', 'lose', 'check', 'win', 'end', 'draw']; ok(BOTS.every((b) => /^[a-z]{2,20}$/.test(b.id) && b.name && b.title && b.about.length < 90 && keys.every((k) => b.say[k])) && new Set(BOTS.map((b) => b.about)).size === 11, 'у каждого имя, занятие, повадки и все реплики');
+  ok(BOTS.every((b) => CREST[b.id] && !ICON[b.id]) && Object.keys(CREST).length === 11, 'у каждого свой герб'); let wrong = [];
+  for (const b of BOTS) for (const side of ['w', 'b']) for (const l of b.book[side]) { const c = new Chess(); try { for (const u of l.split(' ')) c.move({ from: u.slice(0, 2), to: u.slice(2, 4) }); } catch (e) { wrong.push(b.id + ' ' + l); } if (l.split(' ').length < 2) wrong.push(b.id + ' коротко'); }
+  ok(!wrong.length, `дебюты без ошибок: ${BOTS.reduce((s, b) => s + b.book.w.length + b.book.b.length, 0)} линий ${wrong.join()}`);
+  let up = true; for (const b of BOTS) for (let r = LOW + STEP; r <= HIGH; r += STEP) if (skillOf(b, r) <= skillOf(b, r - STEP)) up = false; ok(up && BOTS.every((b) => skillOf(b, b.rate) === b.skill), 'ползунок: сильнее — всегда сильнее'); ok(heroFor(400).id === 'fitil' && heroFor(950).id === 'moh' && heroFor(2400).id === 'obsidian' && okRate(40) === 400 && okRate(9999) === 2400 && okRate(NaN) === 0, 'ползунок находит ближайшего соперника');
+  const w = BOTS[5].book.w, strong = new Set(), weak = new Set(); for (let i = 0; i < 200; i++) { const m = 'e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6'.split(' '); strong.add(fromBook(w, m, 2000)); weak.add(fromBook(w, m, 800)); } ok(strong.has('e1g1') && weak.size === 1 && weak.has(null), 'сильный помнит начало дальше, слабый быстро забывает');
+}
+// 3. Рейтинг человека
+{
+  const rec = (i, q, r, o = {}) => ({ i: 'game' + String(1000 + i), e: i, m: 'bot', f: 'moh', c: 'w', r, y: 'mate', q, k: 60, ...o }), R = (p) => rating({ p });
+  ok(R([]).r === FIRST && !R([]).n && !R([]).sure, 'пока партий нет, рейтинга нет'); ok(!rated(rec(1, 800, 'w', { u: 1 })) && !rated(rec(1, 0, 'w')) && !rated(rec(1, undefined, 'w')) && !rated({ ...rec(1, 800, 'w'), m: 'friend' }) && !rated(rec(1, 800, 'b', { y: 'resign', k: 9 })) && rated(rec(1, 800, 'b', { y: 'resign', k: 10 })), 'не идут: с отменой, вдвоём, сдача в первые ходы, партии прежних версий');
+  const rnd = dice(3), real = (S, n = 60) => { const p = []; for (let i = 0; i < n; i++) { const q = okRate(R(p).r); p.push(rec(i, q, rnd() < 1 / (1 + 10 ** ((q - S) / 400)) ? 'w' : 'b')); } return R(p); };
+  for (const S of [450, 900, 1500, 2200]) { const l = Array.from({ length: 30 }, () => real(S).r), m = l.reduce((a, b) => a + b) / 30, five = Array.from({ length: 30 }, () => real(S, CALIB).r).reduce((a, b) => a + b) / 30; ok(Math.abs(m - S) < 70, `игрок силы ${S}: после 5 партий в среднем ${Math.round(five)}, после 60 — ${Math.round(m)}`); }
+  const p = [rec(1, 800, 'w'), rec(2, 900, ''), rec(3, 900, 'b')]; ok(JSON.stringify(R(p)) === JSON.stringify(R(JSON.parse(JSON.stringify(p)))) && Object.keys(R(p).by).length === 3 && R(p).by.game1001[1] > FIRST, 'рейтинг зависит только от списка партий');
+}
+// 4. Что они видят: одна и та же позиция глазами слабого и сильного
+{
+  const e = new Engine(make), share = async (fen, bot, rate, hit, n = 250) => { const c = new Chess(fen), s = skillOf(bot, rate), r = await e.think(fen, { depth: 6, pv: 40 }), rnd = dice(11); let k = 0; for (let i = 0; i < n; i++) if (hit(decide(bot, s, fen, r.lines, undefined, rnd).uci, c)) k++; return Math.round(k / n * 100); }, by = (id) => BOTS.find((b) => b.id === id), plain = { ...by('obsidian') };
+  const grow = async (t, fen, hit, lo, hi) => { const v = []; for (const r of [400, 1000, 1600, 2200]) v.push(await share(fen, plain, r, hit)); ok(v[0] >= lo[0] && v[0] <= lo[1] && v[3] >= hi && v[0] <= v[1] + 6 && v[1] <= v[2] + 6, `${t}: 400 — ${v[0]} %, 1000 — ${v[1]} %, 1600 — ${v[2]} %, 2200 — ${v[3]} %`); };
+  await grow('взять ферзя, стоящего без защиты', 'rnb1kbnr/pppp1ppp/8/4p1q1/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3', (u) => u === 'f3g5', [60, 97], 99);
+  await grow('мат в один ход', 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4', (u) => u === 'h5f7', [15, 75], 98);
+  await grow('вилка конём', 'r3k3/pp3ppp/8/3N4/8/8/PP3PPP/4K3 w - - 0 1', (u) => u === 'd5c7', [3, 45], 90);
+  await grow('спасти слона, на которого напали', 'rnbqkbnr/2pp1ppp/p7/1p2p3/B3P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 5', (u) => u.startsWith('a4'), [40, 97], 97);
+  const s = notice(800, 800); ok(s === .5 && notice(1150, 800) > .9, 'равной силы замечает через раз, на 350 сильнее — почти всегда');
+  // Характер: одни и те же позиции, все на силе 1200 — меняется только герой
+  const seen = [], g = new Chess(), rnd = dice(21); while (seen.length < 36) { const l = g.moves({ verbose: true }); if (!l.length || g.history().length > 50) { g.reset(); continue; } const fen = g.fen(), r = await e.think(fen, { depth: 5, pv: 40 }); if (g.history().length > 7) seen.push({ fen, lines: r.lines, info: Object.fromEntries(l.map((m) => [uci(m), m])) }); const n = r.lines[Math.min(r.lines.length - 1, rnd() * 5 | 0)].uci; g.move({ from: n.slice(0, 2), to: n.slice(2, 4), promotion: n[4] }); }
+  const habit = (id, hit) => { let k = 0, n = 0; const r = dice(9), b = by(id); for (const p of seen) for (let i = 0; i < 40; i++) { n++; if (hit(p.info[decide(b, skillOf(b, 1200), p.fen, p.lines, undefined, r).uci])) k++; } return Math.round(k / n * 100); }, more = (id, t, hit, by_) => { const a = habit(id, hit), z = habit('obsidian', hit); ok((a - z) * Math.sign(by_) >= Math.abs(by_), `${by(id).name} ${t}: ${a} % ходов, без характера ${z} %`); };
+  more('pyshka', 'берёт чаще', (m) => m.captured, 3); more('skrip', 'чаще ходит пешками', (m) => m.piece === 'p', 6); more('skrip', 'реже берёт', (m) => m.captured, -2); more('soroka', 'чаще скачет конями', (m) => m.piece === 'n', 5); more('alembik', 'чаще ходит слонами', (m) => m.piece === 'b', 3); more('fitil', 'чаще ходит ферзём', (m) => m.piece === 'q', 4);
+  e.stop();
+}
+console.log(fails ? `\nОШИБОК: ${fails}` : '\nВсё в порядке'); process.exit(fails ? 1 : 0);
