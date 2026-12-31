@@ -19,11 +19,10 @@ const server = http.createServer((q, s) => { const f = path.join(ROOT, decodeURI
     const s = __app.stage; s.manual = true; cancelAnimationFrame(s.raf); s.raf = 0; s.draw = () => {}; document.dispatchEvent(new PointerEvent('pointerdown')); document.querySelector('#splash') && document.querySelector('#splash').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     const D = 1 / 30, step = async () => { s.step(D); await new Promise((q) => { const c = new MessageChannel(); c.port1.onmessage = q; c.port2.postMessage(0); }); };
     for (let i = 0; i < 4000 && !__app.idle; i++) await step(); const out = [];
-    let was = ''; for (const m of moves) { const cap = !!__app.chess.get(m.slice(2, 4)); s.shown = cap && was === m.slice(2, 4) ? performance.now() : -1e9; was = cap ? m.slice(2, 4) : ''; let n = 0, done = false; __app.go(m).then(() => { done = true; }); const chk = __app.chess.isCheck(); while (!done && n < 900) { await step(); n++; } out.push([cap ? 'взятие' : 'тихий', n * D, chk, m]); if (__app.chess.isGameOver()) break; }
+    for (const m of moves) { const cap = !!__app.chess.get(m.slice(2, 4)); s.shown = -1e9; /* между ходами человек думает: дольше пяти секунд */ let n = 0, done = false; __app.go(m).then(() => { done = true; }); const chk = __app.chess.isCheck(); while (!done && n < 900) { await step(); n++; } for (let i = 0; i < 200 && s.film; i++) await step(); /* камера возвращается, ходить уже можно */ out.push([cap ? 'взятие' : 'тихий', n * D, chk, m]); if (__app.chess.isGameOver()) break; }
     return out;
   }, list.slice(from, to));
-  // ответное взятие идёт коротким показом, как и у человека, который отвечает сразу; перед остальными он думает
   const sum = (k, chk) => { const l = r.filter((x) => x[0] === k && (chk === undefined || x[2] === chk)), t = l.reduce((a, x) => a + x[1], 0); return `${l.length} шт., ${t.toFixed(1)} с, в среднем ${(t / (l.length || 1)).toFixed(2)}`; };
-  console.log(`${tempo}: тихие — ${sum('тихий', false)}; взятия — ${sum('взятие')}; шахи без взятия — ${sum('тихий', true)}; всего ${r.reduce((a, x) => a + x[1], 0).toFixed(1)} с за ${r.length} полуходов`);
+  console.log(`${tempo}: тихие — ${sum('тихий', false)}; взятия — ${sum('взятие')}; шахи без взятия — ${sum('тихий', true)}; всего ${r.reduce((a, x) => a + x[1], 0).toFixed(1)} с за ${r.length} полуходов. Из них человек ждёт ${r.reduce((a, x, i) => a + (i % 2 ? x[1] : Math.max(0, x[1] - 1.2)), 0).toFixed(1)} с: пока идёт свой ход, соперник думает, в среднем не меньше 1,2 с`);
   if (process.env.SHOW) console.log(r.map((x) => `${x[3]} ${x[1].toFixed(2)}`).join('  ')); await b.close(); server.close();
 })();

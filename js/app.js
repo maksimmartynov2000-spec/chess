@@ -149,10 +149,13 @@ function legal(sq) {
   const f = chess.fen(); if (ghost.f !== f) { const l = f.split(' '); l[1] = mine(); l[3] = '-'; let c = null; try { c = new Chess(l.join(' ')); } catch (e) { c = null; } ghost = { f, c }; }
   return ghost.c ? ghost.c.moves({ square: sq, verbose: true }).filter((m) => m.captured !== 'k') : [];
 }
+async function useLater() {
+  const g = gen; await stage.calm(); if (!later || g !== gen || playing) return; const [x, y] = later; later = null; const t = stage.under(x, y), own = (sq) => { const p = sq && chess.get(sq); return !!p && p.color === mine(); }; if ([...t.bodies, t.floor].some(own)) onPick(t);
+}
 let later = null; // коснулись во время показа: он сразу кончится, и касание сработает как обычное
 function onPick({ x, y, floor, bodies, off }) {
   sound.unlock();
-  if (playing) { later = [x, y]; stage.skip(); return; }
+  if (playing || stage.film) { later = [x, y]; stage.skip(); if (!playing) useLater(); return; } // показ или камера ещё возвращается
   if (over()) { showEnd(); return; }
   const own = (sq) => { const p = sq && chess.get(sq); return !!p && p.color === mine(); };
   if (sel && myTurn()) {
@@ -202,6 +205,15 @@ function danger() {
   return { k, by: by.includes(last) ? last : by[0], mate: chess.isCheckmate(), again: chess.history().slice(-3, -1).some((m) => m.endsWith('+')), say: () => { if (!told) { told = true; call('Шах'); sound.play('check'); } } };
 }
 
+// Насколько взятие весомо: 2 — всегда целиком (первое в партии, шах, превращение, ферзь или ладья с выигрышем), 1 — целиком, если показа только что не было (фигура, жертва), 0 — коротко (пешка, размен на той же клетке): к двадцатому разу долгий показ утомляет
+const COST = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 99 };
+function weight(m) {
+  const h = chess.history({ verbose: true }), was = h[h.length - 2], back = was && was.captured && was.to === m.to, win = COST[m.captured] - (back ? COST[was.captured] : 0); // back — размен: считаем, что вышло в итоге
+  if (chess.isCheck() || m.promotion || !h.slice(0, -1).some((x) => x.captured) || win >= 4) return 2;
+  if (back) return 0; if (m.captured !== 'p') return 1;
+  return m.piece !== 'k' && COST[m.piece] >= 3 && chess.attackers(m.to, other(m.color)).length > 0 && !chess.attackers(m.to, m.color).length ? 1 : 0; // пешку ценой фигуры — жертва
+}
+
 // Сделать ход: правила и сохранение — сразу, картинка догоняет
 async function go(uci, gift = false) {
   later = null; const g = gen, m = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
@@ -211,13 +223,13 @@ async function go(uci, gift = false) {
   const cap = m.captured ? (m.isEnPassant() ? m.to[0] + m.from[1] : m.to) : null, r = m.to[1];
   const rook = m.isKingsideCastle() ? ['h' + r, 'f' + r] : m.isQueensideCastle() ? ['a' + r, 'd' + r] : null;
   const next = nextBot(), c = danger(); // соперник думает, пока фигура идёт
-  if (stage) { stage.hurry = false; await stage.play({ from: m.from, to: m.to, capture: cap, promo: m.promotion || null, rook, check: c && (c.mate || !c.again) ? c : null }); stage.hurry = false; }
+  if (stage) { await stage.calm(); if (g !== gen) return; stage.hurry = false; await stage.play({ from: m.from, to: m.to, capture: cap, weight: cap ? weight(m) : 1, promo: m.promotion || null, rook, check: c && (c.mate || !c.again) ? c : null }); stage.hurry = false; }
   if (g !== gen) return;
   playing = false;
   const byBot = game.mode === 'bot' && m.color !== game.me;
-  if (over()) { if (next) next.catch(() => {}); finish(); return; }
+  if (over()) { if (next) next.catch(() => {}); if (stage) await stage.calm(); if (g === gen) finish(); return; }
   if (c) c.say(); say(...remark(m, byBot, !!c, gift));
-  render(); if (later) { const [x, y] = later; later = null; if (stage && !stage.film) { const t = stage.under(x, y), own = (sq) => { const p = sq && chess.get(sq); return !!p && p.color === mine(); }; if ([...t.bodies, t.floor].some(own)) onPick(t); } }
+  render(); if (later && stage) useLater();
   if (game.mode === 'friend' && set.spin === 'on' && stage) stage.look({ az: seat(chess.turn() === 'w'), zoom: eye ? eye.zoom : 1, sec: .9 });
   if (next) answer(next, g);
 }
@@ -517,5 +529,5 @@ async function begin() {
   } else if (!over()) { if (cloud.now.on()) await Promise.race([synced, new Promise((r) => setTimeout(r, 2500))]); if (free() && !over()) wakeBot(); } // соперник ответит после сверки: вдруг партию уже продолжили на другом устройстве
   which();
 }
-window.__app = { shelves, cloud, score: () => scoreOf(shelves.past(shelves.on)), rating: () => rating(shelves.past(shelves.on)), get said() { return said; }, words: SAY, get set() { return set; }, figs, openFigs, closeFigs, get stage() { return stage; }, get game() { return game; }, get chess() { return chess; }, get idle() { return !!stage && !splash && !playing && !thinking && !stage.moving; }, go, onPick, engine, sound, newGame, undo, replay, put: (g) => { shelves.set(shelves.on, 'game', g); return reload(); } };
+window.__app = { weight, shelves, cloud, score: () => scoreOf(shelves.past(shelves.on)), rating: () => rating(shelves.past(shelves.on)), get said() { return said; }, words: SAY, get set() { return set; }, figs, openFigs, closeFigs, get stage() { return stage; }, get game() { return game; }, get chess() { return chess; }, get idle() { return !!stage && !splash && !playing && !thinking && !stage.moving; }, go, onPick, engine, sound, newGame, undo, replay, put: (g) => { shelves.set(shelves.on, 'game', g); return reload(); } };
 begin();

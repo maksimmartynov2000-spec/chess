@@ -142,6 +142,40 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       [x, y] = await at('d4'); const [bx, by] = await at('d8'); const b0 = await st(); await drag('d8', bx + 60, by + 5); await step(); h.ok(Math.abs((await st()).az - b0.az) > .05, 'повели от чужой фигуры — тоже вид'); await h.p.evaluate(() => __app.stage.look({ az: 0, top: false, sec: 0 }));
       v = await drag('f1', x, y, false); h.ok(v.held === 'f1', 'слон в руке'); await h.shot('drag'); await h.p.evaluate(() => __app.stage.drop_()); await send('touchEnd'); await h.p.evaluate(() => pump(() => !__app.stage.moving)); await h.same('сброшен посреди пути — вернулся');
     }],
+    ['Показ взятия по значению', { moves: 'e2e4 d7d5'.split(' '), set: { spin: 'off', kino: 'hits' } }, async (h) => { // weight: 2 — всегда целиком, 1 — целиком, если показа только что не было, 0 — коротко
+      const r = await h.p.evaluate(() => [
+        ['первое взятие в партии', 'e2e4 d7d5 e4d5', 2],
+        ['ответ на той же клетке', 'e2e4 d7d5 e4d5 d8d5', 0],
+        ['пешку пешкой', 'e2e4 d7d5 e4d5 c7c6 d5c6', 0],
+        ['ферзь зевнул: взял пешку, его взяли', 'e2e4 e7e5 d1h5 b8c6 h5e5 c6e5', 2],
+        ['размен ферзей, ответ', 'e2e4 e7e5 d2d4 e5d4 d1d4 d8f6 d4f6 g8f6', 0],
+        ['ладья зевнула: взяла пешку, её взяли', 'a2a4 b7b5 a4b5 a7a6 a1a6 a8a6', 2],
+        ['слон взял пешку, слона взяли', 'e2e4 a7a6 f1a6 h7h6 a6b7 c8b7', 0],
+        ['коня в середине партии', 'e2e4 d7d5 e4d5 g8f6 b1c3 f6d5 a2a3 a7a6 c3d5', 1],
+        ['ферзя', 'e2e4 e7e5 d1h5 a7a6 h5e5 f8e7 a2a3 b8c6 b2b3 c6e5', 2],
+        ['с шахом', 'e2e4 e7e5 g1f3 a7a6 f3e5 b7b6 f1c4 h7h6 c4f7', 2],
+        ['жертва: конь берёт защищённую пешку', 'd2d4 d7d5 c2c4 d5c4 g1f3 b7b5 f3e5 c7c6 e5c6', 1],
+        ['конь берёт пешку даром', 'd2d4 d7d5 c2c4 d5c4 b1a3 a7a6 a3c4 h7h6 c4e5 h6h5 e5f3 e7e5 f3e5', 0],
+        ['ладья берёт ладью', 'a2a4 b7b5 a4b5 a7a6 b5a6 g7g6 a1a5 h7h6 b1c3 h8h7 a5h5 h7g7 h5h6 g7h7 h6h7', 2],
+      ].map(([t, l, want]) => { __app.put({ ...__app.game, moves: l.split(' ') }); const c = __app.chess, h = c.history({ verbose: true }), m = h[h.length - 1]; return [t, m.san, __app.weight(m), want, h.length === l.split(' ').length]; }));
+      for (const [t, san, got, want, all] of r) h.ok(got === want && all, `${t} (${san}) — ${['коротко', 'целиком', 'всегда целиком'][got]}${all ? '' : ', ходы не те'}`);
+    }],
+    ['Фигура в руке не теряется', { moves: 'e2e4 d7d5'.split(' '), mode: 'bot' }, async (h) => { // край экрана, второй палец, поворот, свернули, ход с другого устройства, отмена
+      const c = await h.p.context().newCDPSession(h.p), at = (q) => h.p.evaluate((q) => __app.stage.screen(q, .02), q), send = (type, ...l) => c.send('Input.dispatchTouchEvent', { type, touchPoints: l.map(([x, y], id) => ({ x, y, id })) });
+      await h.p.evaluate(() => { __app.engine.start = async () => {}; __app.engine.think = () => new Promise(() => {}); });
+      const step = () => h.p.evaluate(() => { for (let i = 0; i < 10; i++) __app.stage.step(1 / 30); }), calm = () => h.p.evaluate(() => pump(() => !__app.stage.moving)), held = () => h.p.evaluate(() => { const s = __app.stage, H = s.held; return H ? H.sq + (s.aim.visible ? '+' : '') : ''; });
+      const take = async (sq, x, y) => { const [a, b] = await at(sq); await send('touchStart', [a, b - 6]); for (let i = 1; i <= 5; i++) await send('touchMove', [a + (x - a) * i / 5, b - 6 + (y - b + 6) * i / 5]); await step(); return held(); };
+      const back = async (t, n = 2) => { await calm(); const b = await h.p.evaluate(() => same()), k = await h.p.evaluate(() => [__app.game.moves.length, !!__app.stage.held, __app.stage.aim.visible, [...__app.stage.all].some((p) => p.g.position.y > .01)]); h.ok(!b && k[0] === n && !k[1] && !k[2] && !k[3], t + (b || k.slice(1).some(Boolean) ? ` — ${b} ${k}` : '')); };
+      const [mx, my] = await at('d4');
+      h.ok(await take('b1', 1, my), 'палец у левого края'); await send('touchCancel'); await back('система забрала касание — конь на месте');
+      h.ok(await take('b1', -20, my), 'палец ушёл за край'); await send('touchEnd'); await back('отпустили за краем — на месте');
+      h.ok(await take('b1', mx, my), 'второй палец'); await send('touchStart', [mx, my], [mx + 90, my + 60]); await step(); h.ok(!(await held()), 'лёг второй палец — фигуру отпустили'); await send('touchEnd'); await back('и она на месте');
+      h.ok(await take('b1', mx, my), 'поворот телефона'); await h.p.setViewportSize({ width: 852, height: 393 }); await h.p.waitForTimeout(80); await step(); h.ok(!(await held()), 'повернули — фигуру отпустили'); await send('touchEnd'); await back('и она на месте'); await h.p.setViewportSize({ width: 393, height: 852 }); await h.p.waitForTimeout(80); await step();
+      h.ok(await take('b1', mx, my), 'свернули приложение'); await h.p.evaluate(() => window.dispatchEvent(new Event('blur'))); await back('на месте'); await send('touchEnd');
+      h.ok(await take('b1', mx, my), 'партию продолжили на другом устройстве'); await h.p.evaluate(() => { const g = __app.game; __app.put({ ...g, moves: [...g.moves, 'e4d5', 'd8d5'] }); }); await step(); h.ok(!(await held()), 'пришла новая партия — рука пуста'); await send('touchEnd'); await back('доска — из новой партии', 4);
+      h.ok(await take('b1', mx, my), 'отмена хода с фигурой в руке'); await h.p.evaluate(() => __app.undo()); await send('touchEnd'); await back('на месте, ход отменён', 2);
+      const [x, y] = await at('c3'); await take('b1', x, y + 34); await send('touchEnd'); await back('после всего этого ход рукой работает', 3);
+    }],
     ['Подсказка и ничья', { moves: 'e2e4 e7e5 g1f3 b8c6'.split(' '), mode: 'bot', bot: 'svitok' }, async (h) => {
       const st = () => h.p.evaluate(() => ({ s: __app.game.s, toast: document.querySelector('#say').textContent, sel: __app.stage.sel && __app.stage.sel.sq, best: __app.stage.marked.filter((m) => m[0] === 'best').map((m) => m[1]).join() }));
       const say = (cp, best) => h.p.evaluate(([cp, best]) => { __app.engine.start = async () => {}; __app.engine.think = async () => ({ best, lines: [{ uci: best, cp, pv: [best] }] }); }, [cp, best]);
@@ -209,7 +243,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       h.ok((await v())[2] === 'Вид сверху', 'сначала — обычный вид');
       await h.p.mouse.move(110, 480); await h.p.mouse.down(); await h.p.mouse.move(110, 450, { steps: 4 }); await h.p.mouse.move(110, 410, { steps: 6 }); await h.p.waitForTimeout(90); await h.p.mouse.up(); await h.p.evaluate(() => { for (let i = 0; i < 90; i++) __app.stage.step(1 / 30); });
       const a = await v(); h.ok(!a[0] && a[1] > .7 && a[2] === 'Обычный вид' && a[3] !== 'null', 'наклонили пальцем: ' + a.join(', '));
-      await h.p.reload(); await h.boot(); const b = await v(); h.ok(Math.abs(b[1] - a[1]) < .02 && b[2] === 'Обычный вид', 'после перезапуска вид тот же: ' + b[1]);
+      await h.p.reload(); await h.boot(); await h.pump(); const b = await v(); h.ok(Math.abs(b[1] - a[1]) < .02 && b[2] === 'Обычный вид', 'после перезапуска вид тот же: ' + b[1]);
       await h.menu('#view'); h.ok(await h.until('__app.stage.isHome'), 'кнопка вернула обычный вид'); const e = await v(); h.ok(e[2] === 'Вид сверху' && e[3] === 'null', 'в меню снова «Вид сверху»');
     }],
     ['iPad боком', { moves: 'd2d4 d7d5 c2c4 d5c4'.split(' '), w: 1133, h: 744 }, async (h) => { await h.shot('ipad'); const o = await h.p.evaluate(() => { const s = __app.stage, r = s.renderer.info.render; s.shadows = true; shot(); return [r.calls, r.triangles]; }); h.ok(o[0] < 120 && o[1] < 520000, `кадр: ${o[0]} вызовов, ${Math.round(o[1] / 1000)} тысяч треугольников вместе с тенями`); }],
@@ -310,10 +344,10 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
         }
         for (const k of ['t', 'show', 'low', 'far']) r[k] = +r[k].toFixed(2); return r;
       }, [mv, o]);
-      const was = await view(); let r = await play('d1d4'); h.ok(r.film && r.hid && r.low < 2 && r.free > 2.5 && r.free < 6 && r.t < r.free + 2.4, `взятие от себя: камера на высоте ${r.low}, панели ушли, показ ${r.free.toFixed(2)} с, обломки ещё ${(r.t - r.free).toFixed(1)}`);
+      const was = await view(); let r = await play('d1d4'); h.ok(r.film && r.hid && r.low < 2 && r.free > 1.4 && r.free < 2.8 && r.t < r.free + 2.4, `ответ на той же клетке — коротко: камера на высоте ${r.low}, панели ушли, показ ${r.free.toFixed(2)} с, обломки ещё ${(r.t - r.free).toFixed(1)}`);
       let now = await view(); h.ok(now === was, 'после показа — тот же вид, всё на экране, затемнения нет' + (now === was ? '' : ` — ${was} → ${now}`)); await h.same('статуи на местах');
       r = await play('b8c6'); h.ok(!r.film && r.far < .3, 'тихий ход при «Главное» — без кино');
-      r = await play('d4f6'); h.ok(r.film && r.t < 6, `взятие наискосок, ${r.t} с`);
+      await h.p.evaluate(() => { __app.stage.shown = -1e9; }); r = await play('d4f6'); h.ok(r.film && r.free > 2.5 && r.free < 6 && r.t < 8, `взяли коня — показ целиком, ${r.free.toFixed(2)} с, со всеми обломками ${r.t}`);
       r = await play('d8f6', { tap: .8 }); h.ok(r.film && r.show < 1.4, `коснулись экрана на 0,8 с — показ закончился на ${r.show} с`); now = await view(); h.ok(now === was, 'вид прежний'); await h.same('статуи на местах');
       r = await play('a2a3', { kino: 'all' }); h.ok(r.film && r.far > .5 && r.t < 3, `«Всегда» — камера провожает и тихий ход (${r.t} с)`);
       r = await play('f6f3', { kino: 'off' }); h.ok(!r.film && r.far < .3, '«Нет» — взятие без кино');
