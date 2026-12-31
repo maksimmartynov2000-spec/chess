@@ -104,7 +104,7 @@ const home = () => (game.mode === 'bot' ? (game.me === 'w' ? 0 : Math.PI) : set.
 const viewName = (home) => { $('#viewTxt').textContent = home ? 'Вид сверху' : 'Обычный вид'; };
 function keepView() {
   const v = stage.view(); eye = stage.isHome ? null : { az: v.az - Math.round(v.az / Math.PI) * Math.PI, pol: v.pol, zoom: v.zoom };
-  if (v.pol > 1.2) once('low', 'Вернуть доску: «Меню → Обычный вид».', 5000);
+  if (!stage.isHome) once('home', 'Вернуть обычный вид — дважды коснитесь пустого места.', 4600);
   store.set('view', eye); store.set('top', false); viewName(stage.isHome); if (game.mode === 'friend') render();
 }
 function marks() {
@@ -166,16 +166,23 @@ function stuck(sq) {
   if (!sq || !myTurn() || legal(sq).length) return;
   const p = chess.get(sq), k = chess.board().flat().find((x) => x && x.type === 'k' && x.color === p.color).square, king = p.type === 'k'; let t = '';
   if (chess.isCheck()) t = king ? 'Шах, а королю уйти некуда. Поможет другая фигура.' : 'Шах! Эта фигура короля не спасёт, поищите другую.';
-  else if (!king) { const c = new Chess(chess.fen()); c.remove(sq); if (c.isAttacked(k, other(p.color))) t = 'Эта фигура закрывает короля: уйдёт — будет шах.'; }
+  else if (!king) { const c = new Chess(chess.fen()); c.remove(sq); if (c.isAttacked(k, other(p.color))) t = 'Эта фигура закрывает короля от шаха.'; }
   if (!t && ++dull <= 2) t = king ? 'Королю пока некуда: рядом свои или клетки под боем.' : 'Этой фигуре пока некуда пойти.'; // очевидное — не больше двух раз
   if (t) toast(t, 3600);
 }
 // Пропустил два показа подряд — значит, насмотрелся: до конца партии рядовые взятия идут коротко
-let bored = 0, skipped = false;
+let bored = 0, skipped = false, shows = 0;
 addEventListener('pointerdown', (e) => { if (e.target.id === 'hall' && playing && stage && stage.film) { skipped = true; once('skip'); } }, true);
 let later = null; // коснулись во время показа: он сразу кончится, и касание сработает как обычное
+// Дважды коснулись пустого места — доска возвращается в обычный вид (из вида сверху — в ровный вид сверху)
+let empty = { t: 0, sq: '' };
+function straight() {
+  const top = stage.isTop; if (!eye && (stage.isHome || top)) return; eye = null; store.set('view', null); store.set('top', top); viewName(!top); stage.look({ top, az: home(), zoom: 1, sec: .6 }).then(render);
+}
 function onPick({ x, y, floor, bodies, off }) {
   sound.unlock();
+  const now = performance.now(), no = !playing && !stage.film && ![...bodies, floor].some((q) => q && (chess.get(q) || (sel && legal(sel).some((m) => m.to === q)))), twice = no && now - empty.t < 420 && empty.sq === floor; empty = no && !twice ? { t: now, sq: floor } : { t: 0, sq: '' };
+  if (twice) { straight(); return; }
   if (playing || stage.film) { later = [x, y]; stage.skip(); if (!playing) useLater(); return; } // показ или камера ещё возвращается
   if (over()) { showEnd(); return; }
   const own = (sq) => { const p = sq && chess.get(sq); return !!p && p.color === mine(); };
@@ -244,7 +251,7 @@ async function go(uci, gift = false) {
   const cap = m.captured ? (m.isEnPassant() ? m.to[0] + m.from[1] : m.to) : null, r = m.to[1];
   const rook = m.isKingsideCastle() ? ['h' + r, 'f' + r] : m.isQueensideCastle() ? ['a' + r, 'd' + r] : null;
   const next = nextBot(), c = danger(); // соперник думает, пока фигура идёт
-  if (stage) { await stage.calm(); if (g !== gen) return; stage.hurry = skipped = false; const w = cap ? weight(m) : 1; await stage.play({ from: m.from, to: m.to, capture: cap, weight: w, promo: m.promotion || null, rook, check: c && (c.mate || !c.again) ? c : null }); stage.hurry = false; if (cap && w && bored < 2) bored = skipped ? bored + 1 : 0; }
+  if (stage) { await stage.calm(); if (g !== gen) return; stage.hurry = skipped = false; const w = cap ? weight(m) : 1; await stage.play({ from: m.from, to: m.to, capture: cap, weight: w, promo: m.promotion || null, rook, check: c && (c.mate || !c.again) ? c : null }); stage.hurry = false; if (cap && w && bored < 2) bored = skipped ? bored + 1 : 0; if (cap && !skipped && set.kino !== 'off' && ++shows > 2) once('skip', 'Показ можно пропустить: коснитесь экрана.'); }
   if (g !== gen) return;
   playing = false;
   const byBot = game.mode === 'bot' && m.color !== game.me;
@@ -415,7 +422,7 @@ $('#again').onclick = () => { $('#dlgEnd').close(); newGame(game.mode, game.bot,
 $('#other').onclick = () => { $('#dlgEnd').close(); openNew(); };
 $('#undo').onclick = () => { sound.unlock(); undo(); };
 $('#view').onclick = () => {
-  leave(); if (!stage) return; const top = stage.isHome; eye = null; store.set('view', null); store.set('top', top); viewName(!top);
+  leave(); if (!stage) return; const top = stage.isHome; if (top) once('top'); eye = null; store.set('view', null); store.set('top', top); viewName(!top);
   stage.look({ top, az: home(), zoom: 1, sec: .9 }).then(render);
 };
 $('#turn').onclick = () => { leave(); if (stage) stage.look({ az: Math.round(stage.az / Math.PI) * Math.PI + Math.PI + (eye ? eye.az : 0), sec: 1.0 }); };
