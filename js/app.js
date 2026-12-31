@@ -3,6 +3,7 @@ import { Chess } from '../lib/chess.js';
 import { Stage } from './stage.js';
 import { Sound } from './sound.js';
 import { BOTS, botById, heroFor, okRate, Engine, botMove } from './bots.js';
+import { SAY } from './words.js';
 import { svg, ICON } from './icons.js';
 import { LETTER } from './stone.js';
 import { Viewer, FIGURES } from './viewer.js';
@@ -473,5 +474,5 @@ async function begin() {
   } else if (!over()) { if (cloud.now.on()) await Promise.race([synced, new Promise((r) => setTimeout(r, 2500))]); if (free() && !over()) wakeBot(); } // соперник ответит после сверки: вдруг партию уже продолжили на другом устройстве
   which();
 }
-window.__app = { shelves, cloud, score: () => scoreOf(shelves.past(shelves.on)), rating: () => rating(shelves.past(shelves.on)), get set() { return set; }, figs, openFigs, closeFigs, get stage() { return stage; }, get game() { return game; }, get chess() { return chess; }, get idle() { return !!stage && !splash && !playing && !thinking && !stage.moving; }, go, onPick, engine, sound, newGame, undo, replay };
+window.__app = { shelves, cloud, score: () => scoreOf(shelves.past(shelves.on)), rating: () => rating(shelves.past(shelves.on)), get said() { return said; }, words: SAY, get set() { return set; }, figs, openFigs, closeFigs, get stage() { return stage; }, get game() { return game; }, get chess() { return chess; }, get idle() { return !!stage && !splash && !playing && !thinking && !stage.moving; }, go, onPick, engine, sound, newGame, undo, replay };
 begin();

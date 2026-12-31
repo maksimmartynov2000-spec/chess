@@ -99,6 +99,16 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       await h.p.click('#other'); await h.p.evaluate(() => document.querySelector('#foes [data-id=garda]').click()); h.ok(/Счёт 0 : 1/.test(await h.text('#foeCard')), 'счёт с этим соперником: ' + await h.text('#foeCard')); await h.p.evaluate(() => document.querySelector('#foes [data-id=moh]').click()); h.ok(/Счёт 2 : 3, ничьих 1/.test(await h.text('#foeCard')), 'прежний счёт Деда Моха цел');
       await h.p.click('#mode [data-v="friend"]'); h.ok(await h.p.evaluate(() => !document.querySelector('#botBox').offsetHeight && !document.querySelector('#side').offsetHeight), 'вдвоём — без лишнего'); await h.p.click('#start'); await h.p.evaluate(() => { __app.engine.start = () => new Promise(() => {}); }); await quick('f2f3 e7e5 g2g4 d8h4'); await end(); h.ok(!await h.text('#endRate') && (await st()).R.n === 5, 'партия вдвоём рейтинг не трогает');
     }],
+    ['реплики соперника', { moves: [], mode: 'bot' }, async (h) => { // случай решает нулём: всё, что может прозвучать, звучит
+      const play = (l, gift) => h.p.evaluate(async ([l, gift]) => { __app.engine.start = () => new Promise(() => {}); for (const u of l.split(' ')) { let d = false; __app.go(u, gift).then(() => { d = true; }); await pump(() => d); } return [...__app.said]; }, [l, gift]), of = (t) => h.p.evaluate((t) => Object.entries(__app.words[__app.game.bot]).filter(([, l]) => l.includes(t)).map(([k]) => k).join(), t);
+      const fresh = async (id, me) => { await h.p.evaluate(([id, me]) => { Math.random = () => 0; __app.engine.start = () => new Promise(() => {}); __app.newGame('bot', id, me, 0); }, [id, me]); return h.p.evaluate(() => [...__app.said]); };
+      let s = await fresh('garda', 'b'); h.ok(s.length === 1 && await of(s[0]) === 'start', 'начало: ' + s[0]);
+      s = await play('e2e4 e7e5 b1c3 d8h4 c3d5 a7a6 d5c7'); h.ok(s.length === 2 && await of(s[1]) === 'fork', 'вилка королю и ладье: ' + s[1]);
+      s = await play('e8d8 c7a8 b7b5 g1f3 h4e4'); h.ok(s.length === 2, 'сразу после — молчит, хотя взяли и дали шах'); s = await play('f1e2 e4c2 d1c2'); h.ok(s.length === 3 && await of(s[2]) === 'lose', 'потом снова говорит, и один раз: ' + s[2]);
+      s = await fresh('garda', 'b'); s = await fresh('garda', 'w'); h.ok(await of(s[0]) === 'start', 'бросили начатое — это не реванш');
+      s = await play('f2f3 e7e5 g2g4 d8h4'); await h.until("document.querySelector('#dlgEnd').open"); h.ok(/«Ворота были открыты\.»/.test(await h.text('#endText')), 'быстрый мат: ' + await h.text('#endText'));
+      s = await fresh('garda', 'w'); h.ok(await of(s[0]) === 'again', 'реванш: ' + s[0]); s = await play('e2e4 e7e5 g1f3 b8c6 f1c4 a7a6 b1c3'); s = await play('g8f6', true); h.ok(await of(s[s.length - 1]) === 'sac', 'отдал фигуру нарочно: ' + s[s.length - 1]);
+    }],
     ['окно новой партии на всех экранах', { moves: [], mode: 'bot' }, async (h) => {
       for (const [w, H] of [[393, 852], [375, 667], [852, 372], [667, 375], [744, 1133], [1133, 744]]) {
         await h.p.setViewportSize({ width: w, height: H }); await h.p.evaluate(() => document.querySelector('#toNew').click()); await h.p.waitForTimeout(60);
