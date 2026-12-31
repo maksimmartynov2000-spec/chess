@@ -66,7 +66,9 @@ FACTS.push([new RegExp('^Это вилка: (пешка|конь|слон|лад
 function fork(B, h, t, H, two, me, chk) { const u = can(B, h + t); if (!is(B, h, H, foe(me)) || !u) return `${h}${t} — так не ходят`; const N = go(B, u), F = at(t); if (chk !== null && chk !== inCheck(N, me)) return 'шах сказан неверно'; const T = turned(N);
   for (const x of two) { const z = x.t === 'k' ? king(N, me) : at(x.z); if (typ(N.b[z]) !== x.t || col(N.b[z]) !== me) return `нет фигуры на ${x.z}`; if (!reach(N, F).includes(z)) return `не бьёт ${x.z}`; if (x.t !== 'k' && gain(T, t + x.z) < .8) return `взятие ${x.z} ничего не даёт`; } return falls(N, two.filter((x) => x.t !== 'k').map((x) => at(x.z))) >= .8 ? { act: u } : 'можно защититься'; }
 const PAIR2 = '((?:пешка|конь|слон|ладья|ферзь) на [a-h][1-8] и (?:пешка|конь|слон|ладья|ферзь) на [a-h][1-8])';
-const twin = (B, u, two, me) => { if (!can(B, u.slice(0, 4))) return 'так не ходят'; const N = go(B, u), T = turned(N); if (two.some((x) => spoils(B, at(x.z)) >= .8 && spoils(T, at(x.z)) < spoils(B, at(x.z)) + 1.9)) return 'и так был под ударом'; for (const x of two) { if (!is(N, x.z, x.t, me)) return `нет фигуры на ${x.z}`; if (spoils(T, at(x.z)) < .8) return `${x.z} не под ударом`; } return falls(N, two.map((x) => at(x.z))) >= .8 ? { act: u } : 'можно защититься'; };
+// После шаха «ход пропустить» нельзя: фигура под боем, если её можно взять хотя бы после половины ответов, которые её не трогают
+const calm = (N, z) => { if (!inCheck(N, N.turn)) return true; const v = legal(N).filter((u) => at(u) !== z && at(u.slice(2, 4)) !== z).map((u) => spoils(go(N, u), z) >= .8); return v.length > 0 && v.filter(Boolean).length >= v.length / 2; };
+const twin = (B, u, two, me) => { if (!can(B, u.slice(0, 4))) return 'так не ходят'; const N = go(B, u), T = turned(N); if (two.some((x) => spoils(B, at(x.z)) >= .8 && spoils(T, at(x.z)) < spoils(B, at(x.z)) + 1.9)) return 'и так был под ударом'; for (const x of two) { if (!is(N, x.z, x.t, me)) return `нет фигуры на ${x.z}`; if (spoils(T, at(x.z)) < .8 || !calm(N, at(x.z))) return `${x.z} не под ударом`; } return falls(N, two.map((x) => at(x.z))) >= .8 ? { act: u } : 'можно защититься'; };
 FACTS.push([new RegExp('^Соперник (?:пойдёт|возьмёт (пешку|коня|слона|ладью|ферзя)) на ([a-h][1-8]), и под ударом окажутся сразу ' + PAIR2 + '$'), ({ Q, me, w }, [G, t, two]) => ((G ? !is(Q, t, ACC[G], me) : Q.b[at(t)]) ? 'взятие названо неверно' : twin(Q, can(Q, w.by + t), pair(two), me))]);
 FACTS.push([new RegExp('^(?:Упустили двойной удар: под боем оказались бы|Двойной удар: под боем окажутся) ' + PAIR2 + '$'), ({ P, b }, [two]) => twin(P, b, pair(two), foe(P.turn))]);
 const behind = (N, t, a, z, me, X, Z) => (!is(N, nm(a), X, me) || !is(N, nm(z), Z, me) ? 'там другие фигуры' : !strict(at(t), a, z) || !reach(N, at(t)).includes(a) ? 'не на одной линии' : reach({ b: N.b.map((c, i) => (i === a ? '' : c)), turn: N.turn, ep: -1 }, at(t)).includes(z) ? '' : 'линия закрыта');
@@ -130,8 +132,13 @@ fact('NOM с SQ грозит матом на SQ, этот ход спасает 
 fact('Рокировка прячет короля и выводит ладью', ({ P, b }) => (typ(P.b[at(b)]) === 'k' && Math.abs(at(b) - at(b.slice(2, 4))) === 2 ? {} : 'это не рокировка'));
 for (const t of ['Соперник и так стоял лучше, а после этого хода — намного лучше', 'После этого хода у соперника перевес', 'После этого хода перевес пропал: силы равны', 'После этого хода перевес стал меньше', 'После этого хода играть стало труднее']) fact(t, ({ z, a }) => ((t.includes('и так') ? a <= 42 : t.includes('у соперника') ? z <= 42 && a > 42 : t.includes('пропал') ? a >= 60 && z <= 58 : t.includes('меньше') ? a >= 60 && z > 42 : z > 42 && a < 60) ? {} : 'шансы другие'));
 
+// Обещанный удар есть и в другом варианте, и там берут ту же фигуру — значит, потеря не из-за него
+function again({ P, me, line, best, hint, w }, text, v) {
+  if (typeof v === 'string' || !v.act || hint || !line || !best) return v; const foul = w && w.on === 'after', alt = foul ? best : line, zs = new Set([...text.matchAll(/[a-h][1-8]/g)].map((x) => x[0])); let B = P, was = false; // zs — названные клетки, пока на них стоит та самая фигура
+  for (const u of alt) { const x = can(B, u.slice(0, 4)); if (!x) break; const his = (B.turn === me) !== foul, z = u.slice(2, 4); if (his && was && B.b[at(z)] && zs.has(z)) return `то же самое и в другом варианте: ${v.act}, потом ${u}`; if (his && u.slice(0, 4) === v.act.slice(0, 4)) was = true; zs.delete(z); zs.delete(u.slice(0, 2)); B = go(B, u); } return v;
+}
 export function verify(ctx, text) { // → { bad: что не так, act: ход, который обещан }
-  for (const [r, f] of FACTS) { const k = text.match(r); if (!k) continue; const v = f(ctx, k.slice(1).map((x) => (x && !/^[a-h][1-8]$/.test(x) ? x.toLowerCase() : x))); return typeof v === 'string' ? { bad: v } : v; } return { bad: 'незнакомая фраза' };
+  for (const [r, f] of FACTS) { const k = text.match(r); if (!k) continue; const v = again(ctx, text, f(ctx, k.slice(1).map((x) => (x && !/^[a-h][1-8]$/.test(x) ? x.toLowerCase() : x)))); return typeof v === 'string' ? { bad: v } : v; } return { bad: 'незнакомая фраза' };
 }
 // Род и падеж: у каждой формы рядом своё слово
 const GRAM = [[/(пешка|ладья)[^,.:]* (был|встал|ушёл|остался|стоял|мог|открыл|связан) /i, 'род'], [/(конь|слон|ферзь|король)( [а-я]+)? на [a-h][1-8] (была|встала|осталась|стояла|связана)/i, 'род'], [/(пешк[аиу]|ладь[яию]) на [a-h][1-8][^:а-яё]*( остал[а-я]+ без защиты)?: его /i, 'его/её'], [/(кон[ья]|слона?|ферз[ья]) на [a-h][1-8][^:а-яё]*( остал[а-я]+ без защиты)?: её /i, 'его/её'], [/undefined|null|NaN|  /, 'мусор']];
@@ -198,7 +205,9 @@ if (process.argv[1] !== fileURLToPath(import.meta.url)) { /* только фун
   // Похоже на правду, но нет: выигрывают не ту фигуру, что названа. Однажды такое прошло и расчёт, и проверку
   if (!only) for (const [z, b, from, by, t] of [
     ['rnbqk1nr/ppppbppp/8/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR w KQkq - 2 3', 'f1c4', 'f7', 'h5', 'Пешка на f7 связана, за ней король: её можно выиграть'],
-    ['4kb2/8/p3p3/p3p3/1P2P1np/P4R2/2rP2PP/3R2K1 w - - 1 27', 'h2h3', 'g4', 'h2', 'Конь на g4 попадётся: спасти его нельзя']]) {
+    ['4kb2/8/p3p3/p3p3/1P2P1np/P4R2/2rP2PP/3R2K1 w - - 1 27', 'h2h3', 'g4', 'h2', 'Конь на g4 попадётся: спасти его нельзя'],
+    ['r2qkbnr/2p1pppp/bp6/p7/1nBP4/4P3/PPQB1PPP/RN2K1NR w KQkq - 1 8', 'c2a4', 'a4', 'c2', 'Двойной удар: под боем окажутся слон на a6 и конь на b4'],
+    ['rnb4r/p1p1kq1p/5n1b/1p1P4/2B1N3/8/PPP1NPPP/R1BK3R w - - 0 15', 'd5d6', 'd6', 'd5', 'Двойной удар: под боем окажутся ферзь на f7 и пешка на c7']]) {
     const B = board(z), v = verify({ P: B, me: B.turn, m: b, b, best: [b], line: [b], prev: '', fen: z, w: { from, by }, hint: true }, t), w = why(z, { cp: 100, pv: [b] }); ok(v.bad && (!w || w.text !== t), `неправда отвергнута: «${t}» — ${v.bad}`);
   }
   // 2. Партии без ошибок — пусто; пустая и оборванная — тоже

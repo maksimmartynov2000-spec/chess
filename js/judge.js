@@ -60,7 +60,7 @@ function run(c, pv, n = 12) {
 // ---------- в чём приём ----------
 // Чем хорош вариант pv для того, чей сейчас ход. base — чем для него кончилось бы дело без этого приёма (по фигурам). → { kind, v: сколько он выигрывает, hit: кто бьёт, prey: кого } или null. Фигуры — на клетках до первого хода варианта
 const LONG = new Set(['b', 'r', 'q']);
-function trick(c, pv, base = 0, wait = 4, other_ = []) { // wait — через сколько полуходов ещё считается «просто взять»: про свой ход говорим только о нём самом. other_ — его же взятия, если играть иначе
+function trick(c, pv, base = 0, wait = 4, other_ = []) { // wait — через сколько полуходов ещё считается «просто взять»: про свой ход говорим только о нём самом. other_ — его же ходы, если играть иначе
   const a = find(c, pv[0]); if (!a) return null; const me = c.turn(), foe = other(me), R = run(c, pv), top_ = pv.length > 6 ? Math.max(R.end, run(c, pv, 6).end) : R.end, net = R.end - base, keep = (v) => net >= v * .6;
   // просто взять: сразу или после промежуточного хода; из двух взятий называем то, что заметно дороже
   let got = null; for (const j of [0, 2, 4]) {
@@ -73,7 +73,9 @@ function trick(c, pv, base = 0, wait = 4, other_ = []) { // wait — через 
   const back = flip(c), most = (b, z) => Math.max(0, ...b.attackers(z, me).map((s) => hit(b, s, z))), old = Object.fromEntries(men(c, foe).map((p) => [p.sq, c.isCheck() && c.attackers(p.sq, me).length ? 5000 : most(c, p.sq)])); // что можно было взять и без этого хода: удар — это новое нападение
   const t = a.up || net < 80 || (got && got.v >= net * .6) ? null : play(c, a, () => { // удар следующим ходом: названную фигуру не спасает ни один ответ
     const q = flip(c), F = c.get(a.to); if (!q) return null;
-    const val = (p) => (p.t === 'k' ? 1e4 : COST[p.t]), aim = men(c, foe).map((p) => ({ ...p, by: c.attackers(p.sq, me).filter((s) => p.t === 'k' || hit(q, s, p.sq) >= 80).sort((x, y) => (COST[c.get(x).type] || 5000) - (COST[c.get(y).type] || 5000)) })).filter((p) => p.by.length).sort((x, y) => val(y) - val(x));
+    const lost = (z) => { if (!c.isCheck()) return true; const l = all(c).filter((x) => x.from !== z && x.to !== z); return l.length > 0 && l.filter((x) => play(c, x, () => swap(c, z)) >= 80).length * 2 >= l.length; }; // был шах: король уйдёт, и защита снова работает — смотрим после ответов
+    const val = (p) => (p.t === 'k' ? 1e4 : COST[p.t]), aim = men(c, foe).map((p) => ({ ...p, by: c.attackers(p.sq, me).filter((s) => p.t === 'k' || (hit(q, s, p.sq) >= 80 && lost(p.sq))).sort((x, y) => (COST[c.get(x).type] || 5000) - (COST[c.get(y).type] || 5000)) })).filter((p) => p.by.length).sort((x, y) => val(y) - val(x));
+    const again = other_.some((y) => y.from === a.from && y.to === a.to), same = (p) => other_.some((y) => y.got === p.t && y.to === p.sq); // тот же удар и та же добыча есть и при другом ходе: дело не в нём
     const G = { t: F.type, sq: a.from, to: a.to, got: a.got }, P = (p) => ({ t: p.t, sq: p.sq }), one = aim.filter((p) => p.by.includes(a.to)), mans = aim.filter((p) => p.t !== 'k' && (old[p.sq] < 80 || most(q, p.sq) >= old[p.sq] + 200)), man = mans[0], list = [];
     if (one.length > 1) list.push({ kind: 'fork', hit: G, prey: one.slice(0, 2).map(P), check: one[0].t === 'k' });
     if (one.length && LONG.has(F.type)) { const front = one[0], rear = men(c, foe).find((p) => p.t !== 'p' && p.t !== 'k' && between(a.to, front.sq, p.sq) && clear(c, front.sq, p.sq)); if (rear && front.t !== 'p' && val(front) > COST[F.type]) list.push({ kind: 'line', hit: G, prey: [P(front), P(rear)] }); }
@@ -88,6 +90,7 @@ function trick(c, pv, base = 0, wait = 4, other_ = []) { // wait — через 
       if (a.got && back && back.attackers(man.sq, foe).includes(a.to)) list.push({ kind: 'guard', hit: G, guard: { t: a.got, sq: a.to }, prey: [P(man)], by: { t: c.get(man.by[0]).type, sq: man.by[0] } });
       if (man.by.includes(a.to)) list.push({ kind: 'trap', hit: G, prey: [P(man)], stuck: all(c).filter((x) => x.from === man.sq).every((x) => play(c, x, () => swap(c, x.to) - worth(x)) >= 80) });
     }
+    if (again && list.some((x) => x.prey.some(same))) return null;
     for (const x of list) { const w = sure(c, (x.only ? x.prey.slice(0, 1) : x.prey).filter((p) => p.t !== 'k').map((p) => p.sq)); if (w >= 80 && net >= w * .35) return { ...x, v: Math.min(net, w) }; }
     return null;
   });
