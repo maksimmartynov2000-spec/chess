@@ -157,9 +157,9 @@ function stone2(side, normal, data) {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-        varying vec3 vObj; varying vec4 vTurn; varying vec2 vOwn; attribute vec4 bend, bend2; uniform float uLive, uAng[8], uPool, uLift; uniform vec3 uJoint[8]; uniform vec4 uAxis[8];\n${POOL}`)
+        varying vec3 vObj; varying vec4 vTurn; varying vec2 vOwn; attribute vec4 bend, bend2; attribute vec3 rim; uniform float uLive, uAng[8], uPool, uLift; uniform vec3 uJoint[8]; uniform vec4 uAxis[8];\n${POOL}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vObj = position; vTurn = vec4(0., 0., 0., 1.);
+        vObj = position; vObj.y += 9. * step(5., rim.x); vTurn = vec4(0., 0., 0., 1.);   // rim есть только у кусков: у них нет ни низа, ни постамента
         if (uLive < 0.) vTurn = bend;
         if (uLive > 0.) for (int i = 7; i >= 0; i--) { // от концов к корню: кисть, локоть, плечо, торс; повороты копятся кватернионом
           float a = uAng[i] * (i < 4 ? bend[i] : bend2[i - 4]); if (uAxis[i].w > .5) { transformed += uAxis[i].xyz * a; continue; }
