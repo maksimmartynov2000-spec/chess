@@ -128,8 +128,8 @@ function stone(side, normal, data) {
 // насквозь, а не наклеены; на рёбрах сколы, в углублениях пыль, на выпуклом — потёртая полировка; бронза приглушённая, на рёбрах стёрта до камня.
 // vein — цвет прожилок, vk — их сила, thin — насколько камень просвечивает (белый — чуть-чуть, теплом в полутени)
 const SIDES2 = {
-  w: { stone: 0xd0b88e, deep: 0x4a3520, dust: 0xbfae8c, edge: 0xffefd4, gild: 0xb27a30, vein: 0x665040, vk: .60, thin: .30, metal: 0, rough: .70, rim: 0xff9a45, rimK: .24, env: .5, eye: 0xff8a26 },
-  b: { stone: 0x525d6d, deep: 0x090c13, dust: 0x687079, edge: 0xc6d1de, gild: 0x9a652c, vein: 0xabb8c8, vk: .34, thin: 0, metal: .05, rough: .56, rim: 0xff7a2c, rimK: .5, env: .9, eye: 0x3fa4ff },
+  w: { stone: 0xd2bf9e, deep: 0x473626, dust: 0xbfae8c, edge: 0xffefd4, gild: 0xb27a30, vein: 0x5f4d40, vk: .62, thin: .24, metal: 0, rough: .70, rim: 0xff9a45, rimK: .24, env: .5, eye: 0xff8a26 },
+  b: { stone: 0x525d6d, deep: 0x090c13, dust: 0x656e72, edge: 0xc6d1de, gild: 0x9a652c, vein: 0xabb8c8, vk: .34, thin: 0, metal: .05, rough: .56, rim: 0xff9238, rimK: .42, env: .9, eye: 0x3fa4ff },
 };
 
 function stone2(side, normal, data) {
@@ -200,7 +200,7 @@ function stone2(side, normal, data) {
         reflectedLight.indirectDiffuse *= cav * foot; reflectedLight.indirectSpecular *= cav * cav * foot;
         float open_ = mix(.36, 1., cav) * vOwn.y; reflectedLight.directDiffuse *= open_; reflectedLight.directSpecular *= cav * vOwn.y;
         // свет, прошедший сквозь тонкий камень: в полутени белый теплеет, а не сереет
-        if (uThin > 0.) { float a = dot(wn, ${KEY3}), t = smoothstep(-.75, .35, a) * (1. - smoothstep(.1, .85, a)); reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .56, .26) * (uThin * t * cav * vOwn.y); }
+        if (uThin > 0.) { float a = dot(wn, ${KEY3}), t = smoothstep(-.75, .35, a) * (1. - smoothstep(.1, .85, a)); reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .66, .38) * (uThin * t * cav * vOwn.y); }
         float fr = pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.6);
         totalEmissiveRadiance += cRim * uRim * uFire * fr * saturate(dot(wn, uFireDir) * 1.3 + .12) * cav * smoothstep(.3, .85, cav);   // в складках отсвет факела гаснет: иначе между ними рыжие полосы
         if (uGlow > 0.) { float dim = 1. - .72 * min(1., uGlow); reflectedLight.directDiffuse *= dim; reflectedLight.indirectDiffuse *= dim; // свет изнутри: камень темнеет, а щели и складки раскаляются

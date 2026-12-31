@@ -5,7 +5,7 @@ import * as T from '../lib/three.js';
 import { shared, POOL, KEY } from './stone.js';
 
 const { Vector3: V3 } = T;
-const POWER = 34;
+const POWER = 28;
 export const FLOOR = -.42; // пол зала; доска стоит на помосте, её верх — y = 0
 export const EDGE = 4.5;   // край каймы доски от середины; поле кончается на 4
 
@@ -497,14 +497,14 @@ export function buildHall(scene, tex, renderer) {
     const p = g.attributes.position, uv = []; for (let k = 0; k < p.count; k++) uv.push(p.getX(k) / (2 * R) + .5, 1 - (i * SH + Math.min(SH - 1, Math.max(1, (p.getZ(k) - Z0) * u))) / (4 * SH));
     g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.rotateY(i * Math.PI / 2); g.computeVertexNormals(); fg.push(g);
   }
-  const fm = new T.Mesh(T.mergeGeometries(fg), new T.MeshStandardMaterial({ map: ft, roughness: .5, metalness: .25, envMapIntensity: .9 })); lunar(fm.material, 'float roughnessFactor = roughness;'); fm.receiveShadow = true; scene.add(fm);
+  const fm = new T.Mesh(T.mergeGeometries(fg), new T.MeshStandardMaterial({ map: ft, roughness: .5, metalness: .25, envMapIntensity: .9 })); lunar(fm.material, 'float roughnessFactor = .74;'); fm.receiveShadow = true; scene.add(fm);
 
   // ---- факелы: огонь
   const flames = torches.map((t, i) => {
     const m = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShaderMaterial({ ...FLAME, uniforms: { uT: { value: i * 3.1 }, uSeed: { value: i * 7.7 }, uSize: { value: 1.4 }, uDim: calm, uOpen: open, uEye: eye }, transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
     m.position.copy(t.p); m.frustumCulled = false; m.userData = { grp: t.grp, on: true }; scene.add(m); return m;
   });
-  const fires = [[-7.5, 3.9, -5.4], [7.5, 3.9, -5.4]].map(([x, y, z]) => { const l = new T.PointLight(0xffa24e, POWER, 34, 1.8); l.position.set(x, y, z); scene.add(l); return l; });
+  const fires = [[-7.5, 3.9, -5.4], [7.5, 3.9, -5.4]].map(([x, y, z]) => { const l = new T.PointLight(0xffb468, POWER, 34, 1.8); l.position.set(x, y, z); scene.add(l); return l; });
   let t = 0;
   upd.push((dt) => {
     t += dt;
@@ -518,15 +518,15 @@ export function buildHall(scene, tex, renderer) {
     const lay = (g, a, b, D, I) => { Gl.grp = g; const ta = (a[1] - FLOOR) / -D[1], tb = (b[1] - FLOOR) / -D[1]; beam([a, b, [b[0] + D[0] * tb, FLOOR, b[2] + D[2] * tb], [a[0] + D[0] * ta, FLOOR, a[2] + D[2] * ta]], I); };
     for (const s of [-1, 1]) {
       const g = s < 0 ? 0 : 1, D = [0, DN[0], -s * DN[1]], z = s * (ARM.end - .5);
-      for (const c of [-2, 0, 2]) lay(g, [c - .85, c ? 5.4 : 6, z], [c + .85, c ? 5.4 : 6, z], D, .42);
-      lay(g, [-1.1, 8.4, z], [1.1, 8.4, z], D, .30); for (const c of [-2, 0, 2]) lay(g, [c, c ? 6 : 8.6, z], [c, 2, z], D, .24);
-      for (const q of [zw[0] + .35, zw[0] - .35, zw[1] + .35, zw[1] - .35]) lay(g, [-ARM.aisle + .2, 6.3, -s * q], [-ARM.aisle + .2, 2.1, -s * q], DW, .42);
+      for (const c of [-2, 0, 2]) lay(g, [c - .85, c ? 5.4 : 6, z], [c + .85, c ? 5.4 : 6, z], D, .20);
+      lay(g, [-1.1, 8.4, z], [1.1, 8.4, z], D, .22); for (const c of [-2, 0, 2]) lay(g, [c, c ? 6 : 8.6, z], [c, 2, z], D, .16);
+      for (const q of [zw[0] + .35, zw[0] - .35, zw[1] + .35, zw[1] - .35]) lay(g, [-ARM.aisle + .2, 6.3, -s * q], [-ARM.aisle + .2, 2.1, -s * q], DW, .11);
     }
   });
   // лучи луны над доской: из верхних окон на лунные пятна (POOL в js/stone.js). У каждого луча два полотна накрест: одно видно сверху, другое — сбоку
   put(new T.Matrix4(), 9, () => {
     const [kx, ky, kz] = KEY, X = -SIDE.face + .1, land = ([x, y, z]) => [x - kx * y / ky, .02, z - kz * y / ky], ray = (a, b, I) => beam([a, b, land(b), land(a)], I);
-    for (const c of [-3.5, -1.45, 1.45, 3.5]) { const z = c + X * kz / kx; ray([X, 11.4, z - .95], [X, 11.4, z + .95], .10); ray([X, 14.2, z], [X, 8.6, z], .12); }
+    for (const c of [-3.5, -1.45, 1.45, 3.5]) { const z = c + X * kz / kx; ray([X, 11.4, z - .95], [X, 11.4, z + .95], .075); ray([X, 14.2, z], [X, 8.6, z], .085); }
   });
   const gd = new Uint8Array(128 * 64 * 4);
   for (let j = 0; j < 64; j++) for (let i = 0; i < 128; i++) {
@@ -534,7 +534,7 @@ export function buildHall(scene, tex, renderer) {
     gd.set([255 * a, 255 * a, 255 * a, 255], (j * 128 + i) * 4);
   }
   const gt = new T.DataTexture(gd, 128, 64); gt.magFilter = gt.minFilter = T.LinearFilter; gt.needsUpdate = true;
-  const shm = new T.Mesh(Gl.build(shade), hallMat(gt, { ADD: 1 }, { fog: false, depthWrite: false, blending: T.AdditiveBlending })); shm.renderOrder = -1; shm.frustumCulled = false; scene.add(shm);
+  const shm = new T.Mesh(Gl.build(shade), hallMat(gt, { ADD: 1 }, { fog: false, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending })); shm.renderOrder = -1; shm.frustumCulled = false; scene.add(shm);
 
   // ---- пыль: медленно плывёт в лучах над доской и перед торцовыми окнами. Одни точки, один вызов отрисовки
   const LUNA = new V3(...KEY).normalize(), DN_ = 260, dp = new Float32Array(DN_ * 3), dr = new Float32Array(DN_ * 4), R1 = (() => { let s = 77; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
@@ -548,7 +548,7 @@ export function buildHall(scene, tex, renderer) {
   const dust = new T.Points(dg, new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { uT: { value: 0 }, uPx: { value: 1 }, uFade: fade, uOpen: open, uEye: eye },
     vertexShader: `attribute vec4 aRnd; uniform float uT, uPx, uFade[10]; varying float vI; ${OPEN}
       void main(){ vec3 p = position + vec3(sin(uT * .11 * aRnd.y + aRnd.x), .7 * sin(uT * .07 * aRnd.y + aRnd.x * 2.), cos(uT * .09 * aRnd.y + aRnd.x * 3.)) * .55; vec2 k; vec4 v = hallView(p, k);
-        vI = aRnd.z * uFade[int(aRnd.w + .5)] * (.65 + .35 * sin(uT * .8 * aRnd.y + aRnd.x * 5.)); gl_Position = projectionMatrix * v; gl_PointSize = max(1.6, .034 * (.6 + aRnd.z) * projectionMatrix[1][1] * uPx / gl_Position.w); }`,
+        vI = aRnd.z * uFade[int(aRnd.w + .5)] * (.65 + .35 * sin(uT * .8 * aRnd.y + aRnd.x * 5.)); gl_Position = projectionMatrix * v; gl_PointSize = clamp(.034 * (.6 + aRnd.z) * projectionMatrix[1][1] * uPx / gl_Position.w, 1.6, uPx * .022); }`,
     fragmentShader: 'varying float vI; void main(){ float r = length(gl_PointCoord - .5) * 2.; gl_FragColor = vec4(vec3(.62, .74, 1.) * (vI * .9 * max(0., 1. - r * r)), 1.); }' }));
   dust.frustumCulled = false; dust.renderOrder = 3; dust.onBeforeRender = (r) => { dust.material.uniforms.uPx.value = r.domElement.height / 2; }; scene.add(dust);
   upd.push((dt) => { dust.material.uniforms.uT.value += dt; });
@@ -561,7 +561,7 @@ export function buildHall(scene, tex, renderer) {
   Object.assign(key.shadow.camera, { left: -6.6, right: 6.6, top: 6.2, bottom: -6.2, near: 2, far: 24 });
   key.shadow.bias = -.0006; key.shadow.normalBias = .045; key.shadow.radius = 2.5; key.shadow.intensity = .9;
   scene.add(key, key.target);
-  const warm = new T.DirectionalLight(0xffb060, .85); warm.position.set(8, 5, -5); scene.add(warm);
+  const warm = new T.DirectionalLight(0xffbf82, .80); warm.position.set(8, 5, -5); scene.add(warm);
   // Заполняющий свет от зрителя: ключевой скользит по спинам ближнего ряда, и складки гасли до бурых полос
   const fill = new T.DirectionalLight(0xf4e4c8, .60); fill.position.set(-3, 7, 9); scene.add(fill);
 

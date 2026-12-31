@@ -147,7 +147,7 @@ export class Stage {
     };
     this.marks = new T.Group(); this.scene.add(this.marks);
     // тень в месте касания: у самого края постамента плита почти чёрная, дальше быстро светлеет
-    this.blobs = new T.InstancedMesh(new T.PlaneGeometry(1.36, 1.36).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: canvasTex(128, (x, n) => { const g = x.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n * .5); for (const [o, a] of [[0, .92], [.50, .92], [.57, .74], [.65, .44], [.75, .22], [.87, .07], [1, 0]]) g.addColorStop(o, `rgba(2,3,8,${a})`); x.fillStyle = g; x.fillRect(0, 0, n, n); }), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 120);
+    this.blobs = new T.InstancedMesh(new T.PlaneGeometry(1.36, 1.36).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: canvasTex(128, (x, n) => { const g = x.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n * .5); for (const [o, a] of [[0, .88], [.50, .88], [.56, .70], [.64, .40], [.74, .19], [.86, .06], [1, 0]]) g.addColorStop(o, `rgba(2,3,8,${a})`); x.fillStyle = g; x.fillRect(0, 0, n, n); }), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 120);
     this.blobs.frustumCulled = false; this.blobs.renderOrder = -1; this.scene.add(this.blobs);
   }
 
@@ -1036,11 +1036,11 @@ export class Stage {
   draw() {
     const m = new T.Matrix4(), s = new V3(), q = new Q4(); let i = 0;
     for (const p of this.show ? [this.show] : this.all) {
-      const y = p.g.position.y, k = clamp(1 - Math.abs(y) * .8, 0, 1) * (p.seen === undefined ? 1 : p.seen); if (i < 40) this.blobs.setMatrixAt(i++, m.compose(s.copy(p.g.position).setY(.002), q, new V3(k * p.K.radius / .39 || .001, 1, k * p.K.radius / .39 || .001)));
+      const y = p.g.position.y, k = clamp(1 - Math.abs(y) * .8, 0, 1) * (p.seen === undefined ? 1 : p.seen); if (i < 40) this.blobs.setMatrixAt(i++, m.compose(s.copy(p.g.position).setY(.002), q, new V3(k * (p.kind === 'p' ? .84 : 1) || .001, 1, k * (p.kind === 'p' ? .84 : 1) || .001)));
       if (this.show) continue;
       p.badge.visible = this.badgeOn > .01 && y > -.6; p.badge.position.set(p.g.position.x, .35 + Math.max(0, y), p.g.position.z); p.badge.rotation.y = this.az;
     }
-    if (!this.show) for (const d of this.debris) d.spots((at, a, b, w) => { if (i < 120) this.blobs.setMatrixAt(i++, m.compose(at, q.setFromAxisAngle(UP, w), s.set(a / .39, 1, b / .39))); });
+    if (!this.show) for (const d of this.debris) d.spots((at, a, b, w) => { if (i < 120) this.blobs.setMatrixAt(i++, m.compose(at, q.setFromAxisAngle(UP, w), s.set(a / .43, 1, b / .43))); });
     this.blobs.count = i; this.blobs.instanceMatrix.needsUpdate = true;
     if (this.shadows && !(this.lean && !this.sharp && (this.odd = !this.odd))) { this.renderer.shadowMap.needsUpdate = true; this.shadows = false; }
     this.renderer.info.reset(); this.renderer.render(this.scene, this.camera);
