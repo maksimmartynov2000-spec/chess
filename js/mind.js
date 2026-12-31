@@ -87,6 +87,13 @@ function taste(love, desk, u, foeKing, opening) {
   if (love.take && got) s += love.take * (.35 + COST[got.t] / 900);
   if (love.trade && got) s += love.trade * (COST[got.t] >= COST[p.t] - 20 ? .7 : 0); if (love.trade < 0 && got) s += love.trade * .3;
   if (love.wall) { if (p.t === 'p') s += love.wall * (y < 4 ? .35 : .05); if (y > 4) s -= love.wall * .3; if (got) s -= love.wall * .25; }
+  if (love.shut && p.t === 'p') { // запирает: упереться пешкой в пешку — хорошо, снять или создать напряжение — нет
+    const on = desk.b[z + up * 8]; if (got) s -= love.shut * .7; else if (on && on.t === 'p' && on.c !== me) s += love.shut * .55; for (const i of [-1, 1]) { const q = x + i >= 0 && x + i < 8 && desk.b[z + up * 8 + i]; if (!got && q && q.t === 'p' && q.c !== me) s -= love.shut * .35; }
+  }
+  if (love.fort) { // верит в крепость: ладья для него всегда дороже лёгкой фигуры, пешек перед своим королём не трогает
+    if (got && got.t === 'r' && (p.t === 'n' || p.t === 'b')) s += love.fort * 3; if (got && p.t === 'r' && (got.t === 'n' || got.t === 'b') && desk.by(z, got.c).length) s -= love.fort * 3;
+    const k = desk.king(me); if (p.t === 'p' && Math.abs((k & 7) - (a & 7)) < 2 && y0 === 1 && (k >> 3) === (me === 'w' ? 0 : 7) && ((k & 7) > 5 || (k & 7) < 3)) s -= love.fort * .6;
+  }
   if (love.knight && p.t === 'n') s += love.knight * (.3 + (y > 2 ? .15 : 0));
   if (love.queen && p.t === 'q') s += love.queen * (opening ? .5 : .2);
   if (love.bishop && p.t === 'b') { const l = x === (z >> 3) || x + (z >> 3) === 7; s += love.bishop * (.15 + (l ? .35 : 0)); }
@@ -137,7 +144,8 @@ export function decide(hero, skill, fen, lines, again = () => 0, rnd = Math.rand
     view.push(v); if (!best || v > best.v) best = { v, uci: l.uci, r, saw };
   }
   const near = view.filter((v) => best.v - v < 60).length, first = desk.b[at(best.uci.slice(2))]; // трудно: много похожих ходов или тонкий приём; просто: взять в ответ или ход один
-  return { uci: best.uci, hard: Math.max(0, Math.min(1, (near - 1) / 8 + (best.r.hard > 900 && best.saw ? .35 : 0) + (men > 3000 ? .1 : 0) - (first ? .25 : 0) - (+fen.split(' ')[5] < 5 ? .4 : 0))) };
+  const after = desk.copy(), got = after.move(best.uci).got, gift = !won && best.saw && best.r.sum > -80 && all.find((x) => x.l.uci === best.uci).l.cp > top - 60 && settle(after).v - (got ? COST[got.t] : 0) >= 200; // отдаёт фигуру нарочно, а не зевает
+  return { uci: best.uci, gift, hard: Math.max(0, Math.min(1, (near - 1) / 8 + (best.r.hard > 900 && best.saw ? .35 : 0) + (men > 3000 ? .1 : 0) - (first ? .25 : 0) - (+fen.split(' ')[5] < 5 ? .4 : 0))) };
 }
 
 // Любимые дебюты: строки ходов. Сильный помнит дальше. rnd решает, свернёт ли раньше

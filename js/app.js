@@ -111,7 +111,23 @@ function marks() {
 }
 let callTm = 0;
 function call(t, ms = 1300) { const e = $('#call'); e.textContent = t; e.classList.add('on'); clearTimeout(callTm); callTm = setTimeout(() => e.classList.remove('on'), ms); }
-const say = (k, p = 1) => { if (game.mode === 'bot' && Math.random() < p) toast(`${bot().name}: «${bot().say[k]}»`, 2800); };
+// Реплики соперника: в партии не повторяются и звучат не чаще одной за три своих хода — болтовня мешает думать
+let spoke = -9, said = new Set();
+function line(k, last) { const all = bot().say[k], fresh = all.filter((t) => !said.has(t)); if (!fresh.length && !last) return ''; const l = fresh.length ? fresh : all, t = l[Math.floor(Math.random() * l.length)]; said.add(t); return t; }
+function say(k, p = 1) {
+  if (game.mode !== 'bot' || !k || Math.random() >= p) return; const n = game.moves.length; if (n < spoke) spoke = -9; if (n - spoke < 6 && n) return;
+  const t = line(k); if (t) { spoke = n; toast(`${bot().name}: «${t}»`, 2800); }
+}
+// Что сказать после хода: редкое важнее обычного
+function remark(m, byBot, check, gift) {
+  if (byBot && gift) return ['sac', .7]; if (byBot && m.piece !== 'k' && fork(m)) return ['fork', .8]; if (byBot && check) return ['check', .5];
+  if (game.moves.length === 90 || game.moves.length === 91) return ['long', 1]; return m.captured ? [byBot ? 'take' : 'lose', .4] : [];
+}
+function fork(m) { // пошедшая фигура напала сразу на две ценнее себя или без защиты, а взять её нечем
+  if (chess.attackers(m.to, game.me).length) return false; const own = VAL[m.promotion || m.piece]; let n = 0;
+  for (const p of chess.board().flat()) if (p && p.color === game.me && p.type !== 'p' && chess.attackers(p.square, m.color).includes(m.to) && (p.type === 'k' || VAL[p.type] > own || !chess.attackers(p.square, game.me).length)) n++;
+  return n > 1;
+}
 
 function layout() { // сколько места занято: сверху и снизу, а на широком экране — по бокам
   const t = $('#top').getBoundingClientRect(), b = $('#bottom').getBoundingClientRect(), side = t.right < innerWidth / 2, i = stage.inset;
@@ -164,7 +180,7 @@ function danger() {
 }
 
 // Сделать ход: правила и сохранение — сразу, картинка догоняет
-async function go(uci) {
+async function go(uci, gift = false) {
   const g = gen, m = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
   game.moves.push(uci); count(); save();
   playing = true; render();
@@ -176,7 +192,7 @@ async function go(uci) {
   playing = false;
   const byBot = game.mode === 'bot' && m.color !== game.me;
   if (over()) { if (next) next.catch(() => {}); finish(); return; }
-  if (c) { c.say(); if (byBot) say('check', .5); } else if (m.captured) say(byBot ? 'take' : 'lose', .4);
+  if (c) c.say(); say(...remark(m, byBot, !!c, gift));
   render();
   if (game.mode === 'friend' && set.spin === 'on' && stage) stage.look({ az: seat(chess.turn() === 'w'), zoom: eye ? eye.zoom : 1, sec: .9 });
   if (next) answer(next, g);
@@ -185,8 +201,8 @@ function nextBot() {
   if (game.mode !== 'bot' || over() || chess.turn() === game.me) return null;
   thinking = true;
   const c = new Chess(), t = Date.now(); for (const m of game.moves) c.move({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] }); // партия целиком: соперник видит повторения
-  const u = botMove(engine, bot(), c, game.rate).then(async ({ uci, hard }) => { // простое — сразу, над трудным думает: от полсекунды до четырёх; у каждого свой темп
-    const rest = (450 + (hard ? 250 : 0) + hard * 2600 + Math.random() * 450) * (bot().pace || 1) * (set.tempo === 'fast' ? .45 : 1) - (Date.now() - t); if (rest > 0) await new Promise((r) => setTimeout(r, rest)); return uci;
+  const u = botMove(engine, bot(), c, game.rate).then(async ({ uci, hard, gift }) => { // простое — сразу, над трудным думает: от полсекунды до четырёх; у каждого свой темп
+    const rest = (450 + (hard ? 250 : 0) + hard * 2600 + Math.random() * 450) * (bot().pace || 1) * (set.tempo === 'fast' ? .45 : 1) - (Date.now() - t); if (rest > 0) await new Promise((r) => setTimeout(r, rest)); return { uci, gift };
   });
   u.catch(() => {}); return u; // движок может отказать, пока фигура ещё идёт: разберётся answer
 }
@@ -195,12 +211,12 @@ async function answer(next, g) {
   let u = null; try { u = await next; } catch (e) { u = null; }
   if (g !== gen) return;
   if (!u) { // движок не ответил — перезапускаем один раз, иначе честно говорим
-    engine.stop(); try { u = (await botMove(engine, bot(), new Chess(chess.fen()), game.rate)).uci; } catch (e) { u = null; }
+    engine.stop(); try { u = (await botMove(engine, bot(), new Chess(chess.fen()), game.rate)); } catch (e) { u = null; }
     if (g !== gen) return;
     if (!u) { await figs.shut; thinking = false; render(); toast('Соперник не отвечает. Закройте приложение и откройте заново — партия сохранена.', 6000); return; }
   }
   await figs.shut; if (g !== gen) return; // смотрят фигуры — соперник подождёт с ходом
-  thinking = false; go(u);
+  thinking = false; go(u.uci, u.gift);
 }
 function wakeBot() { const n = nextBot(); if (n) answer(n, gen); }
 
@@ -217,11 +233,12 @@ function undo() {
 }
 
 function newGame(mode, id, side, rate = 0) {
-  reset();
+  const again = mode === 'bot' && game.mode === 'bot' && game.bot === id && !!over() && game.moves.length > 0; // реванш
+  reset(); spoke = -9; said = new Set();
   const me = side === 'r' ? (Math.random() < .5 ? 'w' : 'b') : side;
   chess = new Chess(); game = { v: 1, mode, bot: id, rate: okRate(rate) || botById(id).rate, u: false, me: mode === 'friend' ? 'w' : me, moves: [], over: null, counted: false, id: newId(), n: game.n, t: 0, b: 0 }; save(); // счётчики общие с прежней партией: новая её сменяет
   if (stage) { stage.setPosition(boardMap(), set.effects === 'off'); stage.look({ az: seat(game.me === 'w'), zoom: eye ? eye.zoom : 1, sec: 1.1 }); }
-  render(); say('start');
+  render(); say(again ? 'again' : 'start');
   wakeBot();
 }
 
@@ -246,8 +263,8 @@ function rateLine() { // что стало с рейтингом после эт
   return at < CALIB ? `Определяем вашу силу: партия ${at} из ${CALIB}.` : at === CALIB ? `Ваша сила — примерно <b>${w[1]}</b>.` : `Ваш рейтинг: <b>${w[1]}</b>${d ? ` (${d > 0 ? '+' : '−'}${Math.abs(d)})` : ''}.`;
 }
 function showEnd() {
-  const r = result(); $('#hEnd').textContent = won(r);
-  const say_ = game.mode === 'bot' ? ` ${bot().name}: «${bot().say[r.win === null ? 'draw' : r.win === game.me ? 'end' : 'win']}»` : '';
+  const r = result(), quick = chess.isCheckmate() && game.moves.length <= 40, last = game.mode === 'bot' ? line(r.win === null ? 'draw' : r.win === game.me ? (quick ? 'stung' : 'end') : quick ? 'swift' : 'win', true) : ''; $('#hEnd').textContent = won(r);
+  const say_ = game.mode === 'bot' ? ` ${bot().name}: «${last}»` : '';
   $('#endText').textContent = r.why + say_; $('#endRate').innerHTML = rateLine(); open_('#dlgEnd');
 }
 
