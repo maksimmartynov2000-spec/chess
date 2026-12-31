@@ -735,7 +735,7 @@ def relief(P, pid, names):
     soft[is_('horse', 'hoof')] = .88
     soft[is_('armor', 'helmet', 'shield', 'sword', 'chanfron')] = .85
     soft[is_('cloth', 'drape', 'saddle', 'strap')] = .8
-    # попона: по зубчатому краю широкая кайма (два золотых валика, между ними на тёмном поле круг в каждом зубце), воротник с каймой, на крупе солнце в ободе,
+    # попона: по зубчатому краю широкая кайма (два золотых валика, между ними на тёмном поле круг в каждом зубце), воротник с каймой, на крупе подкова в ободе,
     # между ними косая стёжка с гвоздиками. Круп — первое, что видно с места игрока
     m = is_('cloth')
     c = H.can(to_h(P[m])).astype(np.float64)
@@ -753,7 +753,7 @@ def relief(P, pid, names):
     dk = ground.copy()
     ang_ = np.arctan2(np.abs(c[:, 1]), c[:, 2] - .78)
     su, sv = c[:, 0] + .345, -(ang_ - np.radians(52)) * .175
-    Rs, Ro, rs = .118, .140, np.hypot(su, sv)
+    Rs, Ro, rs = .120, .142, np.hypot(su, sv)
     net = ~col & (e > .088) & (rs > Ro + .012)                       # стёжка: в осях стоящего коня клетка .13
     la, lb = c[:, 0] / .13, ang_ * .24 / .13
     for t in ((la + lb), (la - lb)):
@@ -761,12 +761,13 @@ def relief(P, pid, names):
     ka, kb = np.round(la + lb), np.round(la - lb)
     stud = bump(np.hypot(la - (ka + kb) / 2, lb - (ka - kb) / 2) * .13, .0125) * net
     hh = np.where(stud > 0, np.maximum(hh, .0030 * stud), hh); bb = np.maximum(bb, smooth(stud, .2, .5))
-    disc = smooth(Ro - rs, 0, .004) * ~col * (c[:, 0] < -.20); hoop = bump(rs - Ro, .0105) * ~col * (c[:, 0] < -.20) * (e > .080)
+    disc = smooth(Ro - rs, 0, .004) * ~col * (c[:, 0] < -.20); hoop = bump(rs - Ro, .0085) * ~col * (c[:, 0] < -.20) * (e > .080)
     disc = disc * smooth(e, .080, .086); hh += .0036 * hoop - .0014 * disc; bb = np.maximum(bb, smooth(hoop, .25, .6)); dk = np.maximum(dk, disc)
-    sun = sun_sign(su, sv, Rs, width=.26) * ~col * (c[:, 0] < -.20) * smooth(e, .080, .086)
-    boss = bump(np.hypot(su, sv), Rs * .35) * ~col * (c[:, 0] < -.20)
-    hh += (.0030 * sun + .0030 * boss) * SC
-    bb = np.maximum(bb, np.maximum(smooth(sun, .2, .45), 1.0 * (boss > .25)))
+    shoe = np.where(~col & (c[:, 0] < -.20) & (e > .080), horseshoe_sign(su * .64 - sv * .77, su * .77 + sv * .64 - .004, Rs), 9.)      # концами вверх — для того, кто смотрит с места игрока
+    hh += .0046 * emboss(shoe, .0070); bb = np.maximum(bb, smooth(-shoe, 0, .0014))
+    flats = []
+    for sg in (-1, 1):                                              # полотно под подковой гладкое; бока крупа — порознь
+        w_, u_, v_ = np.zeros((3, n)); w_[m], u_[m], v_[m] = np.where(~col & (c[:, 1] * sg > 0) & (c[:, 0] < -.20), .9 * smooth(Ro + .010 - rs, 0, .010), 0), su, sv; flats.append((w_, u_, v_))
     h[m], br[m], dark[m] = hh, bb, dk * (1 - smooth(bb, .2, .6)) - bb
     m = is_('drape')
     q = to_h(P[m]).astype(np.float64)
@@ -879,12 +880,12 @@ def relief(P, pid, names):
     m = is_('saddle')
     dst = np.minimum(np.linalg.norm(P[m] - B_['j_toe1-1.L'], axis=1), np.linalg.norm(P[m] - B_['j_toe1-1.R'], axis=1))
     br[m] = .9 * (dst < .10)
-    # задняя лука: по краю оковка, посередине знак набора
+    # задняя лука: по краю оковка, посередине ромб
     q = H.can(to_h(P[m])).astype(np.float64) - [-.215, 0, 1.040]; ax = unit(np.array([1, 0, -.28])); up = np.array([.28, 0, 1]) / np.hypot(1, .28)
     a, t, w = q @ ax, q @ up, q[:, 1]; rho = np.hypot(w / .140, t / .100); on = (a < .012) & (a > -.06) & (t > -.075)
-    rim = bump(rho - .93, .085) * on; sun = sun_sign(w, t - .012, .066, width=.27) * on * (rho < .8); boss = bump(np.hypot(w, t - .012), .023) * on
-    h[m] += .0026 * rim + .0026 * np.maximum(sun, boss); br[m] = np.maximum(br[m], np.maximum(smooth(rim, .25, .6), np.maximum(smooth(sun, .2, .45), smooth(boss, .25, .5)))); dark[m] = -br[m] * on
-    return h, br, soft, dark
+    rim = bump(rho - .93, .085) * on; sun = emboss(np.abs(w) * .55 + np.abs(t - .012) * .83 - .030, .009) * on
+    h[m] += .0026 * rim + .0030 * sun; br[m] = np.maximum(br[m], np.maximum(smooth(rim, .25, .6), smooth(sun, .1, .4))); dark[m] = -br[m] * on
+    return h, br, soft, dark, flats
 
 
 def shade_of(P, pid, names):
@@ -932,9 +933,9 @@ def bake():
     names = list(groups())
     pid = G_['pid']
     is_ = lambda *a: np.isin(pid, [names.index(x) for x in a if x in names])
-    h, br, calm, dark = relief(G_['P'].astype(np.float64), pid, names)
+    h, br, calm, dark, flats = relief(G_['P'].astype(np.float64), pid, names)
     no = np.zeros(len(pid), bool)
-    Mp = bake_maps(G_, S, h, br, calm, ped=is_('ped', 'rock'), skin=no, bright=no, hair=is_('mane', 'tail', 'plume'),
+    Mp = bake_maps(iron(G_, flats), S, h, br, calm, ped=is_('ped', 'rock'), skin=no, bright=no, hair=is_('mane', 'tail', 'plume'),
                    worn=[is_('horse'), is_('armor', 'helmet'), is_('shield'), is_('cloth', 'drape', 'saddle')], seed=9)
     mask, hit = G_['mask'], G_['hit']; d = Mp['d'].astype(np.float32)
     sh = shade_of(G_['P'].astype(np.float64), pid, names)
@@ -945,7 +946,7 @@ def bake():
     put(0, lambda r: r * (1 - sh))                                  # большие тени между частями — прямо в карту тени
     calmer = ~is_('ped', 'rock')
     put(2, lambda e: np.where(calmer & (e > 127.5), 127.5 + (e - 127.5) * .55, e))      # стёртые рёбра слабее: сверху фигура не дробится на светлые пятна
-    return tint({'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}, mask, dark * hit)
+    return tint({'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}, mask, dark * hit, flats)
 
 
 def arm_weights(P, mov):
