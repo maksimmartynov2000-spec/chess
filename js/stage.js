@@ -1,6 +1,6 @@
 // Сцена: камера, фигуры на доске, движение и разрушение. О правилах шахмат ничего не знает.
 import * as T from '../lib/three.js';
-import { loadPieces, shared, own, LETTER } from './stone.js';
+import { loadPieces, shared, own, raw, LETTER } from './stone.js';
 import { buildHall, makeEnv, soft, FLOOR, EDGE } from './hall.js';
 import { drawIcon } from './icons.js';
 import { Film } from './film.js';
@@ -11,7 +11,7 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + 
 const ease = (t) => t * t * (3 - 2 * t), easeOut = (t) => 1 - (1 - t) ** 3, easeIn = (t) => t * t * t;
 export const at = (sq) => new V3(sq.charCodeAt(0) - 97 - 3.5, 0, 4.5 - Number(sq[1]));
 export const squareAt = (x, z) => { const f = Math.floor(x + 4), r = Math.floor(4 - z); return f < 0 || f > 7 || r < 0 || r > 7 ? null : 'abcdefgh'[f] + (r + 1); };
-const GRITS = 150; // крошек сразу
+const GRITS = 150, CRUMB = { w: 0xc9b592, b: 0x5b6573 }; // крошек сразу и цвет крошки: тот же, что у излома
 const UP = new V3(0, 1, 0), FOV_HALL = 34, FOV_TOP = 11, FAR = 36, FAR_TALL = 47; // FAR — откуда смотрим во время игры: издалека дальний ряд почти не меньше ближнего. На стоящем телефоне — ещё дальше: там важна каждая точка ширины
 const POL_MIN = .02, POL_MAX = 1.47, POL_TOP = .02;
 
@@ -236,12 +236,16 @@ export class Stage {
   buildDust() {
     this.puffs = [];
     const mat = new T.SpriteMaterial({ map: soft, color: 0x8d97ab, transparent: true, depthWrite: false, opacity: 0 });
-    for (let i = 0; i < 46; i++) { const s = new T.Sprite(mat.clone()); s.visible = false; s.userData = { v: new V3() }; this.scene.add(s); this.puffs.push(s); }
+    // у самого камня клуб тает: иначе доска или пол режут его прямой линией
+    const melt = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying float vUp;\nvoid main() {').replace('#include <fog_vertex>', `#include <fog_vertex>\n vUp = dot(viewMatrix[1].xyz, mvPosition.xyz - viewMatrix[3].xyz) - (modelMatrix[3].y > -.03 ? 0. : ${FLOOR.toFixed(3)});`);
+      sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying float vUp;\nvoid main() {').replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\n diffuseColor.a *= smoothstep(0., .22, vUp);');
+    };
+    for (let i = 0; i < 46; i++) { const s = new T.Sprite(mat.clone()); s.material.onBeforeCompile = melt; s.visible = false; s.userData = { v: new V3() }; this.scene.add(s); this.puffs.push(s); }
     // мелкая крошка
-    const g = new T.SphereGeometry(1, 4, 3), p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) { const k = 1 + .35 * Math.sin(p.getX(i) * 9.1 + p.getY(i) * 7.7 + p.getZ(i) * 5.3); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * .8, p.getZ(i) * k); }
-    this.grit = new T.InstancedMesh(g.toNonIndexed(), new T.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true }), GRITS);
-    this.grit.geometry.computeVertexNormals(); this.grit.frustumCulled = false; this.grit.count = 0; this.scene.add(this.grit); this.grits = [];
+    const g = new T.SphereGeometry(1, 6, 4), p = g.attributes.position;   // неровный кусочек камня, не кристалл: вмятины и бугры, грани сглажены, зерно — как на изломе
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 1 + .26 * Math.sin(x * 3.1 + y * 4.7 + 1) + .22 * Math.sin(z * 5.3 - y * 3.9) + .12 * Math.sin((x - z) * 8.3); p.setXYZ(i, x * k, y * k * .72, z * k * .86); }
+    g.computeVertexNormals(); this.grit = new T.InstancedMesh(g, raw('', true), GRITS); this.grit.frustumCulled = false; this.grit.count = 0; this.scene.add(this.grit); this.grits = [];
     // вспышка удара
     this.flash = new T.Sprite(new T.SpriteMaterial({ map: soft, color: 0xffd9a0, transparent: true, depthWrite: false, opacity: 0, blending: T.AdditiveBlending, fog: false })); this.flash.visible = false; this.scene.add(this.flash);
   }
@@ -626,7 +630,7 @@ export class Stage {
     const S = p.K.bend.shed; if (!S || this.effects === 'off') return; p.g.updateMatrixWorld();
     for (let i = 0; i < n && this.grits.length < GRITS; i++) {
       const q = p.g.localToWorld(S[Math.floor(Math.random() * S.length)].clone()), r = Math.random();
-      this.grits.push({ p: q.add(new V3(Math.random() - .5, 0, Math.random() - .5).multiplyScalar(.09)), v: new V3(Math.random() - .5, .1, Math.random() - .5).multiplyScalar(.5), s: .005 + r ** 3 * .016, t: 0, life: .7 + Math.random() * .5, a: r * 6, w: (r - .5) * 14, c: p.side === 'w' ? 0xe0cda6 : 0x7d8aa0 });
+      this.grits.push({ p: q.add(new V3(Math.random() - .5, 0, Math.random() - .5).multiplyScalar(.09)), v: new V3(Math.random() - .5, .1, Math.random() - .5).multiplyScalar(.5), s: .005 + r ** 3 * .016, t: 0, life: .7 + Math.random() * .5, a: r * 6, w: (r - .5) * 14, c: CRUMB[p.side] });
       if (i < fog) { const s = this.puffs.find((x) => !x.visible); if (s) { s.position.copy(q); Object.assign(s.userData, { t: 0, life: .8 + r * .5, size: .2 + r * .2, o: .30 }); s.userData.v.set((r - .5) * .2, -.28, (Math.random() - .5) * .2); s.visible = true; s.material.opacity = 0; } }
     }
   }
@@ -763,14 +767,14 @@ export class Stage {
   crumbs(pos, n, side, r, h) {
     if (this.effects === 'off') return;
     for (let i = 0; i < n && this.grits.length < GRITS; i++) {
-      const a = Math.random() * 6.283, d = Math.random(), v = new V3(Math.cos(a) * (.3 + d * .6), Math.random() * .5, Math.sin(a) * (.3 + d * .6)); this.grits.push({ p: new V3(pos.x + Math.cos(a) * d * r, pos.y - h + Math.random() * h, pos.z + Math.sin(a) * d * r), v, s: .010 + Math.random() ** 2 * .032, t: 0, life: .8 + Math.random() * .7, a, w: (Math.random() - .5) * 16, c: side === 'w' ? 0xcdb48a : 0x55627c });
+      const a = Math.random() * 6.283, d = Math.random(), v = new V3(Math.cos(a) * (.3 + d * .6), Math.random() * .5, Math.sin(a) * (.3 + d * .6)); this.grits.push({ p: new V3(pos.x + Math.cos(a) * d * r, pos.y - h + Math.random() * h, pos.z + Math.sin(a) * d * r), v, s: .008 + Math.random() ** 3 * .030, t: 0, life: .8 + Math.random() * .7, a, w: (Math.random() - .5) * 16, c: CRUMB[side] });
     }
   }
 
   spray(pos, dir, side, n) {
     for (let i = 0; i < n && this.grits.length < GRITS; i++) {
       const v = new V3(Math.random() - .5, Math.random() * .9, Math.random() - .5).normalize().multiplyScalar(1 + Math.random() * 2.4).addScaledVector(dir, 1.2);
-      this.grits.push({ p: pos.clone(), v, s: .012 + Math.random() ** 2 * .035, t: 0, life: 1.1 + Math.random() * .8, a: Math.random() * 6, w: (Math.random() - .5) * 16, c: side === 'w' ? 0xcdb48a : 0x55627c });
+      this.grits.push({ p: pos.clone(), v, s: .009 + Math.random() ** 3 * .034, t: 0, life: 1.1 + Math.random() * .8, a: Math.random() * 6, w: (Math.random() - .5) * 16, c: CRUMB[side] });
     }
   }
 
