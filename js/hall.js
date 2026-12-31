@@ -154,12 +154,12 @@ const FLOOR_F = `uniform sampler2D map; uniform sampler2D tGrain; uniform sample
     #include <fog_fragment>
   }`;
 
-// Пол — сетка: у помоста частая, чтобы отгиб был плавным, к краям редкая
-function floorGrid(R) {
-  const a = [0, 3]; for (let x = 5.6; x < 9.4; x += .42) a.push(x); for (let x = 10.2, d = 1; x < R - 2; x += d, d *= 1.22) a.push(x); a.push(R);
-  const L = [...a.slice(1).map((x) => -x).reverse(), ...a], n = L.length, P = [], I = [];
-  for (const z of L) for (const x of L) P.push(x, FLOOR, z);
-  for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) { const q = j * n + i; I.push(q, q + n, q + 1, q + 1, q + n, q + n + 1); }
+// Пол — сетка: у помоста частая, чтобы отгиб был плавным, к краям редкая. Первые два треугольника — весь пол целиком: зал не раскрыт (кино, просмотр) — рисуются только они
+function floorGrid(RX, RZ) {
+  const row = (R) => { const a = [0, 3]; for (let x = 5.6; x < 9.6; x += .55) a.push(x); for (let x = 10.2, d = 1.1; x < R - 1; x += d, d *= 1.3) a.push(x); a.push(R); return [...a.slice(1).map((x) => -x).reverse(), ...a]; };
+  const X = row(RX), Z = row(RZ), n = X.length, e = n * Z.length, P = [], I = [e - n, n - 1, 0, e - n, e - 1, n - 1];
+  for (const z of Z) for (const x of X) P.push(x, FLOOR, z);
+  for (let j = 0; j < Z.length - 1; j++) for (let i = 0; i < n - 1; i++) { const q = j * n + i; I.push(q, q + n, q + 1, q + 1, q + n, q + n + 1); }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setIndex(I); return g;
 }
 
@@ -450,7 +450,7 @@ export function buildHall(scene, tex, renderer) {
     const q = (j * LN + i) * 4; for (let c = 0; c < 4; c++) lm[q + c] = Math.min(255, Math.sqrt(o4[c] * k / 4) * 255 + .5);
   }
   const lt = new T.DataTexture(lm, LN, LN); lt.magFilter = lt.minFilter = T.LinearFilter; lt.needsUpdate = true;
-  const fl = new T.Mesh(floorGrid(LS / 2), new T.ShaderMaterial({ vertexShader: FLOOR_V, fragmentShader: FLOOR_F, fog: true,
+  const fl = new T.Mesh(floorGrid(15, 30), new T.ShaderMaterial({ vertexShader: FLOOR_V, fragmentShader: FLOOR_F, fog: true,
     uniforms: { map: { value: tex.floor }, tGrain: shared.grain, tLight: { value: lt }, uFrom: { value: gaze }, uFlick: flick, uWarm: warmC, uOpen: open, uEye: eye, fogColor: { value: new T.Color() }, fogDensity: { value: 0 }, fogNear: { value: 0 }, fogFar: { value: 0 } } }));
   fl.frustumCulled = false; scene.add(fl);
 
@@ -578,7 +578,7 @@ export function buildHall(scene, tex, renderer) {
     }
     calm.value = 1 - .45 * sm(up, .7, .84);   // в кадре игры, сверху, огонь у краёв тише; при наклоне к залу — в полную силу
     [-c.z, c.z, -c.x, c.x].forEach((d, i) => { const k = 1 - sm(d, 3.2, 5.6); v[i] = k * top; v[i + 5] = k; }); v[4] = top * (1 - open.value[3]); v[9] = 1 - .45 * sm(up, .7, .86);   // лучи над доской: в кадре игры тише, чтобы не спорить с фигурами
-    paintMesh.visible = top > .003;
+    paintMesh.visible = top > .003; if (open.value[3] < .001) fl.geometry.setDrawRange(0, 6); else fl.geometry.setDrawRange(6, Infinity);
     for (const m of flames) { const on = v[m.userData.grp] > .5; if (on !== m.userData.on) { m.userData.on = on; m.visible = on; } }
   };
   // есть ли в кадре живой огонь
