@@ -157,7 +157,7 @@ export class Stage {
   }
 
   setMarks(list) { // [[вид, клетка], …]
-    this.marks.clear();
+    this.marks.clear(); this.marked = list;
     const o = { last: 1, check: 2, sel: 3, dot: 4, hit: 4, dot2: 4, hit2: 4, best: 5 };
     for (const [kind, sq] of list) {
       const k = this.markKind[kind], m = new T.Mesh(k.geo, k.mat); m.position.copy(at(sq)); m.position.y = .004; m.renderOrder = o[kind]; this.marks.add(m);
@@ -170,7 +170,7 @@ export class Stage {
     if (!this.nums) {
       const pos = [], uv = [], idx = [], S = .12; for (let v = 0; v < 2; v++) for (let i = 0; i < 8; i++) {
         const s = v ? -1 : 1, x = -3.86 * s, z = (i - 3.5 - .36) * s, b = pos.length / 3, k = v ? i : 7 - i; // сверху вниз с места игрока: у белых 8…1, у чёрных 1…8
-        for (const [a, c] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { pos.push(x + a * S * s, .006, z + c * S * s); uv.push((k + (a + 1) / 2) / 8, 1 - ((k & 1) + (c + 1) / 2) / 2); } idx.push(b, b + 2, b + 1, b, b + 3, b + 2);
+        for (const [a, c] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { pos.push(x + a * S * s, .006, z + c * S * s); uv.push((k + (a + 1) / 2) / 8, 1 - ((v ? 1 - (k & 1) : k & 1) + (c + 1) / 2) / 2); } idx.push(b, b + 2, b + 1, b, b + 3, b + 2);
       }
       const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
       const c = document.createElement('canvas'); c.width = 512; c.height = 128; const x = c.getContext('2d'); x.font = '700 58px Georgia, "Times New Roman", serif'; x.textAlign = 'center'; x.textBaseline = 'middle';

@@ -162,6 +162,8 @@
   .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .tiles button { min-height: 92px; border: 1px solid var(--line); border-radius: 13px; background: rgba(255, 255, 255, .04); padding: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-size: 18px; line-height: 1.2; }
   .tiles svg { color: var(--gold2); } .tiles button:disabled { opacity: .42; }
+  #hint { grid-column: 1 / -1; min-height: 60px; flex-direction: row; gap: 12px; } /* подсказка — во всю ширину, сверху: её ищут чаще остального */
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .pair .btn { padding-left: 6px; padding-right: 6px; font-size: 18px; line-height: 1.15; }
   .apart { margin-top: 18px; padding-top: 6px; border-top: 1px solid var(--line); } /* «Сдаться» — в стороне от остальных: случайно не нажать */
   #moves { font: 20px/1.3 var(--serif); color: var(--muted); } #moves span { display: grid; grid-template-columns: 2.6em 1fr 1fr; padding: 7px 4px; border-bottom: 1px solid rgba(201, 160, 90, .16); }
   #moves b { color: var(--text); font-weight: 400; } #moves b.now { color: var(--gold2); }
@@ -191,7 +193,7 @@
     #bottom .who { order: -1; grid-column: 1 / -1; } #bottom .won { order: -2; }
     #bottom::before { content: ""; position: absolute; z-index: -1; inset: -26px -20px -30px -34px; background: radial-gradient(closest-side, rgba(5, 9, 22, .88) 55%, transparent); } /* текст читается и поверх обломков */
   }
-  @media (max-height: 500px) { .tiles { grid-template-columns: repeat(3, 1fr); } .tiles button { min-height: 70px; } #dlgMenu { padding: 0 20px 16px; } #dlgMenu .head { padding-top: 16px; } #dlgMenu .x { top: 8px; } .apart { margin-top: 12px; padding-top: 0; } }
+  @media (max-height: 500px) { .tiles button { min-height: 62px; } #hint { grid-column: auto; flex-direction: column; gap: 4px; } .tiles { grid-template-columns: repeat(4, 1fr); } .tiles button { font-size: 16px; gap: 4px; } #dlgMenu { padding: 0 20px 16px; } #dlgMenu .head { padding-top: 16px; } #dlgMenu .x { top: 8px; } .apart { margin-top: 12px; padding-top: 0; } }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
@@ -234,6 +236,7 @@
   <div class="head"><h2 id="hMenu" tabindex="-1" autofocus>Меню</h2>
   <button type="button" class="icon x" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="tiles">
+    <button type="button" id="hint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M8.500 15.500a6.500 6.500 0 1 1 7 0c-.6.4-.9 1-.9 1.700H9.400c0-.7-.3-1.300-.9-1.700z"/></svg><span>Подсказка</span></button>
     <button type="button" id="view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg><span id="viewTxt">Вид сверху</span></button>
     <button type="button" id="turn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.5-4M4 3.500V8h4.500M4 13a8 8 0 0 0 14.5 4M20 20.500V16h-4.5"/></svg><span>Повернуть доску</span></button>
     <button type="button" id="toNew"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Новая партия</span></button>
@@ -241,7 +244,15 @@
     <button type="button" id="openSet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg><span>Настройки</span></button>
     <button type="button" id="openMoves"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.500 6h.01M4.500 12h.01M4.500 18h.01"/></svg><span>Все ходы</span></button>
   </div>
-  <div class="apart"><button type="button" class="btn sec" id="resign">Сдаться</button></div>
+  <div class="apart pair"><button type="button" class="btn sec" id="draw">Предложить ничью</button><button type="button" class="btn sec" id="resign">Сдаться</button></div>
+</dialog>
+
+<dialog id="dlgDraw" aria-labelledby="hDraw">
+  <div class="head"><h2 id="hDraw" tabindex="-1" autofocus>Ничья?</h2>
+  <button type="button" class="icon x" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <p>Оба согласны закончить партию вничью?</p>
+  <button type="button" class="btn" id="agree">Согласны</button>
+  <button type="button" class="btn sec" data-close>Играем дальше</button>
 </dialog>
 
 <dialog id="dlgMoves" aria-labelledby="hMoves">

@@ -142,6 +142,23 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       [x, y] = await at('d4'); const [bx, by] = await at('d8'); const b0 = await st(); await drag('d8', bx + 60, by + 5); await step(); h.ok(Math.abs((await st()).az - b0.az) > .05, 'повели от чужой фигуры — тоже вид'); await h.p.evaluate(() => __app.stage.look({ az: 0, top: false, sec: 0 }));
       v = await drag('f1', x, y, false); h.ok(v.held === 'f1', 'слон в руке'); await h.shot('drag'); await h.p.evaluate(() => __app.stage.drop_()); await send('touchEnd'); await h.p.evaluate(() => pump(() => !__app.stage.moving)); await h.same('сброшен посреди пути — вернулся');
     }],
+    ['Подсказка и ничья', { moves: 'e2e4 e7e5 g1f3 b8c6'.split(' '), mode: 'bot', bot: 'svitok' }, async (h) => {
+      const st = () => h.p.evaluate(() => ({ s: __app.game.s, toast: document.querySelector('#say').textContent, sel: __app.stage.sel && __app.stage.sel.sq, best: __app.stage.marked.filter((m) => m[0] === 'best').map((m) => m[1]).join() }));
+      const say = (cp, best) => h.p.evaluate(([cp, best]) => { __app.engine.start = async () => {}; __app.engine.think = async () => ({ best, lines: [{ uci: best, cp, pv: [best] }] }); }, [cp, best]);
+      await say(20, 'f1b5'); await h.menu('#hint'); await h.p.waitForTimeout(60); let v = await st(); h.ok(v.best === 'f1' && !v.sel && v.s === 1, 'подсказка: светится фигура — ' + v.best); await h.shot('hint');
+      await h.tap('f1', .45); v = await st(); h.ok(v.best === 'b5' && v.sel === 'f1', 'коснулись её — видно куда: ' + v.best);
+      await h.menu('#hint'); await h.p.waitForTimeout(60); h.ok((await st()).s === 1, 'та же позиция — подсказка та же, второй раз не считается');
+      await h.menu('#draw'); await h.p.waitForTimeout(60); v = await st(); h.ok(/^Свиток: «.+»$/.test(v.toast) && (await h.p.evaluate(() => !__app.game.over)), 'в начале партии ничью не примет: ' + v.toast); await h.shot('noDraw');
+      await h.menu('#draw'); await h.p.waitForTimeout(60); h.ok(/уже ответил\./.test((await st()).toast), 'второй раз подряд — не переспросить');
+      await h.p.evaluate(() => { document.querySelector('#menu').click(); }); await h.p.waitForTimeout(300); await h.p.screenshot({ path: path.join(WORK, 'game-menu7.png') }); await h.p.evaluate(() => document.querySelector('#dlgMenu').close());
+      const long = 'e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 d7d6 c2c3 e8g8 h2h3 c6a5 b3c2 c7c5 d2d4 d8c7 b1d2 c5d4 c3d4 a5c6 d2b3 a6a5 c1e3 a5a4 b3d2 c8d7 a1c1 f8c8 c2b1 c7b7 d2f1 a4a3 b2b3 h7h6 f1g3 e7f8'.split(' ');
+      const at = async (cp) => { await h.p.evaluate((m) => { const s = __app; s.put({ ...s.game, moves: m, over: null, counted: false, s: 0, u: false, id: 'draw' + Date.now().toString(36) }); }, long); await say(cp, 'h3h4'); };
+      await at(-300); await h.menu('#draw'); await h.p.waitForTimeout(80); h.ok(!(await h.p.evaluate(() => __app.game.over)), 'соперник стоит лучше — отказ');
+      await at(10); await h.menu('#draw'); await h.p.waitForSelector('#dlgEnd[open]'); v = await h.p.evaluate(() => ({ over: __app.game.over, h: document.querySelector('#hEnd').textContent, t: document.querySelector('#endText').textContent, last: __app.shelves.past(__app.shelves.on).p.slice(-1)[0] }));
+      h.ok(v.over === 'd' && v.h === 'Ничья' && /Договорились на ничью/.test(v.t) && v.last.y === 'agree' && v.last.r === '' && !v.last.u, 'равная позиция — согласился, партия записана ничьей: ' + v.t); await h.p.click('#dlgEnd [data-close]'); await h.same('фигуры на местах');
+      await h.p.reload(); await h.boot(); h.ok((await h.p.evaluate(() => __app.game.over)) === 'd', 'открыли снова — партия закончена');
+      await h.p.evaluate(() => { const s = __app; s.put({ ...s.game, mode: 'friend', over: null, counted: false, id: 'drawfriend1' }); }); await h.menu('#draw'); h.ok(await h.p.isVisible('#dlgDraw'), 'вдвоём — спрашиваем второго'); await h.p.click('#agree'); await h.p.waitForSelector('#dlgEnd[open]'); h.ok((await h.text('#hEnd')) === 'Ничья', 'согласны — ничья');
+    }],
     ['Рокировки', { moves: 'e2e4 e7e5 g1f3 b8c6 f1c4 d7d6 d2d3 c8g4 c1e3 d8d7 b1c3'.split(' '), set: { spin: 'off' } }, async (h) => {
       await h.p.evaluate(() => { __app.go('e8c8'); }); await h.pump(); h.ok((await h.fen()).startsWith('2kr1bnr/'), 'длинная у чёрных'); await h.same('статуи на местах');
       await h.p.evaluate(() => __app.stage.look({ az: 0, sec: 0 })); await h.move('e1', 'g1'); await h.pump(); h.ok(/R2Q1RK1 b/.test(await h.fen()), 'короткая у белых, касанием'); await h.same('статуи на местах');
