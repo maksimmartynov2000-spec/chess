@@ -25,6 +25,7 @@ const DEEP = .07;                 // глубина боков плиты
 export class Heft {
   constructor(stage) { this.s = stage; this.rocks = new Map(); this.waves = []; this.o = { k: 0, pitch: 0, roll: 0, hop: 0, yaw: 0 }; this.shaken = false; this.far = 0; this.floor(); this.seam(); this.blow(); }
   get busy() { return this.rocks.size > 0 || this.waves.length > 0 || this.crack.visible || this.rings.some((x) => x.visible); }
+  get stirs() { return this.rocks.size > 0 || this.waves.length > 0; } // двигаются сами статуи и плиты, а не только пыль и трещина: пора считать тени
   // Чем круче смотрим сверху, тем заметнее наклоны: иначе с места игрока вес не виден. В кино — как есть
   get tall() { return this.s.film ? 1 : 1 + .5 * clamp((.85 - this.s.pol) / .4, 0, 1); }
   reset() { for (const p of this.rocks.keys()) this.level(p); this.rocks.clear(); this.waves.length = 0; if (this.shaken) this.tremble(0); this.crack.visible = false; for (const x of this.rings) x.visible = false; }
