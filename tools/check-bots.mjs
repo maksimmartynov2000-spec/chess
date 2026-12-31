@@ -25,10 +25,10 @@ async function play(sec, pairs) {
   while (Date.now() - T < sec * 1000) { // следующая — пара, где сыграно меньше всего
     const had = {}; if (fs.existsSync(OUT)) for (const x of fs.readFileSync(OUT, 'utf8').split('\n')) if (x) { const g = JSON.parse(x), k = [g.w, g.b].sort().join(); had[k] = (had[k] || 0) + 1; }
     const few = (p) => (had[p.split('/').sort().join()] || 0) + Math.random(), next = pairs.map((p) => [few(p), p]).sort((x, y) => x[0] - y[0])[0][1];
-    const [a, b] = next.split('/').map(parse), w = Math.random() < .5 ? a : b, k = w === a ? b : a, c = new Chess(); let n = 0;
-    while (!c.isGameOver() && n < 260 && Date.now() - T < sec * 1000 + 12000) { const u = await move(c.turn() === 'w' ? w : k, c); c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); n++; }
+    const [a, b] = next.split('/').map(parse), w = Math.random() < .5 ? a : b, k = w === a ? b : a, c = new Chess(), slow = { w: 0, b: 0 }; let n = 0;
+    while (!c.isGameOver() && n < 260 && Date.now() - T < sec * 1000 + 12000) { const t = Date.now(), s = c.turn(), u = await move(s === 'w' ? w : k, c); slow[s] = Math.max(slow[s], Date.now() - t); c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); n++; }
     if (!c.isGameOver() && n < 260) break; // время вышло — недоигранную не считаем
-    fs.appendFileSync(OUT, JSON.stringify({ w: w.n, b: k.n, r: c.isCheckmate() ? (c.turn() === 'w' ? 0 : 1) : .5, n, y: c.isCheckmate() ? 'мат' : c.isStalemate() ? 'пат' : c.isThreefoldRepetition() ? 'повторение' : c.isDrawByFiftyMoves() ? '50 ходов' : c.isInsufficientMaterial() ? 'мало фигур' : 'долго', h: c.history({ verbose: true }).map((m) => m.lan).join(' ') }) + '\n');
+    fs.appendFileSync(OUT, JSON.stringify({ w: w.n, b: k.n, r: c.isCheckmate() ? (c.turn() === 'w' ? 0 : 1) : .5, n, t: [slow.w, slow.b], y: c.isCheckmate() ? 'мат' : c.isStalemate() ? 'пат' : c.isThreefoldRepetition() ? 'повторение' : c.isDrawByFiftyMoves() ? '50 ходов' : c.isInsufficientMaterial() ? 'мало фигур' : 'долго', h: c.history({ verbose: true }).map((m) => m.lan).join(' ') }) + '\n');
   }
   e.stop();
 }
@@ -52,5 +52,6 @@ if (process.argv[1] === ME) {
   for (const [n, f] of Object.entries(F).sort((x, y) => x[1].r - y[1].r)) { const p = parse(n), off = p.bot && n.includes('@') ? f.r - p.rate : 0, no = Math.abs(off) > 60 + 2 * f.s; if (no) bad++; console.log(`${p.elo ? '  опора' : no ? '✗ мимо ' : '✓      '} ${n.padEnd(16)} ${f.r}${f.s ? ' ±' + f.s : ''}${off ? `, отличие ${off > 0 ? '+' : ''}${off}` : ''}`); }
   for (const x of games) { const k = [x.w, x.b].sort((p, q) => F[p].r - F[q].r).join(' / '), hi = k.split(' / ')[1], p = pair[k] = pair[k] || { n: 0, s: 0, d: 0, len: 0 }; p.n++; p.s += x.w === hi ? x.r : 1 - x.r; if (x.r === .5) p.d++; p.len += x.n; why[x.y] = (why[x.y] || 0) + 1; }
   for (const [k, p] of Object.entries(pair)) console.log(`  ${k}: старший набрал ${Math.round(p.s / p.n * 100)} % в ${p.n} партиях, ничьих ${p.d}, в среднем ${Math.round(p.len / p.n / 2)} ходов`);
+  const top = {}; for (const x of games) if (x.t) [x.w, x.b].forEach((n, i) => { if (!n.startsWith('sf')) top[n] = Math.max(top[n] || 0, x.t[i]); }); console.log('Самый долгий расчёт хода, мс: ' + Object.entries(top).sort((x, y) => x[1] - y[1]).map(([n, t]) => n + ' ' + t).join(', '));
   console.log(`Партий ${games.length}: ${Object.entries(why).map(([k, v]) => k + ' ' + v).join(', ')}`); console.log(bad ? `Сила не та: ${bad}` : 'Сила на месте'); process.exit(bad ? 1 : 0);
 }

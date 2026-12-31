@@ -1,5 +1,5 @@
 // Как соперники думают: что замечают, что просматривают и похоже ли это на людей. Силу меряет tools/check-bots.mjs.
-// Запуск: node tools/check-mind.mjs — около 10 секунд
+// Запуск: node tools/check-mind.mjs — около 40 секунд
 import { Chess } from '../lib/chess.js';
 import { BOTS, Engine, botMove, skillOf, heroFor, okRate, LOW, HIGH, STEP } from '../js/bots.js';
 import { Desk, read, decide, notice, fromBook } from '../js/mind.js';
@@ -35,13 +35,19 @@ const dice = (n) => () => { n = (n * 1103515245 + 12345) % 2147483648; return n 
 }
 // 4. Что они видят: одна и та же позиция глазами слабого и сильного
 {
-  const e = new Engine(make), share = async (fen, bot, rate, hit, n = 250) => { const c = new Chess(fen), s = skillOf(bot, rate), r = await e.think(fen, { depth: 6, pv: 40 }), rnd = dice(11); let k = 0; for (let i = 0; i < n; i++) if (hit(decide(bot, s, fen, r.lines, undefined, rnd).uci, c)) k++; return Math.round(k / n * 100); }, by = (id) => BOTS.find((b) => b.id === id), plain = { ...by('obsidian') };
+  const e = new Engine(make), share = async (fen, bot, rate, hit, n = 250) => { const c = new Chess(fen), s = skillOf(bot, rate), r = await e.think(fen, { depth: 6, pv: 40 }), rnd = dice(11); let k = 0; for (let i = 0; i < n; i++) { const u = decide(bot, s, fen, r.lines, undefined, rnd).uci; if (hit(u, c)) k++; else if (process.env.SHOW) console.log(rate, u, JSON.stringify(r.lines.find((l) => l.uci === u))); } return Math.round(k / n * 100); }, by = (id) => BOTS.find((b) => b.id === id), plain = { ...by('obsidian') };
   const grow = async (t, fen, hit, lo, hi) => { const v = []; for (const r of [400, 1000, 1600, 2200]) v.push(await share(fen, plain, r, hit)); ok(v[0] >= lo[0] && v[0] <= lo[1] && v[3] >= hi && v[0] <= v[1] + 6 && v[1] <= v[2] + 6, `${t}: 400 — ${v[0]} %, 1000 — ${v[1]} %, 1600 — ${v[2]} %, 2200 — ${v[3]} %`); };
-  await grow('взять ферзя, стоящего без защиты', 'rnb1kbnr/pppp1ppp/8/4p1q1/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3', (u) => u === 'f3g5', [60, 97], 99);
+  await grow('взять ферзя, стоящего без защиты', 'rnb1kbnr/pppp1ppp/8/4p1q1/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3', (u) => u === 'f3g5', [45, 90], 99);
   await grow('мат в один ход', 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4', (u) => u === 'h5f7', [15, 75], 98);
   await grow('вилка конём', 'r3k3/pp3ppp/8/3N4/8/8/PP3PPP/4K3 w - - 0 1', (u) => u === 'd5c7', [3, 45], 90);
-  await grow('спасти слона, на которого напали', 'rnbqkbnr/2pp1ppp/p7/1p2p3/B3P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 5', (u) => u.startsWith('a4'), [40, 97], 97);
+  await grow('спасти слона, на которого напали', 'rnbqkbnr/2p2ppp/p2p4/1p2p3/B3P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 5', (u) => u.startsWith('a4'), [40, 97], 97);
   const s = notice(800, 800); ok(s === .5 && notice(1150, 800) > .9, 'равной силы замечает через раз, на 350 сильнее — почти всегда');
+  // Партия должна заканчиваться: даже слабый ставит мат ферзём и ладьёй одинокому королю, пусть и долго
+  const finish = async (id, fen, limit) => { const e = new Engine(make); let good = 0, len = 0, how = {}; const N = 5; for (let g = 0; g < N; g++) { const c = new Chess(fen), rnd = dice(31 + g * 7), b = by(id); let k = 0; while (!c.isGameOver() && k < limit * 2) { const u = c.turn() === 'w' ? (await botMove(e, b, c, b.rate, rnd)).uci : (await e.think(c.fen(), { depth: 6 })).best; c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); k++; } const r = c.isCheckmate() ? 'мат' : c.isStalemate() ? 'пат' : c.isGameOver() ? 'ничья' : 'не успел'; how[r] = (how[r] || 0) + 1; if (r === 'мат') { good++; len += k / 2; } } e.stop(); return [good / N, good ? Math.round(len / good) : 0, JSON.stringify(how)]; };
+  const weak = ['fitil', 'pyshka', 'skrip'], mates = await Promise.all(weak.map(async (id) => [await finish(id, '8/8/8/4k3/8/8/8/3QK3 w - - 0 1', 45), await finish(id, '8/8/8/4k3/8/8/8/R3K3 w - - 0 1', 50)])); // три движка рядом
+  for (const [i, id] of weak.entries()) { const [q, r] = mates[i]; ok(q[0] >= .8 && r[0] >= .5, `${by(id).name}: мат ферзём ${q[2]}, в среднем за ${q[1]} ходов; ладьёй ${r[2]}, за ${r[1]}`); }
+  // Старую угрозу замечают всё вернее: слон под боем пешки первый, второй и третий ход подряд
+  { const fen = 'rnbqkbnr/2p2ppp/p2p4/1p2p3/B3P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 5', r = await e.think(fen, { depth: 6, pv: 40 }), see = (past) => { const rnd = dice(17); let k = 0; for (let i = 0; i < 400; i++) if (decide(plain, 380, fen, r.lines, undefined, rnd, past).uci.startsWith('a4')) k++; return Math.round(k / 4); }, a = see([]), b = see([fen]), c = see([fen, fen]); ok(b > a + 8 && c > b && c > 80, `слон под боем замечен на первом ходу в ${a} %, на втором в ${b} %, на третьем в ${c} %`); }
   // Характер: одни и те же позиции, все на силе 1200 — меняется только герой
   const seen = [], g = new Chess(), rnd = dice(21); while (seen.length < 36) { const l = g.moves({ verbose: true }); if (!l.length || g.history().length > 50) { g.reset(); continue; } const fen = g.fen(), r = await e.think(fen, { depth: 5, pv: 40 }); if (g.history().length > 7) seen.push({ fen, lines: r.lines, info: Object.fromEntries(l.map((m) => [uci(m), m])) }); const n = r.lines[Math.min(r.lines.length - 1, rnd() * 5 | 0)].uci; g.move({ from: n.slice(0, 2), to: n.slice(2, 4), promotion: n[4] }); }
   const habit = (id, hit) => { let k = 0, n = 0; const r = dice(9), b = by(id); for (const p of seen) for (let i = 0; i < 40; i++) { n++; if (hit(p.info[decide(b, skillOf(b, 1200), p.fen, p.lines, undefined, r).uci])) k++; } return Math.round(k / n * 100); }, more = (id, t, hit, by_) => { const a = habit(id, hit), z = habit('obsidian', hit); ok((a - z) * Math.sign(by_) >= Math.abs(by_), `${by(id).name} ${t}: ${a} % ходов, без характера ${z} %`); };

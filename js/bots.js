@@ -106,12 +106,15 @@ export class Engine {
   stop() { const w = this.w; this.w = null; this.job = null; this.seq = Promise.resolve(); if (w) try { w.terminate(); } catch (e) { /* уже остановлен */ } }
 }
 
+const alone = (fen, me) => !/[nbrqp]/i.test(fen.split(' ')[0].replace(me === 'w' ? /[A-Z]/g : /[a-z]/g, '').replace(/k/i, '')); // у чужих остался один король: фигур мало, считать дальше ничего не стоит
+
 // Ход соперника: сначала любимый дебют, потом движок и то, что он из него увидит. rate — сила, chess — партия целиком: по ней видно повторения. → { uci, hard }
 export async function botMove(engine, bot, chess, rate = bot.rate, rnd = Math.random) {
   const skill = skillOf(bot, rate), fen = chess.fen(), all = chess.moves({ verbose: true }), past = chess.history({ verbose: true }), key = (f) => f.split(' ').slice(0, 4).join(' ');
   await engine.start(); // и для книжного хода: дальше движок уже наготове
   const b = past.length < 18 && fromBook(bot.book[chess.turn()], past.map((m) => m.from + m.to), skill, rnd); if (b && all.some((m) => m.from + m.to === b)) return { uci: b, hard: 0 };
   const seen = {}; for (let i = past.length - 1; i >= 0 && !past[i].captured && past[i].piece !== 'p'; i--) { const k = key(past[i].before); seen[k] = (seen[k] || 0) + 1; }
-  const after = Object.fromEntries(all.map((m) => [m.from + m.to + (m.promotion || ''), key(m.after)])), r = await engine.think(fen, plan(skill, rnd));
-  return decide(bot, skill, fen, r.lines, (u) => seen[after[u]] || 0, rnd) || { uci: r.best, hard: 0 };
+  const after = Object.fromEntries(all.map((m) => [m.from + m.to + (m.promotion || ''), key(m.after)])), r = await engine.think(fen, alone(fen, chess.turn()) ? { depth: 10, pv: 30, ms: 1500 } : plan(skill, rnd));
+  const before = [2, 4, 6].map((k) => past[past.length - k]).filter(Boolean).map((m) => m.before); // мои прошлые ходы: старую угрозу заметить легче
+  return decide(bot, skill, fen, r.lines, (u) => seen[after[u]] || 0, rnd, before) || { uci: r.best, hard: 0 };
 }

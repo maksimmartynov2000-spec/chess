@@ -104,18 +104,34 @@ export function plan(skill, rnd = Math.random) { // сколько считат�
 const fog = (skill) => mix(skill, [[200, 150], [600, 100], [1000, 70], [1400, 46], [1800, 27], [2200, 12], [2600, 3]]); // насколько размыта оценка позиции, сотые пешки
 const sense = (skill) => mix(skill, [[200, .35], [1000, .6], [1600, .85], [2000, 1]]);                                 // насколько чувствует позицию
 
-// Выбор хода. hero — { love, blind }, lines — от движка (uci, cp, pv), again(uci) — сколько раз такая позиция уже была. → { uci, hard }: hard от 0 до 1 — насколько трудный был выбор
-export function decide(hero, skill, fen, lines, again = () => 0, rnd = Math.random) {
+// Насколько прижат одинокий король: к краю, к моему королю и без свободных клеток
+function press(desk, u, k) {
+  const d = desk.copy(); d.move(u); const me = desk.turn, f = me === 'w' ? 'b' : 'w', x = k & 7, y = k >> 3, m = d.king(me), dist = Math.abs((m & 7) - x) + Math.abs((m >> 3) - y); let free = 0;
+  for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) if ((i || j) && x + i >= 0 && x + i < 8 && y + j >= 0 && y + j < 8) { const z = (y + j) * 8 + x + i; if (!(d.b[z] && d.b[z].c === f) && !d.by(z, me).length) free++; }
+  return 4 * (Math.max(3 - x, x - 4) + Math.max(3 - y, y - 4)) - 1.5 * dist - 2 * free;
+}
+
+// Сколько моих прошлых ходов подряд уже стояла та же угроза (или та же возможность): её замечают не сразу, но чем дольше, тем вернее
+function age(key, past) { const a = at(key.slice(1)), z = at(key.slice(3)); let n = 0; for (const d of past) { const now = past.now, p = d.b[a], q = d.b[z], P = now.b[a], Q = now.b[z]; if (!P || !p || p.t !== P.t || p.c !== P.c || (Q ? !q || q.t !== Q.t || q.c !== Q.c : !!q) || !d.hits(a, z)) break; n++; } return n; }
+
+// Выбор хода. hero — { love, blind }, lines — от движка (uci, cp, pv), again(uci) — сколько раз такая позиция уже была, past — позиции на моих прошлых ходах, от последней. → { uci, hard }: hard от 0 до 1 — насколько трудный был выбор
+export function decide(hero, skill, fen, lines, again = () => 0, rnd = Math.random, past = []) {
   if (!lines.length) return null; if (lines.length === 1) return { uci: lines[0].uci, hard: 0 };
   const desk = new Desk(fen), bl = hero.blind || {}, love = hero.love || {}, mid = lines[Math.min(lines.length - 1, 2)].cp, all = lines.map((l) => ({ l, r: read(desk, l, bl, Math.abs(mid) > 9000 ? null : mid) })), foeKing = desk.king(desk.turn === 'w' ? 'b' : 'w');
+  const old = past.map((f) => new Desk(f)), least = {}; old.now = desk; for (const { r } of all) if (r.key) least[r.key] = Math.min(least[r.key] === undefined ? 1e9 : least[r.key], r.hard - (old.length ? 190 * age(r.key, old) : 0)); // одна угроза видна одинаково, каким бы ходом я на неё ни отвечал
+  const mine = desk.men(desk.turn), won = !desk.men(desk.turn === 'w' ? 'b' : 'w') && (mine >= 490 || lines[0].cp > 900); // у соперника один король, может быть с пешками: тут каждый знает, что короля надо теснить
+  for (const { r } of all) if (r.key) r.hard = least[r.key] - (won && r.key[0] === 'l' ? 800 : 0); // и фигуру под одинокого короля почти не ставят
   const men = desk.men(), opening = men > 5200 && +fen.split(' ')[5] < 12, calm = all.filter((x) => !x.r.mate).map((x) => x.l.cp - x.r.sum).sort((a, b) => a - b), ref = calm.length ? calm[calm.length >> 1] : 0;
   const luck = new Map(), roll = (k) => { if (!luck.has(k)) luck.set(k, rnd()); return luck.get(k); }, gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(6.2832 * rnd());
-  const top = lines[0].cp, eased = Math.abs(top) > 500 ? .6 : 1, dim = fog(skill) * eased * (hero.end ? mix(men, [[1500, .5], [4500, 1.15]]) : 1) * (hero.wise ? (opening ? .7 : 1.15) : 1), feel = sense(skill), taste_ = mix(skill, [[400, 95], [1400, 55], [2000, 26], [2400, 10]]) * eased;
+  const top = lines[0].cp, eased = won ? .3 : Math.abs(top) > 500 ? .6 : 1, dim = fog(skill) * eased * (hero.end ? mix(men, [[1500, .5], [4500, 1.15]]) : 1) * (hero.wise ? (opening ? .7 : 1.15) : 1), feel = sense(skill), taste_ = mix(skill, [[400, 95], [1400, 55], [2000, 26], [2400, 10]]) * eased;
   let best = null; const view = [];
   for (const { l, r } of all) {
     const saw = !r.key || roll(r.key) < notice(skill, r.hard), sum = saw ? r.sum : r.blind; let v;
     if (r.mate && saw) v = r.mate > 0 ? 5000 - r.mate * 100 : -5000 - r.mate * 100;
+    else if (won && r.mate > 0) v = ref + 900 - r.mate * 25; // мат в уме не досчитал, но чувствует, что король прижат
+    else if (won && Math.abs(l.cp) < 20 && !r.sum && top > 400) v = ref - 700; // пат или потеря всей победы
     else v = ref + (r.mate ? 0 : (Math.max(-900, Math.min(900, l.cp - r.sum - ref))) * feel) + sum;
+    if (won && !r.mate) v += press(desk, l.uci, foeKing) * 14; else
     v += taste(love, desk, l.uci, foeKing, opening) * taste_ + gauss() * dim; const n = again(l.uci);
     if (love.trick && l.cp > top - 80) { const d = desk.copy(); d.move(l.uci); if (settle(d).v >= 100) v += love.trick * taste_ * 1.3; } // приманка: взять можно, но это ничего не даёт if (n) v += (v > 50 ? -90 : v < -150 ? 60 : -15) * n;
     view.push(v); if (!best || v > best.v) best = { v, uci: l.uci, r, saw };
