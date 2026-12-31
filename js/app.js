@@ -160,6 +160,9 @@ async function useLater() {
 // Совет, который говорим один раз на устройстве: экран партии чистый, и узнать о таком больше неоткуда
 const told = new Set([].concat(store.get('tips', [])));
 function once(k, text, ms = 4000) { if (told.has(k)) return; told.add(k); store.set('tips', [...told]); if (text) toast(text, ms); }
+// Как пропустить показ — в самом начале первого же; показ кончился — и надпись больше не нужна
+const SKIP = 'Показ можно пропустить: коснитесь экрана.';
+function skipTip(on) { if (on) { if (stage.film && !stage.film.quiet) once('skip', SKIP, 5000); } else if ($('#say').textContent === SKIP) $('#say').classList.remove('on'); }
 // Почему фигуре некуда пойти: новичок иначе думает, что игра зависла
 let dull = 0;
 function stuck(sq) {
@@ -171,7 +174,7 @@ function stuck(sq) {
   if (t) toast(t, 3600);
 }
 // Пропустил два показа подряд — значит, насмотрелся: до конца партии рядовые взятия идут коротко
-let bored = 0, skipped = false, shows = 0;
+let bored = 0, skipped = false;
 addEventListener('pointerdown', (e) => { if (e.target.id === 'hall' && playing && stage && stage.film) { skipped = true; once('skip'); } }, true);
 let later = null; // коснулись во время показа: он сразу кончится, и касание сработает как обычное
 // Дважды коснулись пустого места — доска возвращается в обычный вид (из вида сверху — в ровный вид сверху)
@@ -251,7 +254,7 @@ async function go(uci, gift = false) {
   const cap = m.captured ? (m.isEnPassant() ? m.to[0] + m.from[1] : m.to) : null, r = m.to[1];
   const rook = m.isKingsideCastle() ? ['h' + r, 'f' + r] : m.isQueensideCastle() ? ['a' + r, 'd' + r] : null;
   const next = nextBot(), c = danger(); // соперник думает, пока фигура идёт
-  if (stage) { await stage.calm(); if (g !== gen) return; stage.hurry = skipped = false; const w = cap ? weight(m) : 1; await stage.play({ from: m.from, to: m.to, capture: cap, weight: w, promo: m.promotion || null, rook, check: c && (c.mate || !c.again) ? c : null }); stage.hurry = false; if (cap && w && bored < 2) bored = skipped ? bored + 1 : 0; if (cap && !skipped && set.kino !== 'off' && ++shows > 2) once('skip', 'Показ можно пропустить: коснитесь экрана.'); }
+  if (stage) { await stage.calm(); if (g !== gen) return; stage.hurry = skipped = false; const w = cap ? weight(m) : 1; await stage.play({ from: m.from, to: m.to, capture: cap, weight: w, promo: m.promotion || null, rook, check: c && (c.mate || !c.again) ? c : null }); stage.hurry = false; if (cap && w && bored < 2) bored = skipped ? bored + 1 : 0; }
   if (g !== gen) return;
   playing = false;
   const byBot = game.mode === 'bot' && m.color !== game.me;
@@ -553,7 +556,7 @@ async function begin() {
   try {
     s = new Stage($('#hall')); s.effects = wreck(); s.kino = set.kino; s.tempo = TEMPO[set.tempo] || 1; s.eco = set.eco === 'on';
     s.sound = (...a) => sound.play(...a); s.onPick = onPick; s.onGrab = (t) => { sound.unlock(); return grab(t); }; s.onLift = (sq) => { choose(sq); stuck(sq); }; s.onCarry = near; s.onDrop = (a, b) => tryMove(a, b, true); s.onOver = () => sound.play('tap'); s.still = calm;
-    s.onFilm = (k) => { const b = document.body.classList, on = k > .02; if (on !== b.contains('kino')) { b.toggle('kino', on); $('#call').classList.remove('on'); } for (const q of ['#top', '#bottom', '#shade']) { const e = $(q).style, o = Math.max(0, 1 - 1.8 * k); e.opacity = o; e.visibility = o ? '' : 'hidden'; } }; // на время показа экран чистый
+    s.onFilm = (k) => { const b = document.body.classList, on = k > .02; if (on !== b.contains('kino')) { b.toggle('kino', on); $('#call').classList.remove('on'); skipTip(on); } for (const q of ['#top', '#bottom', '#shade']) { const e = $(q).style, o = Math.max(0, 1 - 1.8 * k); e.opacity = o; e.visibility = o ? '' : 'hidden'; } }; // на время показа экран чистый
     if (splash && !calm && !M.brief) intro = new Intro(s, M.intro, $('#splash'));
     await Promise.all([s.load((k) => { $('#load i').style.transform = `scaleX(${k})`; }), intro && intro.load().catch((e) => { console.error(e); intro = null; })]);
   } catch (e) {
