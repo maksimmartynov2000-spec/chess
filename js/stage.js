@@ -277,7 +277,7 @@ export class Stage {
   shoot(o) {
     if (this.still || this.effects === 'off' || !(this.kino === 'all' || (this.kino === 'hits' && !o.quiet))) return null;
     if (this.film) this.unroll();
-    o.short = !o.quiet && !o.solo && this.kino !== 'all' && (!!this.minor || performance.now() - this.shown < 5000); // рядовое взятие (решает игра: weighty в js/app.js) или ответ сразу же — короткий показ; «Всегда» — всё целиком
+    o.short = !o.quiet && !o.solo && this.kino !== 'all' && (this.weight === 0 || (this.weight !== 2 && performance.now() - this.shown < 5000)); // рядовое взятие или показ только что был — коротко, главное — всегда целиком (решает игра: weight в js/app.js); «Всегда» — всё целиком
     return (this.film = new Film(this, o));
   }
   unroll() { const f = this.film; this.film = null; if (f) { f.back(); f.rest(); f.over = true; for (const q of this.all) this.unveil(q); f.ends.forEach((r) => r()); } this.dark(0); this.onFilm(0); }
@@ -307,7 +307,7 @@ export class Stage {
   // m: { from, to, capture: клетка сбитой фигуры или null, promo: 'q' или null, rook: [откуда, куда] или null }
   async play(m) {
     const p = this.pieces.get(m.from); if (!p) return;
-    this.drop_(); this.minor = !!m.minor; const air = p.air; p.air = false;
+    this.drop_(); this.weight = m.weight; const air = p.air; p.air = false;
     const a = at(m.from), b = at(m.to), victim = m.capture ? this.pieces.get(m.capture) : null, hop = p.kind === 'n';
     this.pieces.delete(m.from); if (victim) this.pieces.delete(m.capture);
     p.sq = m.to; this.pieces.set(m.to, p);

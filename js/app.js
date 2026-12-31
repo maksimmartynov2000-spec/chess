@@ -205,12 +205,13 @@ function danger() {
   return { k, by: by.includes(last) ? last : by[0], mate: chess.isCheckmate(), again: chess.history().slice(-3, -1).some((m) => m.endsWith('+')), say: () => { if (!told) { told = true; call('Шах'); sound.play('check'); } } };
 }
 
-// Стоит ли взятие полного показа: первое в партии, ферзь или ладья, жертва, шах, превращение, лёгкая фигура. Пешка и ответ на той же клетке — рядовое, коротко: к двадцатому разу долгий показ утомляет
+// Насколько взятие весомо: 2 — всегда целиком (первое в партии, шах, превращение, ферзь или ладья с выигрышем), 1 — целиком, если показа только что не было (фигура, жертва), 0 — коротко (пешка, размен на той же клетке): к двадцатому разу долгий показ утомляет
 const COST = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 99 };
-function weighty(m) {
-  const h = chess.history({ verbose: true }), was = h[h.length - 2]; if (chess.isCheck() || m.promotion || !h.slice(0, -1).some((x) => x.captured)) return true;
-  if (was && was.captured && was.to === m.to) return false; if (m.captured !== 'p') return true;
-  return m.piece !== 'k' && COST[m.piece] - COST[m.captured] >= 2 && chess.attackers(m.to, other(m.color)).length > 0 && !chess.attackers(m.to, m.color).length;
+function weight(m) {
+  const h = chess.history({ verbose: true }), was = h[h.length - 2], back = was && was.captured && was.to === m.to, win = COST[m.captured] - (back ? COST[was.captured] : 0); // back — размен: считаем, что вышло в итоге
+  if (chess.isCheck() || m.promotion || !h.slice(0, -1).some((x) => x.captured) || win >= 4) return 2;
+  if (back) return 0; if (m.captured !== 'p') return 1;
+  return m.piece !== 'k' && COST[m.piece] >= 3 && chess.attackers(m.to, other(m.color)).length > 0 && !chess.attackers(m.to, m.color).length ? 1 : 0; // пешку ценой фигуры — жертва
 }
 
 // Сделать ход: правила и сохранение — сразу, картинка догоняет
@@ -222,7 +223,7 @@ async function go(uci, gift = false) {
   const cap = m.captured ? (m.isEnPassant() ? m.to[0] + m.from[1] : m.to) : null, r = m.to[1];
   const rook = m.isKingsideCastle() ? ['h' + r, 'f' + r] : m.isQueensideCastle() ? ['a' + r, 'd' + r] : null;
   const next = nextBot(), c = danger(); // соперник думает, пока фигура идёт
-  if (stage) { await stage.calm(); if (g !== gen) return; stage.hurry = false; await stage.play({ from: m.from, to: m.to, capture: cap, minor: !!cap && !weighty(m), promo: m.promotion || null, rook, check: c && (c.mate || !c.again) ? c : null }); stage.hurry = false; }
+  if (stage) { await stage.calm(); if (g !== gen) return; stage.hurry = false; await stage.play({ from: m.from, to: m.to, capture: cap, weight: cap ? weight(m) : 1, promo: m.promotion || null, rook, check: c && (c.mate || !c.again) ? c : null }); stage.hurry = false; }
   if (g !== gen) return;
   playing = false;
   const byBot = game.mode === 'bot' && m.color !== game.me;
@@ -528,5 +529,5 @@ async function begin() {
   } else if (!over()) { if (cloud.now.on()) await Promise.race([synced, new Promise((r) => setTimeout(r, 2500))]); if (free() && !over()) wakeBot(); } // соперник ответит после сверки: вдруг партию уже продолжили на другом устройстве
   which();
 }
-window.__app = { shelves, cloud, score: () => scoreOf(shelves.past(shelves.on)), rating: () => rating(shelves.past(shelves.on)), get said() { return said; }, words: SAY, get set() { return set; }, figs, openFigs, closeFigs, get stage() { return stage; }, get game() { return game; }, get chess() { return chess; }, get idle() { return !!stage && !splash && !playing && !thinking && !stage.moving; }, go, onPick, engine, sound, newGame, undo, replay, put: (g) => { shelves.set(shelves.on, 'game', g); return reload(); } };
+window.__app = { weight, shelves, cloud, score: () => scoreOf(shelves.past(shelves.on)), rating: () => rating(shelves.past(shelves.on)), get said() { return said; }, words: SAY, get set() { return set; }, figs, openFigs, closeFigs, get stage() { return stage; }, get game() { return game; }, get chess() { return chess; }, get idle() { return !!stage && !splash && !playing && !thinking && !stage.moving; }, go, onPick, engine, sound, newGame, undo, replay, put: (g) => { shelves.set(shelves.on, 'game', g); return reload(); } };
 begin();

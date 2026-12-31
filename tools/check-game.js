@@ -142,6 +142,24 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       [x, y] = await at('d4'); const [bx, by] = await at('d8'); const b0 = await st(); await drag('d8', bx + 60, by + 5); await step(); h.ok(Math.abs((await st()).az - b0.az) > .05, 'повели от чужой фигуры — тоже вид'); await h.p.evaluate(() => __app.stage.look({ az: 0, top: false, sec: 0 }));
       v = await drag('f1', x, y, false); h.ok(v.held === 'f1', 'слон в руке'); await h.shot('drag'); await h.p.evaluate(() => __app.stage.drop_()); await send('touchEnd'); await h.p.evaluate(() => pump(() => !__app.stage.moving)); await h.same('сброшен посреди пути — вернулся');
     }],
+    ['Показ взятия по значению', { moves: 'e2e4 d7d5'.split(' '), set: { spin: 'off', kino: 'hits' } }, async (h) => { // weight: 2 — всегда целиком, 1 — целиком, если показа только что не было, 0 — коротко
+      const r = await h.p.evaluate(() => [
+        ['первое взятие в партии', 'e2e4 d7d5 e4d5', 2],
+        ['ответ на той же клетке', 'e2e4 d7d5 e4d5 d8d5', 0],
+        ['пешку пешкой', 'e2e4 d7d5 e4d5 c7c6 d5c6', 0],
+        ['ферзь зевнул: взял пешку, его взяли', 'e2e4 e7e5 d1h5 b8c6 h5e5 c6e5', 2],
+        ['размен ферзей, ответ', 'e2e4 e7e5 d2d4 e5d4 d1d4 d8f6 d4f6 g8f6', 0],
+        ['ладья зевнула: взяла пешку, её взяли', 'a2a4 b7b5 a4b5 a7a6 a1a6 a8a6', 2],
+        ['слон взял пешку, слона взяли', 'e2e4 a7a6 f1a6 h7h6 a6b7 c8b7', 0],
+        ['коня в середине партии', 'e2e4 d7d5 e4d5 g8f6 b1c3 f6d5 a2a3 a7a6 c3d5', 1],
+        ['ферзя', 'e2e4 e7e5 d1h5 a7a6 h5e5 f8e7 a2a3 b8c6 b2b3 c6e5', 2],
+        ['с шахом', 'e2e4 e7e5 g1f3 a7a6 f3e5 b7b6 f1c4 h7h6 c4f7', 2],
+        ['жертва: конь берёт защищённую пешку', 'd2d4 d7d5 c2c4 d5c4 g1f3 b7b5 f3e5 c7c6 e5c6', 1],
+        ['конь берёт пешку даром', 'd2d4 d7d5 c2c4 d5c4 b1a3 a7a6 a3c4 h7h6 c4e5 h6h5 e5f3 e7e5 f3e5', 0],
+        ['ладья берёт ладью', 'a2a4 b7b5 a4b5 a7a6 b5a6 g7g6 a1a5 h7h6 b1c3 h8h7 a5h5 h7g7 h5h6 g7h7 h6h7', 2],
+      ].map(([t, l, want]) => { __app.put({ ...__app.game, moves: l.split(' ') }); const c = __app.chess, h = c.history({ verbose: true }), m = h[h.length - 1]; return [t, m.san, __app.weight(m), want, h.length === l.split(' ').length]; }));
+      for (const [t, san, got, want, all] of r) h.ok(got === want && all, `${t} (${san}) — ${['коротко', 'целиком', 'всегда целиком'][got]}${all ? '' : ', ходы не те'}`);
+    }],
     ['Фигура в руке не теряется', { moves: 'e2e4 d7d5'.split(' '), mode: 'bot' }, async (h) => { // край экрана, второй палец, поворот, свернули, ход с другого устройства, отмена
       const c = await h.p.context().newCDPSession(h.p), at = (q) => h.p.evaluate((q) => __app.stage.screen(q, .02), q), send = (type, ...l) => c.send('Input.dispatchTouchEvent', { type, touchPoints: l.map(([x, y], id) => ({ x, y, id })) });
       await h.p.evaluate(() => { __app.engine.start = async () => {}; __app.engine.think = () => new Promise(() => {}); });
@@ -326,10 +344,10 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
         }
         for (const k of ['t', 'show', 'low', 'far']) r[k] = +r[k].toFixed(2); return r;
       }, [mv, o]);
-      const was = await view(); let r = await play('d1d4'); h.ok(r.film && r.hid && r.low < 2 && r.free > 2.5 && r.free < 6 && r.t < r.free + 2.4, `взятие от себя: камера на высоте ${r.low}, панели ушли, показ ${r.free.toFixed(2)} с, обломки ещё ${(r.t - r.free).toFixed(1)}`);
+      const was = await view(); let r = await play('d1d4'); h.ok(r.film && r.hid && r.low < 2 && r.free > 1.4 && r.free < 2.8 && r.t < r.free + 2.4, `ответ на той же клетке — коротко: камера на высоте ${r.low}, панели ушли, показ ${r.free.toFixed(2)} с, обломки ещё ${(r.t - r.free).toFixed(1)}`);
       let now = await view(); h.ok(now === was, 'после показа — тот же вид, всё на экране, затемнения нет' + (now === was ? '' : ` — ${was} → ${now}`)); await h.same('статуи на местах');
       r = await play('b8c6'); h.ok(!r.film && r.far < .3, 'тихий ход при «Главное» — без кино');
-      r = await play('d4f6'); h.ok(r.film && r.t < 6, `взятие наискосок, ${r.t} с`);
+      await h.p.evaluate(() => { __app.stage.shown = -1e9; }); r = await play('d4f6'); h.ok(r.film && r.free > 2.5 && r.free < 6 && r.t < 8, `взяли коня — показ целиком, ${r.free.toFixed(2)} с, со всеми обломками ${r.t}`);
       r = await play('d8f6', { tap: .8 }); h.ok(r.film && r.show < 1.4, `коснулись экрана на 0,8 с — показ закончился на ${r.show} с`); now = await view(); h.ok(now === was, 'вид прежний'); await h.same('статуи на местах');
       r = await play('a2a3', { kino: 'all' }); h.ok(r.film && r.far > .5 && r.t < 3, `«Всегда» — камера провожает и тихий ход (${r.t} с)`);
       r = await play('f6f3', { kino: 'off' }); h.ok(!r.film && r.far < .3, '«Нет» — взятие без кино');
