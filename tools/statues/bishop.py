@@ -509,7 +509,7 @@ def relief(P, pid, par, D, B):
     m = pid == PID['orph']
     band(m, u, v, .040, lambda s_, t: np.maximum(lozenges(t, s_, .080, .0042), roundels(s_ + .040, t, .080, .0140)))
     dark = np.zeros(n); dark[m] = 1 - 2 * smooth(h[m], .0004, .0010)    # резьба в золоте, поле между ней тёмное: издали полоса чёткая, а не сплошная
-    back(Back(need('cloak'), P, pid == PID['cloak'])).lay(h, br, dark)
+    flats = back(Back(need('cloak'), P, pid == PID['cloak'])).lay(h, br, dark)
     # ленты митры: валики, ромбы, внизу бахрома
     m = pid == PID['lappet']
     band(m & (v > .02), u, v, .0125, lambda s_, t: lozenges(t, s_, .024, .0024), .8)
@@ -537,27 +537,25 @@ def relief(P, pid, par, D, B):
     soft[:] = .45
     soft[np.isin(pid, [PID['mitre'], PID['book'], PID['staff'], PID['crook']])] = .7
     soft[pid == PID['skin']] = 1; soft[pid == PID['ped']] = 0
-    return h, br, soft, dark
+    return h, br, soft, dark, flats
 
 
 def back(K):
-    """Спина плаща: от полосы к плечам поднимаются две каймы — вместе с ней крест вилкой, по полотну расширенные кресты, по подолу кайма с кругами."""
+    """Спина плаща: от полосы к плечам поднимаются две широкие каймы — вместе это крест вилкой, знак слона; ниже по сторонам по одному кресту, по подолу кайма с кругами."""
     inner = K.side > .068                                           # боковые кромки спереди не трогаем
-    ax, half = .062, .034
-    K.clear = inner & (K.hem < .086)
+    ax, half = .062, .036
+    K.clear = inner & (K.hem < .088)
     s = K.across(); x = np.abs(s); z = K.z
-    # кресты по сторонам от полосы
-    for n, q0 in ((0, .44), (1, .44), (2, .44)):
-        for sg in (-1, 1):
-            y = z - (TOP + .014 + ax + half + .100 + n * .165); xx = K.across(sg * q0); f = (np.abs(y) < .07) & (np.abs(xx) < .06)
-            c = np.full(len(x), 9.); c[f] = cross_sign(xx[f], y[f] / 1.15, .043)
-            K.put(emboss(c, .0060), smooth(-c, 0, .0012), .0046)
-            K.dark = np.maximum(K.dark, .40 * smooth(.008 - c, 0, .008) * (c < 1))
+    for sg in (-1, 1):
+        y = K.v - (TOP + .014 + ax + half + .195); xx = K.across(sg * .50); f = (np.abs(y) < .11) & (np.abs(xx) < .08)
+        c = np.full(len(x), 9.); c[f] = cross_sign(xx[f], y[f] / 1.25, .058)
+        K.sign(c, .0056, .0110, .9)
     # вилка: каймы от полосы к плечам
-    t = (z - (.800 + 1.15 * x)) / np.hypot(1, 1.15); w = (x > .046) & inner
-    K.border(t, x + z, .024, lambda s_, t_: lozenges(s_, t_, .052, .0050), w, .0052)
+    t = (K.v - (.770 + 1.25 * x)) / np.hypot(1, 1.25); w = (x > .046) & inner
+    K.border(t, x + z, .034, lambda s_, t_: lozenges(s_, t_, .080, .0075), w, .0078)
+    K.flat = np.maximum(K.flat, .8 * smooth(.050 - np.abs(t), 0, .012) * w)
     # подол
-    K.border(K.hem - ax, s, half, lambda s_, t_: roundels(s_, t_, .088, .0205), inner, .0052)
+    K.border(K.hem - ax, s, half, lambda s_, t_: roundels(s_, t_, .098, .0225), inner, .0066)
     return K
 
 
@@ -566,8 +564,8 @@ def bake():
     G, k = need('gbuf'), float(need('high')['k'])
     pid = G['pid']; B = need('body')
     P = fig(G['P'].astype(np.float64), 1 / k)
-    h, br, calm, dark = relief(P, pid, G['par'], need('dress'), B)
-    M = bake_maps(G, need('solid')['d'], h, br, calm, lone=need('solid')['body'], ped=pid == PID['ped'], skin=pid == PID['skin'], bright=pid == PID['crook'], hair=np.zeros(len(pid), bool),
+    h, br, calm, dark, flats = relief(P, pid, G['par'], need('dress'), B)
+    M = bake_maps(iron(G, flats), need('solid')['d'], h, br, calm, lone=need('solid')['body'], ped=pid == PID['ped'], skin=pid == PID['skin'], bright=pid == PID['crook'], hair=np.zeros(len(pid), bool),
                   worn=[pid == PID['dress'], pid == PID['cloak']], face=(pid == PID['skin']) & (P[:, 2] > B['j_neck01'][2] + .03), seed=43)
     c, Mb = book_frame(B)                                           # страницы светлее обложки: канал рёбер поднят, как на стёртой кромке
     pages = np.zeros(len(pid), bool); pages[pid == PID['book']] = book_pages((P[pid == PID['book']] - c) @ Mb.T)
@@ -581,7 +579,7 @@ def bake():
     rim = np.isin(pid, [PID['inner'], PID['sleeve']])               # изнанка и кромки рукавов без светлой стёртой каймы: в тёмном камне она белой ниткой
     px[rim, 2] = np.minimum(px[rim, 2], 150)
     d[G['mask']] = px; d = spread(d, G['mask'])
-    return tint({'n': M['n'], 'd': d}, G['mask'], dark * G['hit'])
+    return tint({'n': M['n'], 'd': d}, G['mask'], dark * G['hit'], flats)
 
 
 def arm_weights(P, mov):
