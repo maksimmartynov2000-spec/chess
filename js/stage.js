@@ -1057,7 +1057,7 @@ export class Stage {
 
   step(dt) {
     this.dirty = false;
-    const wall = dt, beat = this.beat, rush = this.hurry ? (this.film ? 40 : 5) : 1; dt *= beat; const real = dt; // wall — настоящее время, real — с учётом скорости боя, dt — ещё и с замедлением в миг удара
+    const wall = dt, beat = this.beat, rush = this.hurry ? (this.film ? 40 : 10) : 1; dt *= beat; const real = dt; // wall — настоящее время, real — с учётом скорости боя, dt — ещё и с замедлением в миг удара
     if (this.slow < .5) { if (rush > 1) this.slow = 9; else { this.slow += dt; dt *= this.slow < .2 ? .14 : lerp(.14, 1, clamp((this.slow - .2) / .3, 0, 1)); } } // замедление в миг удара
     for (const a of [...this.anims]) { a.t = Math.min(1, a.t + (a.cam ? wall * Math.max(1, beat) : dt * rush) / a.sec); a.fn(a.t); if (a.t >= 1) { this.anims.delete(a); a.res(); } if (!a.cam) this.shadows = true; }
     for (const p of [...this.limbs]) this.flush(p); if (this.held) this.sway(wall);
