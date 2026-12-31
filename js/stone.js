@@ -128,15 +128,15 @@ function stone(side, normal, data) {
 // насквозь, а не наклеены; на рёбрах сколы, в углублениях пыль, на выпуклом — потёртая полировка; бронза приглушённая, на рёбрах стёрта до камня.
 // vein — цвет прожилок, vk — их сила, thin — насколько камень просвечивает (белый — чуть-чуть, теплом в полутени)
 const SIDES2 = {
-  w: { stone: 0xd2bf9e, deep: 0x473626, dust: 0xbfae8c, edge: 0xffefd4, gild: 0xa56a20, vein: 0x8d7a66, vk: .55, thin: .26, metal: 0, rough: .70, rim: 0xff9a45, rimK: .24, env: .5, moon: .05, eye: 0xff8a26 },
-  b: { stone: 0x525d6d, deep: 0x090c13, dust: 0x656e72, edge: 0xc6d1de, gild: 0xb8803c, vein: 0xa2afc0, vk: .28, thin: 0, metal: .05, rough: .56, rim: 0xff9238, rimK: .42, moon: .34, env: .9, eye: 0x3fa4ff },
+  w: { stone: 0xd2bf9e, deep: 0x473626, dust: 0xbfae8c, edge: 0xffefd4, gild: 0xa56a20, vein: 0x8d7a66, vk: .27, thin: .26, metal: 0, rough: .70, rim: 0xff9a45, rimK: .24, env: .5, moon: .10, lift: 1.34, eye: 0xff8a26 },
+  b: { stone: 0x525d6d, deep: 0x090c13, dust: 0x656e72, edge: 0xc6d1de, gild: 0xb8803c, vein: 0xa2afc0, vk: .28, thin: 0, metal: .05, rough: .56, rim: 0xff9238, rimK: .42, moon: .62, lift: 1.22, env: .9, eye: 0x3fa4ff },
 };
 
 function stone2(side, normal, data) {
   const c = SIDES2[side];
   const m = new T.MeshStandardMaterial({ color: 0xffffff, normalMap: normal, normalMapType: T.ObjectSpaceNormalMap, roughness: c.rough, metalness: c.metal, envMapIntensity: c.env });
   const u = {
-    tData: { value: data }, cStone: { value: new T.Color(c.stone) }, cDeep: { value: new T.Color(c.deep) }, cDust: { value: new T.Color(c.dust) }, cEdge: { value: new T.Color(c.edge) }, cVein: { value: new T.Color(c.vein) }, uVein: { value: c.vk }, uThin: { value: c.thin }, uMoon: { value: c.moon },
+    tData: { value: data }, cStone: { value: new T.Color(c.stone) }, cDeep: { value: new T.Color(c.deep) }, cDust: { value: new T.Color(c.dust) }, cEdge: { value: new T.Color(c.edge) }, cVein: { value: new T.Color(c.vein) }, uVein: { value: c.vk }, uThin: { value: c.thin }, uMoon: { value: c.moon }, uLift: { value: c.lift },
     cGild: { value: new T.Color(c.gild) }, cRim: { value: new T.Color(c.rim) }, uRim: { value: c.rimK }, uFire: shared.fire, uFireDir: shared.fireDir, uGlow: { value: 0 }, tGrain: shared.grain, uPool: shared.pool, uFine: shared.fine,
     uLive: { value: 0 }, uAng: { value: Array(8).fill(0) }, uJoint: { value: Array.from({ length: 8 }, () => new T.Vector3()) }, uAxis: { value: new Float32Array(32) }, // подвижные части: углы, места и оси суставов
     uEyes: { value: 0 }, uEye: { value: new Float32Array(16).fill(-9) }, uSlit: { value: [1, 1, 1, 1] }, cEye: { value: new T.Color(c.eye) }, // глаза: яркость, места и радиусы, во сколько раз сплющены, цвет
@@ -145,7 +145,7 @@ function stone2(side, normal, data) {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-        varying vec3 vObj; varying vec4 vTurn; varying vec2 vOwn; attribute vec4 bend, bend2; uniform float uLive, uAng[8], uPool; uniform vec3 uJoint[8]; uniform vec4 uAxis[8];\n${POOL}`)
+        varying vec3 vObj; varying vec4 vTurn; varying vec2 vOwn; attribute vec4 bend, bend2; uniform float uLive, uAng[8], uPool, uLift; uniform vec3 uJoint[8]; uniform vec4 uAxis[8];\n${POOL}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vObj = position; vTurn = vec4(0., 0., 0., 1.);
         if (uLive < 0.) vTurn = bend;
@@ -157,7 +157,7 @@ function stone2(side, normal, data) {
         }`)
       .replace('#include <project_vertex>', `#include <project_vertex>
         float own = length(modelMatrix[0].xyz); vOwn.x = abs(own - 1.) > ${(OWN * .6).toFixed(4)} ? .5 : (own - 1.) / ${OWN.toFixed(4)} + .5; // обломок, исчезая, уменьшается — его это не касается
-        vec3 wp = (modelMatrix * vec4(transformed, 1.)).xyz; vOwn.y = mix(1., mix(.80, 1.03, pool(POOL_AT(wp))), uPool);`);
+        vec3 wp = (modelMatrix * vec4(transformed, 1.)).xyz; vOwn.y = mix(1., mix(.84, 1.03, pool(POOL_AT(wp))) * uLift, uPool);   // lift: на доске фигуры чуть светлее своих клеток, иначе белые на белом и чёрные на чёрном сливаются`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vObj; varying vec4 vTurn; varying vec2 vOwn; uniform sampler2D tData, tGrain; uniform vec3 cStone, cDeep, cDust, cEdge, cGild, cRim, cEye, cVein, uFireDir; uniform vec4 uEye[4]; uniform float uRim, uFire, uGlow, uEyes, uSlit[4], uVein, uThin, uMoon, uFine;\n${NOISE}`)
       .replace('#include <color_fragment>', `
@@ -209,8 +209,8 @@ function stone2(side, normal, data) {
         float fr = pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.6);
         totalEmissiveRadiance += cRim * uRim * uFire * fr * saturate(dot(wn, uFireDir) * 1.3 + .12) * cav * smoothstep(.3, .85, cav);   // в складках отсвет факела гаснет: иначе между ними рыжие полосы
         // холодный контровой свет: луна из окна за спиной обводит край, и фигуры одна за другой не слипаются
-        float back = 1. - saturate(dot(normal, normalize(vViewPosition))); back *= back;
-        totalEmissiveRadiance += vec3(.52, .74, 1.) * (uMoon * back * smoothstep(-.35, .6, wn.y) * mix(.35, 1., cav) * (1. - bronze) * vOwn.y);
+        vec3 eye = inverseTransformDirection(normalize(vViewPosition), viewMatrix); float back = 1. - saturate(dot(normal, normalize(vViewPosition)));
+        totalEmissiveRadiance += vec3(.52, .74, 1.) * (uMoon * back * back * back * smoothstep(.05, .85, dot(wn, normalize(vec3(-eye.x, .5, -eye.z)))) * mix(.3, 1., cav) * (1. - bronze) * vOwn.y);
         if (uGlow > 0.) { float dim = 1. - .72 * min(1., uGlow); reflectedLight.directDiffuse *= dim; reflectedLight.indirectDiffuse *= dim; // свет изнутри: камень темнеет, а щели и складки раскаляются
           totalEmissiveRadiance += uGlow * vec3(1., .34, .06) * (.03 + .35 * fr + 3.2 * pow(1. - cav, 1.5) + 1.1 * pit); }
         if (uEyes > 0.) { float e = 0.; for (int i = 0; i < 4; i++) if (uEye[i].w > 0.) { vec3 d = (vObj - uEye[i].xyz) * vec3(1., uSlit[i], 1.); e = max(e, 1. - smoothstep(uEye[i].w * .2, uEye[i].w, length(d))); } // свет в самих глазницах, без ореола
@@ -235,13 +235,13 @@ export function raw(side, crumb) {
         return vec4(fract(id * 7.31 + id.yzx * 3.7), sqrt(d2) - sqrt(d1)); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 face = abs(cross(dFdx(vObj), dFdy(vObj))); vec2 uvb = face.x > max(face.y, face.z) ? vObj.zy : face.y > face.z ? vObj.xz : vObj.xy;
-        vec3 big = texture2D(tGrain, uvb * .9).rgb - .5, fin = texture2D(tGrain, uvb * 3.6 + .3).rgb - .5; float size = ${crumb ? '150.' : '82.'}, px = length(fwidth(vObj)) * size, close = uFine * (1. - smoothstep(.30, .95, px));
+        vec3 wave = texture2D(tGrain, uvb * .34 + .6).rgb - .5, big = texture2D(tGrain, uvb * 1.1).rgb - .5, fin = texture2D(tGrain, uvb * 4.1 + .3).rgb - .5; float size = ${crumb ? '190.' : '125.'}, px = length(fwidth(vObj)) * size, close = uFine * (1. - smoothstep(.30, .95, px));
         vec4 gr = close > 0. ? grains(vObj * size + big * 1.4) : vec4(.5, .5, .5, 1.);
         float seam = close * (1. - smoothstep(.02, .16, gr.w)), glint = close * step(.90, gr.y);
-        diffuseColor.rgb *= (.80 + .55 * big.b + .50 * fin.b) * (1. + close * (.62 * (gr.x - .5) + .22 * glint - .30 * step(gr.z, .10))) * (1. - .42 * seam);
-        vec3 slope = uvb == vObj.zy ? vec3(0., big.g, big.r) : uvb == vObj.xz ? vec3(big.r, 0., big.g) : vec3(big.rg, 0.);`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness - .45 * glint;')
-      .replace('#include <normal_fragment_maps>', 'normal = normalize(normal + normalMatrix * (slope * 1.9 + (gr.xyz - .5) * .95 * close));');
+        diffuseColor.rgb *= (.86 + .70 * wave.b + .45 * big.b + .50 * fin.b) * (1. + close * (.20 * (gr.x - .5) + .16 * glint - .16 * step(gr.z, .10))) * (1. - .20 * seam);
+        vec2 sl = wave.rg * 2.4 + big.rg * 2. + fin.rg * .9; vec3 slope = uvb == vObj.zy ? vec3(0., sl.y, sl.x) : uvb == vObj.xz ? vec3(sl.x, 0., sl.y) : vec3(sl, 0.);`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness - .30 * glint;')
+      .replace('#include <normal_fragment_maps>', 'normal = normalize(normal + normalMatrix * (slope + (gr.xyz - .5) * .27 * close));');
   };
   m.customProgramCacheKey = () => crumb ? 'crumb' : 'raw';
   return m;

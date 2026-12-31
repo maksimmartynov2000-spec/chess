@@ -489,7 +489,7 @@ export function buildHall(scene, tex, renderer) {
     if (uFine > 0.) { vec3 R = vec3(vQ.x, 0., vQ.y) - uFrom; float len = length(R), side = sign(R.z), t = (side * 27. - vQ.y) / R.z, x = abs(vQ.x + R.x * t), y = -R.y * t;
       float win = smoothstep(1., -1., x - 2.9) * smoothstep(-1., 1., y - 1.9) * smoothstep(1., -1., y - 9. + x * x * .42) * (1. - .5 * smoothstep(.5, .1, abs(x - 1.))) * step(0., t);
       vec3 r = vec3(R.x, -R.y, R.z) / len, q = cross(vec3(sign(vQ.x) * 7.4, 2.9, side * 5.6) - vec3(vQ.x, 0., vQ.y), r); float fire = exp(-dot(q, q) * 1.1), g = 1. + R.y / len;
-      totalEmissiveRadiance += (vec3(.06, .085, .135) * win + vec3(.36, .17, .055) * (fire * uFire)) * (min(g * g, .5) * (.35 + .65 * worn) * smoothstep(.86, .99, texture2D(normalMap, vNormalMapUv).b) * SHEEN); }`.replace('SHEEN', '.5'));
+      totalEmissiveRadiance += (vec3(.06, .085, .135) * win + vec3(.21, .11, .045) * (fire * uFire)) * (min(g * g, .5) * (.35 + .65 * worn) * smoothstep(.86, .99, texture2D(normalMap, vNormalMapUv).b) * SHEEN); }`.replace('SHEEN', '.5'));
   board.receiveShadow = true; scene.add(board);
 
   // рамка с золотыми буквами: рисуется целым квадратом, а в видеопамять идут только четыре её планки, одна под другой

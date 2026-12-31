@@ -91,14 +91,14 @@ def board():
     tone, hue = r2.normal(size=(8, 8))[iy, ix], r2.normal(size=(8, 8))[iy, ix]   # плиты из одной каменоломни, но не из одного блока
     # белая клетка нарочно серее и холоднее белых фигур: на светлой они сливаются с доской;
     # чёрная — графит с лёгкой синевой, темнее самих чёрных фигур: на прежней синей клетке их было не видно
-    lt = np.array([.415, .425, .418]) * (1 + .045 * per + .035 * tone + .045 * big + .05 * mid + .055 * fine)[..., None] - veins[..., None] * np.array([.073, .074, .069])
-    dk = np.array([.099, .108, .127]) * (1 + .09 * per + .09 * tone + .10 * big + .10 * mid + .12 * fine)[..., None] + veins[..., None] * np.array([.056, .061, .070])
+    lt = np.array([.357, .365, .361]) * (1 + .045 * per + .035 * tone + .045 * big + .05 * mid + .055 * fine)[..., None] - veins[..., None] * np.array([.063, .064, .060])
+    dk = np.array([.061, .069, .089]) * (1 + .09 * per + .09 * tone + .10 * big + .10 * mid + .12 * fine)[..., None] + veins[..., None] * np.array([.035, .038, .045])
     lt *= 1 + hue[..., None] * np.array([.009, 0, -.012]); dk *= 1 + hue[..., None] * np.array([.02, 0, -.024])
     col = np.where(lightc[..., None], lt, dk)
     col *= (.22 + .78 * groove ** .8)[..., None]
     col *= (1 - .72 * np.exp(-(cr / (w + .4)) ** 2))[..., None]
     col *= (1 - .3 * np.clip(chips * 3, 0, 1))[..., None]
-    fresh = np.where(lightc[..., None], np.array([.335, .33, .315]), np.array([.158, .168, .188])) * (.9 + .08 * mid + .05 * fine)[..., None]
+    fresh = np.where(lightc[..., None], np.array([.340, .336, .322]), np.array([.104, .112, .128])) * (.9 + .08 * mid + .05 * fine)[..., None]
     cut = np.clip(bite * 3, 0, 1)[..., None]; col = col * (1 - cut) + fresh * cut * (1 - .30 * bite[..., None])
     rim = np.clip(1 - np.abs(edge - 9) / 4, 0, 1)
     col *= (1 + .16 * rim)[..., None]
