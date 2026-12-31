@@ -66,8 +66,8 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
     ['Первый запуск', {}, async (h) => {
       await h.until("document.querySelector('#dlgNew').open"); await h.shot('new');
       await h.p.click('.foe[data-id="moh"]'); await h.p.click('#side [data-v="b"]'); await h.p.click('#start');
-      h.ok(await h.until('__app.game.moves.length === 1 && __app.idle'), 'выбрали Деда Моха и тёмных — он сходил первым');
-      h.ok(await h.p.evaluate(() => Math.abs(Math.cos(__app.stage.az) + 1) < 1e-3), 'доска повёрнута к тёмным'); await h.same('статуи на местах'); await h.shot('black');
+      h.ok(await h.until('__app.game.moves.length === 1 && __app.idle'), 'выбрали Деда Моха и чёрных — он сходил первым');
+      h.ok(await h.p.evaluate(() => Math.abs(Math.cos(__app.stage.az) + 1) < 1e-3), 'доска повёрнута к чёрным'); await h.same('статуи на местах'); await h.shot('black');
       const box = await h.p.evaluate(() => { const s = __app.stage, t = document.querySelector('#top').getBoundingClientRect().bottom, b = document.querySelector('#bottom').getBoundingClientRect().top; return ['a1', 'h1', 'a8', 'h8'].map((q) => s.screen(q, 0)).every(([x, y]) => x > 0 && x < innerWidth && y > t && y < b); });
       h.ok(box, 'доска целиком между плашками');
     }],
@@ -80,8 +80,8 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       await h.p.reload(); await h.boot(); await h.pump(); h.ok(await h.moves() === m, 'перезагрузили — партия на месте: ' + m); await h.same('статуи на местах');
     }],
     ['Рокировки', { moves: 'e2e4 e7e5 g1f3 b8c6 f1c4 d7d6 d2d3 c8g4 c1e3 d8d7 b1c3'.split(' '), set: { spin: 'off' } }, async (h) => {
-      await h.p.evaluate(() => { __app.go('e8c8'); }); await h.pump(); h.ok((await h.fen()).startsWith('2kr1bnr/'), 'длинная у тёмных'); await h.same('статуи на местах');
-      await h.p.evaluate(() => __app.stage.look({ az: 0, sec: 0 })); await h.move('e1', 'g1'); await h.pump(); h.ok(/R2Q1RK1 b/.test(await h.fen()), 'короткая у светлых, касанием'); await h.same('статуи на местах');
+      await h.p.evaluate(() => { __app.go('e8c8'); }); await h.pump(); h.ok((await h.fen()).startsWith('2kr1bnr/'), 'длинная у чёрных'); await h.same('статуи на местах');
+      await h.p.evaluate(() => __app.stage.look({ az: 0, sec: 0 })); await h.move('e1', 'g1'); await h.pump(); h.ok(/R2Q1RK1 b/.test(await h.fen()), 'короткая у белых, касанием'); await h.same('статуи на местах');
       h.ok(/0-0-0/.test(await h.text('#moves')) && /Кf3/.test(await h.text('#moves')), 'запись по-русски');
     }],
     ['Взятие, взятие на проходе', { moves: 'e2e4 a7a6 e4e5 d7d5'.split(' '), set: { spin: 'off' } }, async (h) => {
@@ -98,7 +98,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
     }],
     ['Мат', { moves: 'e2e4 e7e5 d1h5 b8c6 f1c4 g8f6'.split(' '), mode: 'bot', bot: 'moh' }, async (h) => {
       await h.p.evaluate(() => { __app.go('h5f7'); }); h.ok(await h.until("document.querySelector('#dlgEnd').open"), 'мат замечен, окно открылось'); h.ok(/Вы победили/.test(await h.text('#hEnd')) && /Мат/.test(await h.text('#endText')), await h.text('#hEnd') + ' ' + await h.text('#endText'));
-      h.ok(await h.p.evaluate(() => !__app.stage.pieces.has('e8')), 'король тёмных рухнул'); await h.pump(); await h.shot('mate');
+      h.ok(await h.p.evaluate(() => !__app.stage.pieces.has('e8')), 'король чёрных рухнул'); await h.pump(); await h.shot('mate');
       h.ok(await h.p.evaluate(() => JSON.parse(localStorage.getItem('app--:score')).moh[0]) === 1, 'победа записана в счёт');
       await h.p.click('#dlgEnd [data-close].sec'); await h.p.click('#undo'); await h.pump(); h.ok((await h.moves()).split(' ').length === 6, 'после мата можно отменить ход'); await h.same('король снова стоит');
     }],
@@ -156,7 +156,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       const size = await h.p.evaluate(() => [...document.querySelectorAll('#figRow button, #figSide button, #figClose')].map((b) => { const r = b.getBoundingClientRect(); return Math.min(r.width, r.height); })); h.ok(size.length === 9 && Math.min(...size) >= 44, `кнопки не мельче пальца (${Math.min(...size)})`);
       for (const [k, n] of [['pawn', 'Пешка'], ['bishop', 'Слон'], ['rook', 'Ладья'], ['queen', 'Ферзь'], ['knight', 'Конь']]) { await h.p.click(`#figRow [data-k="${k}"]`); await step(1); const b = await st(); if (b.name !== n || b.kind !== k) h.ok(false, `вместо «${n}» — «${b.name}»`); }
       await drag([[150, 300], [180, 300], [210, 330]]); let b = await st(); h.ok(b.yaw > Math.PI + .6 && b.pol < 1.4, `палец крутит и наклоняет (${b.yaw.toFixed(2)}, ${b.pol.toFixed(2)})`);
-      await h.p.click('#figSide [data-v="b"]'); a = await st(); h.ok(a.side === 'b' && Math.abs(a.yaw - b.yaw) < .01, 'тёмный камень — поворот тот же');
+      await h.p.click('#figSide [data-v="b"]'); a = await st(); h.ok(a.side === 'b' && Math.abs(a.yaw - b.yaw) < .01, 'чёрный камень — поворот тот же');
       await drag([[180, 300], [100, 220], [20, 140]], [[200, 320], [280, 400], [360, 480]]); await step(3); b = await st(); h.ok(b.zoom > 5.9 && b.far > .9, `щипок приближает до ${b.zoom.toFixed(1)}, внутрь статуи камера не входит (${b.far.toFixed(2)})`);
       const down = (x) => Array.from({ length: 31 }, (_, i) => [x, 300 + i * 3]); await drag(down(130), down(240)); await step(3); a = await st(); h.ok(a.y > b.y + .02 && Math.abs(a.zoom - b.zoom) < .3, 'два пальца сдвигают взгляд вдоль статуи');
       const tap = () => drag([[190, 240]]); await tap(); await tap(); await step(); a = await st(); h.ok(a.zoom === 1, 'двойное касание — обратно, целиком'); await tap(); await tap(); await step(); a = await st(); h.ok(a.zoom > 3 && a.y > 0, 'ещё раз — крупно туда, куда показали'); await h.shot('figs-near');
@@ -252,24 +252,70 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
         const near = { p: ['e4', 'd5'], n: ['c3', 'd5'], b: ['e4', 'd5'], r: ['d4', 'd5'], q: ['d4', 'd5'], k: ['e4', 'd5'] }, far = { p: ['d5', 'e4'], n: ['d5', 'e3'], b: ['h8', 'a1'], r: ['h4', 'a4'], q: ['a1', 'h8'], k: ['d5', 'd4'] };
         for (const A of who) for (const [i, V] of [...'pnbrq'].entries()) for (const [from, to] of opt.one ? [near[A]] : [near[A], far[A]]) {
           if (opt.one && i) continue; const side = (i + (from === near[A][0] ? 0 : 1)) % 2 ? 'b' : 'w', o = side === 'w' ? 'b' : 'w', re = s.reach; s.setPosition({ [from]: side + A, [to]: o + V }, true); if (!opt.short) s.shown = -1e9; else s.shown = performance.now();
-          const p = s.pieces.get(from), v = s.pieces.get(to), r = { id: `${A}${V} ${from}${to}`, a: 0, b: 0, face: 0, t: 0, hit: null }; let done = false, cut = false;
+          const p = s.pieces.get(from), v = s.pieces.get(to), r = { id: `${A}${V} ${from}${to}`, a: 0, b: 0, face: 0, t: 0, hit: null }, sh = s.shatter, deg = (x, d) => { const h = Math.atan2(-d.x, -d.z) - x.face - x.turn - (x.K.bend.fwd || 0); return Math.abs(Math.atan2(Math.sin(h), Math.cos(h))) * 57.3; }; let done = false, cut = false, air = null;
+          s.shatter = function (...a) { const d = a[1], c = p.g.position, g = v.g.position; r.mine = deg(p, d); r.its = deg(v, { x: c.x - g.x, z: c.z - g.z }); return sh.apply(this, a); }; // куда обе стоят в миг удара
           s.reach = function (...a) { const w = re.apply(this, a); r.hit = w.hit; r.d = w.d; return w; }; s.play({ from, to, capture: to }).then(() => { done = true; }); await new Promise((q) => setTimeout(q));
           for (; r.t < 12 && !(done && !s.film); r.t += 1 / 30) {
-            s.step(1 / 30); const L = s.film && s.film.look, big = !!L && !L.wake; r.a = Math.max(r.a, eyes(p)); if (!v.gone) r.b = Math.max(r.b, eyes(v)); if (big) { r.face += 1 / 30; const m = s.film.look.tgt, g = v.g.position; r.on = Math.hypot(m.x - g.x, m.z - g.z) < .5 && m.y > v.K.height * .6; r.lit = eyes(v); r.clear = !s.film.p.g.visible || r.clear; }
+            s.step(1 / 30); if (A === 'n' && air === null && p.g.position.y > .08) air = p.turn; const L = s.film && s.film.look, big = !!L && !L.wake; r.a = Math.max(r.a, eyes(p)); if (!v.gone) r.b = Math.max(r.b, eyes(v)); if (big) { r.face += 1 / 30; const m = s.film.look.tgt, g = v.g.position; r.on = Math.hypot(m.x - g.x, m.z - g.z) < .5 && m.y > v.K.height * .6; r.lit = eyes(v); r.clear = !s.film.p.g.visible || r.clear; }
             // finish бросает ход, его обещание не исполнится
             if (big && opt.stop && !cut && r.face > .2) { cut = true; if (opt.stop === 'skip') s.skip(); else { s.finish(); done = true; } } await new Promise((q) => setTimeout(q));
           }
-          s.reach = re; s.hurry = false; r.back = [...s.all].every((x) => x.mesh.geometry === x.K.body && x.g.visible && !x.life && !x.ang) && !s.limbs.size; for (let k = 0; k < 60; k++) s.step(1 / 20); out.push(r);
+          s.reach = re; s.shatter = sh; s.hurry = false; r.air = air === null ? 0 : Math.abs(air); r.still = p.turn === 0 && s.brushed.size === 0; r.back = [...s.all].every((x) => x.mesh.geometry === x.K.body && x.g.visible && !x.life && !x.ang) && !s.limbs.size; for (let k = 0; k < 60; k++) s.step(1 / 20); out.push(r);
         }
         s.still = false; s.setPosition(home, true); return out;
       }, [who, opt]);
       const all = await shows(), no = (f) => all.filter((r) => !f(r)).map((r) => r.id).join(', '), say = (t, f) => { const x = no(f); h.ok(!x, t + (x ? ' — кроме ' + x : '')); };
       say(`${all.length} взятий: проснулись обе`, (r) => r.a === 1 && r.b === 1); say('лицо жертвы крупно полсекунды, глаза горят', (r) => r.face > .4 && r.face < .65 && r.on && r.lit === 1); say('оружие достаёт до камня', (r) => r.hit || r.d < .11);
+      say(`стоят лицом друг к другу: нападающий мимо не больше чем на ${Math.max(...all.map((r) => r.mine)).toFixed(0)}°, жертва — на ${Math.max(...all.map((r) => r.its)).toFixed(0)}°`, (r) => r.mine < 3 && r.its < 45); say('после удара — в обычное положение', (r) => r.still); if (who.includes('n')) h.ok(all.filter((r) => r.id[0] === 'n').every((r) => r.air > .05), 'рыцарь повернулся до прыжка');
       const long = all.reduce((x, r) => (r.t > x.t ? r : x)); h.ok(long.t <= 6, `самый долгий показ ${long.t.toFixed(2)} с (${long.id})`); say('после показа все застыли', (r) => r.back);
       for (const [stop, t] of [['skip', 'коснулись на крупном плане — показ сразу закончился'], ['off', 'прервали на крупном плане — нападающий снова виден']]) { const x = await shows({ one: true, stop }); h.ok(x.every((r) => r.back && r.t < 3.2 && r.face < .4), `${t}: ${x.map((r) => r.t.toFixed(1)).join(', ')} с`); }
       const q = await shows({ one: true, short: true }); h.ok(q.every((r) => r.face === 0 && r.a === 1 && r.t < 3.5 && r.back), `ответный показ короткий и без крупного плана: ${q.map((r) => r.t.toFixed(1)).join(', ')} с`);
       const w = await shows({ one: true, still: true }); h.ok(w.every((r) => r.a === 0 && r.b === 0 && r.face === 0 && r.back), '«Уменьшение движения» — никто не оживает'); await h.same('статуи на местах');
     }]),
+    ...[['bk', 'слон и король'], ['n', 'рыцарь'], ['prq', 'пешка, ладья, королева']].map(([who, names]) => ['не задевает соседей: ' + names, { moves: [], set: { spin: 'off', kino: 'hits' } }, async (h) => {
+      // жертва и нападающий тесно окружены пешками; в каждом кадре — вершины нападающего: какие ушли внутрь соседа, то есть под его ближайшую вершину против её нормали. С кино и без него. Растворившиеся не в счёт.
+      // Подставки — кругами: по диагонали между двумя статуями проход на сантиметр уже их, поэтому допуск 0,03
+      const bad = await h.p.evaluate(async (who) => {
+        const s = __app.stage, home = Object.fromEntries([...s.pieces].map(([q, p]) => [q, p.id])), V3 = s.camera.position.constructor, o = new V3(), nn = new V3(), out = [], F = 'abcdefgh', key = () => `${Math.floor(o.x * 20)},${Math.floor(o.y * 20)},${Math.floor(o.z * 20)}`;
+        const all = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]], D = { p: [[1, 1], [-1, 1]], n: [[1, 2], [2, 1], [2, -1], [1, -2], [-1, -2], [-2, -1], [-2, 1], [-1, 2]], r: all.filter(([x, y]) => !(x * y)), b: all.filter(([x, y]) => x * y) };
+        for (const film of [true, false]) for (const A of who) for (const [dx, dz] of D[A] || all) {
+          s.still = !film; const v = [3, 4], a = [3 - dx, 4 - dz], sq = ([x, y]) => F[x] + (y + 1), map = { [sq(a)]: 'w' + A, [sq(v)]: 'bp' }, N = [], grid = new Map(), hits = {};
+          for (const [cx, cy] of [v, a]) for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) { const k = sq([cx + i, cy + j]); if (!map[k]) { map[k] = 'bp'; N.push(k); } }
+          s.setPosition(map, true); s.shown = -1e9; const P = s.pieces.get(sq(a)); let done = false;
+          for (const k of N) { const q = s.pieces.get(k), { position: B, normal: N3 } = q.K.body.attributes; q.g.updateMatrixWorld(); for (let i = 0; i < q.K.n; i++) { nn.fromBufferAttribute(N3, i).transformDirection(q.g.matrixWorld); q.g.localToWorld(o.fromBufferAttribute(B, i)); const c = key(); if (!grid.has(c)) grid.set(c, []); grid.get(c).push([k, o.x, o.y, o.z, nn.x, nn.y, nn.z]); } }
+          s.play({ from: sq(a), to: sq(v), capture: sq(v) }).then(() => { done = true; }); await new Promise((q) => setTimeout(q));
+          for (let t = 0; t < 10 && !(done && !s.film); t += 1 / 20) {
+            s.step(1 / 20); P.g.updateMatrixWorld(); const pos = s.shape(P.K, P.ang || P.K.bend.J.map(() => 0), 0, P.K.n, 2, new Float32Array(Math.ceil(P.K.n / 2) * 3), 0), n = {};
+            for (let i = 0; i < pos.length; i += 3) { P.g.localToWorld(o.fromArray(pos, i)); if (o.y < P.g.position.y + .14) continue; const c = grid.get(key()); if (!c) continue; let b = null, m = 1; for (const w of c) { const d = (o.x - w[1]) ** 2 + (o.y - w[2]) ** 2 + (o.z - w[3]) ** 2; if (d < m) { m = d; b = w; } } if ((o.x - b[1]) * b[4] + (o.y - b[2]) * b[5] + (o.z - b[3]) * b[6] < -.004 && !s.brushed.has(s.pieces.get(b[0]))) n[b[0]] = (n[b[0]] || 0) + 1; } for (const k in n) if (n[k] > 3) hits[k] = Math.max(hits[k] || 0, n[k]);
+            for (const k of N) { const q = s.pieces.get(k), g = P.g.position, d = P.K.radius + q.K.radius - Math.hypot(g.x - q.g.position.x, g.z - q.g.position.z); if (d > .03 && g.y < .14 && !s.brushed.has(q)) hits[k + ' подставка'] = +d.toFixed(2); } await new Promise((q) => setTimeout(q));
+          }
+          for (const k in hits) out.push(`${A} ${sq(a)}${sq(v)}${film ? '' : ' без кино'}: ${k}, ${hits[k]}`); if ([...s.all].some((x) => !x.g.visible || !x.mesh.visible || x.veil)) out.push(`${A} ${sq(a)}${sq(v)}: сосед не вернулся`); for (let i = 0; i < 40; i++) s.step(1 / 20);
+        }
+        s.still = true; s.setPosition(home, true); return out;
+      }, who); h.ok(!bad.length, 'с кино и без него ни оружие, ни постамент не проходят сквозь соседние статуи' + (bad.length ? ' — ' + bad.join('; ') : '')); await h.same('статуи на местах');
+    }]),
+    ['треугольники на показах взятия', { moves: [], set: { spin: 'off', kino: 'hits' } }, async (h) => {
+      // вся расстановка на доске, пара посередине; тяжелее всего — сразу после удара и когда камера уже вернулась к доске, а обломки ещё лежат. Последняя пара: взяли и тут же взяли в ответ
+      const r = await h.p.evaluate(async () => {
+        const s = __app.stage, R = s.renderer, dens = s.density, pr = R.getPixelRatio(), home = Object.fromEntries([...s.pieces].map(([q, p]) => [q, p.id])), out = [];
+        s.still = false; s.density = () => {}; R.setPixelRatio(.1); R.setSize(s.w, s.h, false);
+        for (const [A, V, back] of ['rp', 'bn', 'nb', 'qr', 'pq', 'bk', 'nbr']) {
+          const map = { ...home }, take = (id) => { const q = Object.keys(map).find((k) => map[k] === id); delete map[q]; }; take('w' + A); take('b' + V); const a = A === 'n' ? 'c3' : 'e4', v = 'd5'; if (back) { take('b' + back); map.d6 = 'b' + back; } map[a] = 'w' + A; map[v] = 'b' + V; s.setPosition(map, true); s.shown = -1e9;
+          let top = 0, hits = 0; const sh = s.shatter; s.shatter = function (...x) { hits++; return sh.apply(this, x); };
+          for (const m of [{ from: a, to: v, capture: v }, back && { from: 'd6', to: v, capture: v }]) { if (!m) continue; let done = false; s.play(m).then(() => { done = true; }); await new Promise((q) => setTimeout(q)); for (let i = 0; i < 300 && !(done && !s.film); i++) { s.step(1 / 30); if (hits && i % 5 === 0) { s.shadows = true; shot(); top = Math.max(top, R.info.render.triangles); } await new Promise((q) => setTimeout(q)); } }
+          s.shatter = sh; for (let i = 0; i < 60; i++) s.step(1 / 20); out.push([A + '×' + V + (back ? ', ' + back + '×' + A : ''), Math.round(top / 1000), hits]);
+        }
+        s.still = true; s.density = dens; R.setPixelRatio(pr); R.setSize(s.w, s.h, false); s.setPosition(home, true); return out;
+      });
+      h.ok(r.every((x) => x[2] === (x[0].includes(',') ? 2 : 1) && x[1] > 100 && x[1] <= 520), 'не больше 520 тысяч вместе с тенями: ' + r.map((x) => `${x[0]} — ${x[1]}`).join(', ')); await h.same('статуи на местах');
+    }],
+    ['белые и чёрные', { moves: ['e2e4'], set: { spin: 'off' } }, async (h) => {
+      const names = await h.p.evaluate(() => [document.querySelector('#side [data-v="w"]'), document.querySelector('#side [data-v="b"]'), document.querySelector('#figSide [data-v="w"]'), document.querySelector('#figSide [data-v="b"]'), document.querySelector('#status')].map((x) => x.textContent.trim()).join(' / '));
+      h.ok(names === 'Белые / Чёрные / Белые / Чёрные / Ход: чёрные', 'выбор стороны, просмотр, чей ход: ' + names);
+      const old = await h.p.evaluate(() => { __app.openFigs(); const t = document.documentElement.outerHTML.replace(/<!--[\s\S]*?-->/g, '').replace(/<style[\s\S]*?<\/style>/g, '').replace(/<script[\s\S]*?<\/script>/g, ''); __app.closeFigs(); return (t.match(/[^\s<>"]*(светл|т[её]мн)(ы[ейхм]|ая|ой|ую)[^\s<>"]*/gi) || []).join(', '); });
+      const src = ['js/app.js', 'js/viewer.js', 'js/bots.js', 'index.html'].map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/<!--[\s\S]*?-->|\/\*[\s\S]*?\*\//g, '').replace(/(^|[\s;{}])\/\/.*$/gm, '')).join('\n').match(/(светл|т[её]мн)ы[ехм]/gi);
+      h.ok(!old && !src, 'прежних названий сторон не осталось' + (old || src ? ` — ${old} ${src}` : ''));
+    }],
     ['удар у каждой фигуры свой', { moves: ['e2e4', 'd7d5'], set: { spin: 'off', kino: 'off' } }, async (h) => {
       // все шесть фигур бьют по очереди: рука поднялась, оружие дошло до камня (так и летят обломки), потом всё вернулось на место
       const hit = (mv) => h.p.evaluate(async (mv) => {

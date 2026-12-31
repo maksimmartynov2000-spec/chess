@@ -8,7 +8,7 @@ import { LETTER } from './stone.js';
 import { Viewer, FIGURES } from './viewer.js';
 
 const M = window.magic, { store, $, toast } = M;
-const NAME = { w: 'Светлые', b: 'Тёмные' }, RU = { p: '', n: 'К', b: 'С', r: 'Л', q: 'Ф', k: 'Кр' }, VAL = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+const NAME = { w: 'Белые', b: 'Чёрные' }, RU = { p: '', n: 'К', b: 'С', r: 'Л', q: 'Ф', k: 'Кр' }, VAL = { p: 1, n: 3, b: 3, r: 5, q: 9 };
 const FACE = { fitil: 'pawn', moh: 'bishop', garda: 'knight', obsidian: 'king' };
 const other = (c) => (c === 'w' ? 'b' : 'w');
 const calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -62,7 +62,7 @@ function render() {
   $('#foeInfo').textContent = !friend && thinking && !end ? 'думает…' : friend ? (turn === foe && !end ? 'сейчас их ход' : 'ждут') : bot().title;
   const check = !end && chess.isCheck();
   $('#status').textContent = end ? won(result()) : friend ? `Ход: ${NAME[turn].toLowerCase()}` + (check ? ' — шах!' : '') : turn === game.me ? (check ? 'Вам шах! Ваш ход' : 'Ваш ход') : `Ходит ${bot().name}`;
-  $('#myInfo').textContent = friend ? 'Партия вдвоём' : `Вы играете за ${me === 'w' ? 'светлых' : 'тёмных'}`;
+  $('#myInfo').textContent = friend ? 'Партия вдвоём' : `Вы играете за ${me === 'w' ? 'белых' : 'чёрных'}`;
   const sum = material();
   for (const [id, c] of [['#foeWon', foe], ['#myWon', me]]) { const t = taken(c), adv = (c === 'w' ? 1 : -1) * sum; $(id).className = 'won ' + t.foe; $(id).innerHTML = t.got.map((k, i) => `<s${k === t.got[i - 1] ? '' : ' class="g"'}>${svg(LETTER[k])}</s>`).join('') + (adv > 0 ? `<i>+${adv}</i>` : ''); }
   const h = chess.history({ verbose: true }); let s = '';

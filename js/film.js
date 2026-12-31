@@ -7,10 +7,10 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + 
 const near = (a, b) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)); // угол b, ближайший к a
 const ray = (pol, az, to) => to.set(-Math.sin(pol) * Math.sin(az), -Math.cos(pol), -Math.sin(pol) * Math.cos(az)); // куда смотрит камера
 
-// Ракурс взятия — навстречу удару: видно лицо нападающего, жертва — вполоборота на переднем плане.
-// off — поворот от направления удара (0 — из-за спины нападающего), внутри этих пределов камера сама ищет, где пару ничто не закрывает.
-// side — то же, когда жертва намного выше: иначе она закроет удар. pol — наклон (1,57 — вровень с доской), wide — запас кадра, turn — медленный доворот за время показа
-export const SHOT = { off: [2.1, 2.7], side: [1.6, 2.1], pol: 1.41, wide: 1.05, turn: .1 };
+// Ракурс взятия — сбоку: статуи стоят лицом друг к другу, и видны и замах нападающего, и лицо жертвы.
+// off — поворот от направления удара (0 — из-за спины нападающего, 1,57 — ровно сбоку), внутри этих пределов камера сама ищет, где пару ничто не закрывает.
+// pol — наклон (1,57 — вровень с доской), wide — запас кадра, turn — медленный доворот за время показа
+export const SHOT = { off: [1.25, 1.8], pol: 1.41, wide: 1, turn: .1 };
 
 const FACE = 28; // угол зрения на крупном плане
 const CUT = 1.6; // дальше такого поворота (около 90°) камера не летит, а меняет кадр через короткое затемнение
@@ -28,14 +28,14 @@ export class Film {
       this.shot = { az: v.az + side * .22, pol: Math.max(v.pol, 1.22), turn: side * .1 };
       this.size = lerp(2.4, 3.7, this.tall); this.low = lerp(.08, .17, this.tall);
     } else {
-      // центр кадра ближе к жертве: она на переднем плане и крупнее, в её сторону летят обломки
+      // центр кадра — посередине между ними, чуть ближе к жертве: в её сторону летят обломки
       const d = o.v.g.position.clone().sub(o.stand).setY(0).normalize(), face = Math.atan2(-d.x, -d.z);
-      this.mid = o.stand.clone().lerp(o.v.g.position, .6); this.top = Math.max(o.p.K.height, o.v.K.height) * (o.p.kind === 'n' || o.p.K.bend ? 1.15 : 1); this.mid.y = this.top * .46;
+      this.mid = o.stand.clone().lerp(o.v.g.position, .53); this.top = Math.max(o.p.K.height, o.v.K.height) * (o.p.kind === 'n' || o.p.K.bend ? 1.15 : 1); this.mid.y = this.top * .46;
       this.low = lerp(.04, .05, this.tall);
       let best = null;
       // m = 1 — справа от нападающего, view — с какой стороны виднее его рука
       for (const m of [1, -1]) for (const e of [0, .25, .5, .75, 1]) {
-        const off = lerp(...(o.off || (o.v.K.height > o.p.K.height + .3 ? SHOT.side : SHOT.off)), e) * m, shot = { az: face + off, pol: SHOT.pol, turn: SHOT.turn * m }, size = this.frame(shot.az) * SHOT.wide, far = Math.abs(near(stage.az, shot.az) - stage.az);
+        const off = lerp(...(o.off || SHOT.off), e) * m, shot = { az: face + off, pol: SHOT.pol, turn: SHOT.turn * m }, size = this.frame(shot.az) * SHOT.wide, far = Math.abs(near(stage.az, shot.az) - stage.az);
         const cost = this.rate(shot, size) + this.cover(off) + (o.p.K.bend && m !== o.view ? 2 : 0) + .5 * far + (far > CUT ? .5 : 0) + Math.random() * .35; // чуть случайности, чтобы стороны менялись
         if (!best || cost < best.cost) best = { cost, far, shot, size };
       }
@@ -86,7 +86,7 @@ export class Film {
 
   // Пробуждение отдельным кадром, лицом к зрителю: heading — куда стоит нападающий, дальше склейка на общий кадр
   wake({ p, a, v, heading: head }) {
-    const to = clamp(near(0, Math.atan2(a.x - v.g.position.x, a.z - v.g.position.z) - head), -.7, .7), knight = p.kind === 'n', size = Math.max(lerp(.66, .62, this.tall) * p.K.height / 1.5, knight ? .40 / this.asp : 0); let best = null; // рыцарь с конём шире остальных
+    const to = clamp(near(0, Math.atan2(a.x - v.g.position.x, a.z - v.g.position.z) - head), -.7, .7), knight = p.kind === 'n', size = Math.max(lerp(.66, .62, this.tall) * p.K.height / 1.5, knight ? .43 / this.asp : 0); let best = null; // рыцарь с конём шире остальных
     for (const e of knight ? [.3, .5, .7, .9] : [.3, -.3, .5, -.5]) {
       const az = head + Math.PI + to * .5 + e, tgt = a.clone().setY(p.K.height * (knight ? .66 : .72)), C = new V3(Math.sin(az), 0, Math.cos(az)).multiplyScalar(size / Math.tan(this.fov * Math.PI / 360)).add(tgt); let cost = Math.abs(to * .5 + e) + (knight ? 2 * clamp(.3 - to * .5 - e, 0, 1) : e < 0 ? .5 : 0) + Math.random() * .2; // оружие у всех справа: слева оно не закрывает лица
       for (const q of this.stage.all) if (q !== p && this.hides(q, C, tgt, tgt)) cost += q === v ? 2 : .3;
@@ -108,7 +108,7 @@ export class Film {
     }
     this.look = { az: best.az, turn: best.turn, size, tgt: at.clone(), t: 0, fov: FACE, sec: .5 }; this.p.g.visible = best.clear; this.veil(9);
   }
-  back() { if (!this.look) return; this.look = null; this.p.g.visible = true; this.veil(9); }
+  back() { if (!this.look) return; if (!this.look.wake && this.p.kind === 'n') { this.met = true; this.tgt.copy(this.mid); } this.look = null; this.p.g.visible = true; this.veil(9); }
 
   stop(fast) { this.back(); this.goal = 0; if (fast) this.out = Math.min(this.out, .28); }
   done() { return new Promise((r) => { if (this.over) r(); else this.ends.push(r); }); }
@@ -120,10 +120,10 @@ export class Film {
     else this.fade = Math.max(0, this.fade - dt / .26);
     const P = this.p.g.position, want = this.want || (this.want = new V3());
     if (this.quiet) want.copy(P).setY(.55);
-    else { const c = clamp(1 - Math.hypot(P.x - this.stand.x, P.z - this.stand.z) / 3.2, 0, 1); want.copy(P).setY(this.mid.y).lerp(this.mid, ease(c)); }
+    else { const hop = this.p.kind === 'n', c = this.met ? 1 : clamp(1 - Math.hypot(P.x - this.stand.x, P.z - this.stand.z) / (hop ? 1.7 : 3.2), 0, 1); want.copy(P).setY(this.mid.y + (hop ? P.y * .6 : 0)).lerp(this.mid, ease(c)); } // за рыцарем камера следит на взлёте, после лица жертвы — сразу на обоих
     if (this.near !== this.close) this.near = this.close + (this.near - this.close) * Math.exp(-dt * 3.2);
     if (this.near > .001) want.lerp((this.head || (this.head = new V3())).copy(P).setY(this.p.K.height * .70), ease(this.near));
-    this.tgt.lerp(want, 1 - Math.exp(-dt * 7));
+    this.tgt.lerp(want, 1 - Math.exp(-dt * (this.quiet ? 7 : lerp(7, 18, clamp(Math.hypot(P.x - this.stand.x, P.z - this.stand.z) / 2, 0, 1))))); // далеко идёт быстро — камера не отстаёт
     this.veil(dt);
     if (this.k === 0 && !this.goal && !this.fade) { this.over = true; for (const q of this.stage.all) this.stage.unveil(q); this.ends.forEach((r) => r()); }
   }
@@ -133,7 +133,7 @@ export class Film {
     const s = this.stage, C = dt > 1 ? this.eye() : s.camera.position, L = this.look, on = !this.quiet && this.goal && this.k > .5;
     for (const q of s.all) {
       if (q === this.p || q === this.v) continue;
-      const h = on ? this.hides(q, C, L ? L.tgt : this.p.g.position, L ? L.tgt : this.v.gone || this.v.g.position) : 0, to = h ? 0 : 1, was = q.seen === undefined ? 1 : q.seen;
+      const h = on ? s.brushed.has(q) || this.hides(q, C, L ? L.tgt : this.p.g.position, L ? L.tgt : this.v.gone || this.v.g.position) : 0, to = h ? 0 : 1, was = q.seen === undefined ? 1 : q.seen;
       if (was === to) continue;
       s.dim(q, clamp(was + Math.sign(to - was) * dt / .22, Math.min(was, to), Math.max(was, to)));
     }
@@ -144,9 +144,12 @@ export class Film {
     const m = this.mix({ az: this.shot.az, pol: this.shot.pol, fov: this.fov, d: 1, sx: 0, sy: 0 }); return new V3(Math.sin(m.pol) * Math.sin(m.az), Math.cos(m.pol), Math.sin(m.pol) * Math.cos(m.az)).multiplyScalar(m.d).add(m.tgt);
   }
 
+  // Рыцарь просыпается и тут же поворачивается: кадр ведёт за мордой коня, иначе она уходит за край
+  nose(tgt, L) { const p = this.p; if (!L.wake || p.kind !== 'n') return tgt; const h = p.face + p.turn + p.K.bend.fwd; tgt.x -= Math.sin(h) * .17; tgt.z -= Math.cos(h) * .17; return tgt; }
+
   // Смешать обычный вид с кадром показа. v — обычный: { az, pol, d, fov, sx, sy }
   mix(v) {
-    if (this.look && this.k === 1) { const L = this.look, u = L.t / L.sec, size = L.size * lerp(1.06, .94, Math.min(u, 1.3)); return { az: L.az + L.turn * u, pol: 1.5, fov: L.fov, d: size / Math.tan(L.fov * Math.PI / 360), sx: 0, sy: 0, tgt: this.dir.copy(L.tgt), k: 1 }; }
+    if (this.look && this.k === 1) { const L = this.look, u = L.t / L.sec, size = L.size * lerp(1.06, .94, Math.min(u, 1.3)); return { az: L.az + L.turn * u, pol: 1.5, fov: L.fov, d: size / Math.tan(L.fov * Math.PI / 360), sx: 0, sy: 0, tgt: this.nose(this.dir.copy(L.tgt), L), k: 1 }; }
     const k = ease(this.k), kp = this.quiet ? k : ease(clamp((this.k - .4) / .6, 0, 1)), s = this.shot, // к доске опускается в самом конце: до того летит выше фигур
       u = 1 - Math.exp(-this.t * .5), size = this.size * lerp(1.12, .95, u) * lerp(1, .52, ease(this.near)), tan = (f) => Math.tan(f * Math.PI / 360);
     const fov = lerp(v.fov, this.fov, k), H = Math.exp(lerp(Math.log(v.d * tan(v.fov)), Math.log(size), k)), az = near(v.az, s.az + s.turn * u);
