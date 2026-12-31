@@ -168,13 +168,13 @@ export class Stage {
   // Цифры рядов на стоящем телефоне: кайма с ними уходит за край экрана, поэтому они в углах крайних клеток. on — нужны, white — смотрят белые
   coords(on, white) {
     if (!this.nums) {
-      const pos = [], uv = [], idx = [], S = .12; for (let v = 0; v < 2; v++) for (let i = 0; i < 8; i++) {
-        const s = v ? -1 : 1, x = -3.86 * s, z = (i - 3.5 - .36) * s, b = pos.length / 3, k = v ? i : 7 - i; // сверху вниз с места игрока: у белых 8…1, у чёрных 1…8
+      const pos = [], uv = [], idx = [], S = .165; for (let v = 0; v < 2; v++) for (let i = 0; i < 8; i++) {
+        const s = v ? -1 : 1, x = -3.83 * s, z = (i - 3.5 - .33) * s, b = pos.length / 3, k = v ? i : 7 - i; // сверху вниз с места игрока: у белых 8…1, у чёрных 1…8
         for (const [a, c] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { pos.push(x + a * S * s, .006, z + c * S * s); uv.push((k + (a + 1) / 2) / 8, 1 - ((v ? 1 - (k & 1) : k & 1) + (c + 1) / 2) / 2); } idx.push(b, b + 2, b + 1, b, b + 3, b + 2);
       }
       const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
-      const c = document.createElement('canvas'); c.width = 512; c.height = 128; const x = c.getContext('2d'); x.font = '700 58px Georgia, "Times New Roman", serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
-      for (let r = 0; r < 2; r++) for (let i = 0; i < 8; i++) { x.fillStyle = r ? '#3d2c12' : '#e6bd78'; x.fillText(String(i + 1), i * 64 + 32, r * 64 + 35); }
+      const c = document.createElement('canvas'); c.width = 512; c.height = 128; const x = c.getContext('2d'); x.font = '700 60px Georgia, "Times New Roman", serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+      for (let r = 0; r < 2; r++) for (let i = 0; i < 8; i++) { const X = i * 64 + 32, Y = r * 64 + 35; x.lineWidth = 7; x.lineJoin = 'round'; x.strokeStyle = r ? 'rgba(236,228,210,.75)' : 'rgba(6,10,26,.85)'; x.strokeText(String(i + 1), X, Y); x.fillStyle = r ? '#2b1d08' : '#ffdf9e'; x.fillText(String(i + 1), X, Y); } // обводка: читается и на прожилке, и на тени
       const map = new T.CanvasTexture(c); map.colorSpace = T.SRGBColorSpace; map.anisotropy = 4;
       this.nums = new T.Mesh(g, new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false, fog: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })); this.nums.renderOrder = 1; this.scene.add(this.nums);
     }
@@ -262,7 +262,7 @@ export class Stage {
   emit(what, p, a = 1, vol = 1) { if (this.hurry && !SHORT.has(what)) return; this.sound(what, p.kind, LONG.has(what) ? a / this.beat : a, vol, clamp(EAR.copy(p.g.position).project(this.camera).x, -1, 1) * .55, p.side); }
   // Прервать ход: незаконченные движения бросаем (их обещания не исполнятся), а порядок на доске наведёт setPosition
   finish() {
-    for (const a of [...this.anims]) if (!a.cam) this.anims.delete(a);
+    for (const a of [...this.anims]) if (!a.cam) this.anims.delete(a); // и фигура в руке: дальше она встанет на свою клетку
     for (const d of [...this.debris]) d.kill();
     this.held = null; this.aim.visible = false; for (const p of this.all) p.air = false;
     for (const q of this.brushed || []) this.unveil(q); this.brushed = new Set(); this.flash.visible = false; this.hurry = false; this.sel = null; this.slow = 9; if (this.film) this.film.stop(true); this.sound('cut');
@@ -277,11 +277,12 @@ export class Stage {
   shoot(o) {
     if (this.still || this.effects === 'off' || !(this.kino === 'all' || (this.kino === 'hits' && !o.quiet))) return null;
     if (this.film) this.unroll();
-    o.short = !o.quiet && performance.now() - this.shown < 5000; // взяли в ответ сразу же — второй показ короче
+    o.short = !o.quiet && !o.solo && this.kino !== 'all' && (!!this.minor || performance.now() - this.shown < 5000); // рядовое взятие (решает игра: weighty в js/app.js) или ответ сразу же — короткий показ; «Всегда» — всё целиком
     return (this.film = new Film(this, o));
   }
   unroll() { const f = this.film; this.film = null; if (f) { f.back(); f.rest(); f.over = true; for (const q of this.all) this.unveil(q); f.ends.forEach((r) => r()); } this.dark(0); this.onFilm(0); }
   dark(k) { if (k !== this.darkK) { this.darkK = k; this.canvas.style.opacity = k ? 1 - k : ''; } } // затемнение на смене кадра
+  calm() { return this.film && !this.film.hold ? this.film.done() : Promise.resolve(); } // камера вернулась в обычный вид
   skip() { this.hurry = true; this.sound('cut'); if (this.film) this.film.stop(true); this.wake(); } // коснулись во время показа — сразу к концу
   dim(p, k) { // прозрачная статуя: свой материал только на время показа
     if (k >= 1) return this.unveil(p);
@@ -300,13 +301,13 @@ export class Stage {
   get moving() { return !!this.film || !!this.held || this.debris.size > 0 || [...this.anims].some((a) => !a.cam); }
   // Скорость ходов и боёв из настроек; в просмотре фигур и на заставке — всегда обычная
   get beat() { return this.show || this.lens ? 1 : this.tempo; }
-  get rate() { return this.film ? (this.film.short ? 1.7 : 1) : this.effects === 'fast' ? 1.9 : 1; }
+  get rate() { return this.film ? (this.film.short ? 1.9 : 1) : this.effects === 'fast' ? 1.9 : 1; }
 
   // ---------- ход ----------
   // m: { from, to, capture: клетка сбитой фигуры или null, promo: 'q' или null, rook: [откуда, куда] или null }
   async play(m) {
     const p = this.pieces.get(m.from); if (!p) return;
-    this.drop_(); const air = p.air; p.air = false;
+    this.drop_(); this.minor = !!m.minor; const air = p.air; p.air = false;
     const a = at(m.from), b = at(m.to), victim = m.capture ? this.pieces.get(m.capture) : null, hop = p.kind === 'n';
     this.pieces.delete(m.from); if (victim) this.pieces.delete(m.capture);
     p.sq = m.to; this.pieces.set(m.to, p);
@@ -325,8 +326,8 @@ export class Stage {
     const ep = victim && m.capture !== m.to, hitDir = ep ? at(m.capture).sub(b).normalize() : dir, stand = !victim || ep ? b : b.clone().addScaledVector(dir, hop ? -STAND : -Math.min(p.K.radius + victim.K.radius + .03, len));
     let film = victim ? this.shootHit(p, victim, a, b, stand) : air ? null : this.shoot({ p, a, b, quiet: true });
     const live = film && film.wakes, R = this.rate; // в кино статуя просыпается, пока камера подлетает
-    const from = film ? (film.short ? 0 : film.cut ? .22 : .48) : 0, pre = film ? (victim ? (film.short ? .15 : film.cut ? .3 : .55) + (live ? (film.short ? .2 : .5) : 0) : .22) : 0; // когда просыпается, когда трогается
-    const far = stand.distanceTo(a), walk = film ? Math.min(stepTime(far), 1.15) / R : 0, meet = live && !film.short; // перед ударом — лицо жертвы крупно
+    const from = film ? (film.short ? 0 : film.cut ? .22 : .48) : 0, pre = film ? (victim ? (film.short ? .12 : film.cut ? .28 : .5) + (live ? (film.short ? .14 : .42) : 0) : .22) : 0; // когда просыпается, когда трогается
+    const far = stand.distanceTo(a), walk = film ? Math.min(stepTime(far), 1) / R : 0, meet = live && !film.short; // перед ударом — лицо жертвы крупно
     let turned = null, seen = null, turn = 0;
     if (live) {
       // обе поворачиваются друг к другу всем телом: нападающий — к концу пробуждения и на ходу, жертва — к своему крупному плану
@@ -355,7 +356,7 @@ export class Stage {
     const c = m.check, moved = !film || film.p === p || !!m.promo; // своим ходом или из-за спины ушедшей фигуры
     if (c && !c.mate) film = await this.inCheck(c, film, !!film && moved && c.by === m.to);
     if (film && c && c.mate && film.goal) { film.hold = true; return; } // мат: показ продолжит fall
-    if (film) { if (victim && !live) await this.wait(.12 / this.rate); film.stop(); await film.done(); if (victim || film.solo) this.shown = performance.now(); }
+    if (film) { if (victim && !live) await this.wait(.12 / this.rate); film.stop(); if (victim || film.solo) this.shown = performance.now(); } // ход сделан: камера возвращается сама, ждать её не нужно — см. calm
   }
 
   shootHit(p, v, a, b, stand) {
@@ -859,6 +860,7 @@ export class Stage {
 
   // ---------- камера ----------
   resize() {
+    this.drop_(); // повернули телефон с фигурой в руке — она возвращается на место
     const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight;
     this.w = w; this.h = h;
     this.density(); this.camera.aspect = w / h; this.shadows = true; this.wake();
@@ -949,6 +951,7 @@ export class Stage {
 
   bindInput() {
     const c = this.canvas, pts = new Map(); let start = null, moved = false, pinch = 0, own = null, late = false; const xy = (e) => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    const lose = () => { if (this.held) { this.drop_(); own = null; pts.clear(); } }; addEventListener('blur', lose); addEventListener('pagehide', lose); document.addEventListener('visibilitychange', () => { if (document.hidden) lose(); }); // свернули, пришёл звонок, жест «назад» у края: касание не закончится само
     c.addEventListener('pointerdown', (e) => {
       try { c.setPointerCapture(e.pointerId); } catch (x) { /* палец уже поднят */ }
       pts.set(e.pointerId, [e.clientX, e.clientY]); this.fingers = pts.size; this.touch();

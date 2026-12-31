@@ -142,6 +142,22 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       [x, y] = await at('d4'); const [bx, by] = await at('d8'); const b0 = await st(); await drag('d8', bx + 60, by + 5); await step(); h.ok(Math.abs((await st()).az - b0.az) > .05, 'повели от чужой фигуры — тоже вид'); await h.p.evaluate(() => __app.stage.look({ az: 0, top: false, sec: 0 }));
       v = await drag('f1', x, y, false); h.ok(v.held === 'f1', 'слон в руке'); await h.shot('drag'); await h.p.evaluate(() => __app.stage.drop_()); await send('touchEnd'); await h.p.evaluate(() => pump(() => !__app.stage.moving)); await h.same('сброшен посреди пути — вернулся');
     }],
+    ['Фигура в руке не теряется', { moves: 'e2e4 d7d5'.split(' '), mode: 'bot' }, async (h) => { // край экрана, второй палец, поворот, свернули, ход с другого устройства, отмена
+      const c = await h.p.context().newCDPSession(h.p), at = (q) => h.p.evaluate((q) => __app.stage.screen(q, .02), q), send = (type, ...l) => c.send('Input.dispatchTouchEvent', { type, touchPoints: l.map(([x, y], id) => ({ x, y, id })) });
+      await h.p.evaluate(() => { __app.engine.start = async () => {}; __app.engine.think = () => new Promise(() => {}); });
+      const step = () => h.p.evaluate(() => { for (let i = 0; i < 10; i++) __app.stage.step(1 / 30); }), calm = () => h.p.evaluate(() => pump(() => !__app.stage.moving)), held = () => h.p.evaluate(() => { const s = __app.stage, H = s.held; return H ? H.sq + (s.aim.visible ? '+' : '') : ''; });
+      const take = async (sq, x, y) => { const [a, b] = await at(sq); await send('touchStart', [a, b - 6]); for (let i = 1; i <= 5; i++) await send('touchMove', [a + (x - a) * i / 5, b - 6 + (y - b + 6) * i / 5]); await step(); return held(); };
+      const back = async (t, n = 2) => { await calm(); const b = await h.p.evaluate(() => same()), k = await h.p.evaluate(() => [__app.game.moves.length, !!__app.stage.held, __app.stage.aim.visible, [...__app.stage.all].some((p) => p.g.position.y > .01)]); h.ok(!b && k[0] === n && !k[1] && !k[2] && !k[3], t + (b || k.slice(1).some(Boolean) ? ` — ${b} ${k}` : '')); };
+      const [mx, my] = await at('d4');
+      h.ok(await take('b1', 1, my), 'палец у левого края'); await send('touchCancel'); await back('система забрала касание — конь на месте');
+      h.ok(await take('b1', -20, my), 'палец ушёл за край'); await send('touchEnd'); await back('отпустили за краем — на месте');
+      h.ok(await take('b1', mx, my), 'второй палец'); await send('touchStart', [mx, my], [mx + 90, my + 60]); await step(); h.ok(!(await held()), 'лёг второй палец — фигуру отпустили'); await send('touchEnd'); await back('и она на месте');
+      h.ok(await take('b1', mx, my), 'поворот телефона'); await h.p.setViewportSize({ width: 852, height: 393 }); await h.p.waitForTimeout(80); await step(); h.ok(!(await held()), 'повернули — фигуру отпустили'); await send('touchEnd'); await back('и она на месте'); await h.p.setViewportSize({ width: 393, height: 852 }); await h.p.waitForTimeout(80); await step();
+      h.ok(await take('b1', mx, my), 'свернули приложение'); await h.p.evaluate(() => window.dispatchEvent(new Event('blur'))); await back('на месте'); await send('touchEnd');
+      h.ok(await take('b1', mx, my), 'партию продолжили на другом устройстве'); await h.p.evaluate(() => { const g = __app.game; __app.put({ ...g, moves: [...g.moves, 'e4d5', 'd8d5'] }); }); await step(); h.ok(!(await held()), 'пришла новая партия — рука пуста'); await send('touchEnd'); await back('доска — из новой партии', 4);
+      h.ok(await take('b1', mx, my), 'отмена хода с фигурой в руке'); await h.p.evaluate(() => __app.undo()); await send('touchEnd'); await back('на месте, ход отменён', 2);
+      const [x, y] = await at('c3'); await take('b1', x, y + 34); await send('touchEnd'); await back('после всего этого ход рукой работает', 3);
+    }],
     ['Подсказка и ничья', { moves: 'e2e4 e7e5 g1f3 b8c6'.split(' '), mode: 'bot', bot: 'svitok' }, async (h) => {
       const st = () => h.p.evaluate(() => ({ s: __app.game.s, toast: document.querySelector('#say').textContent, sel: __app.stage.sel && __app.stage.sel.sq, best: __app.stage.marked.filter((m) => m[0] === 'best').map((m) => m[1]).join() }));
       const say = (cp, best) => h.p.evaluate(([cp, best]) => { __app.engine.start = async () => {}; __app.engine.think = async () => ({ best, lines: [{ uci: best, cp, pv: [best] }] }); }, [cp, best]);
