@@ -1818,9 +1818,23 @@ def split_heavy(H, mov, extra=()):
     return {**H, 'V': V, 'T': T, 'N': N, 'par': par, 'pid': pid, 'mov': mov}
 
 
+def split_parts(H, prt, extra=()):
+    """То же для нескольких подвижных частей: prt — номер части у треугольника (0 — тело), каждая часть граничит только с телом. extra — [(V, T, pid, номер части)]."""
+    for k in range(1, int(prt.max()) + 1):
+        n = len(H['T']); R = split_heavy(H, prt == k, [e[:3] for e in extra if e[3] == k])
+        prt = np.concatenate([prt, np.zeros(len(R['T']) - n, prt.dtype)]); prt[R['mov']] = k; H = R      # крышка со стороны тела остаётся телу
+    return {**H, 'mov': prt}
+
+
+def field_name(k):
+    """Имя поля части в solid: 0 — body, 1 — arm (рука с оружием), дальше — p2, p3…"""
+    return ('body', 'arm')[k] if k < 2 else f'p{k}'
+
+
 def split_solid(H, chips=(), close=.0045):
-    """Сплошной камень: d — вся фигура (по нему тени в складках), body и arm — тело и рука с оружием порознь, каждая замкнута."""
-    return {'d': stone_solid(H, chips, close)['d'], 'body': stone_solid(side(H, ~H['mov']), chips, close)['d'], 'arm': stone_solid(side(H, H['mov']), close=close)['d']}
+    """Сплошной камень: d — вся фигура (по нему тени в складках), body и arm — тело и рука с оружием порознь, каждая замкнута; остальные подвижные части — p2, p3…"""
+    prt = np.asarray(H['mov']).astype(int)
+    return {'d': stone_solid(H, chips, close)['d'], **{field_name(k): stone_solid(side(H, prt == k), chips if k == 0 else (), close)['d'] for k in range(prt.max() + 1)}}
 
 
 def crumbs(V, T, least=1500):
@@ -1835,32 +1849,37 @@ def crumbs(V, T, least=1500):
 
 
 def split_mesh(S):
-    """Поверхности тела и руки одной сеткой: V, T, сколько вершин у тела и насколько вершина спрятана в камне другой части (её видно, только пока рука поднята)."""
-    g = Grid()
-    (V, T), (Va, Ta) = g.mesh(S['body']), g.mesh(S['arm'])
-    (V, T), (Va, Ta) = crumbs(V, T), crumbs(Va, Ta)
-    nb = len(V); V = np.concatenate([V, Va]); T = np.concatenate([T, Ta + nb])
-    log('поверхность камня: треугольников', len(T), 'из них рука', len(Ta))
-    return V, T, nb, smooth(-g.at(S['d'], V), .006, .014)
+    """Поверхности всех частей одной сеткой: V, T, с какой вершины начинается каждая часть после тела и насколько вершина спрятана в камне другой части
+    (её видно, только пока фигура движется)."""
+    g = Grid(); Vs, Ts, start, k, n = [], [], [], 0, 0
+    while field_name(k) in S:
+        v, t = crumbs(*g.mesh(S[field_name(k)]))
+        if k:
+            start.append(n)
+        Vs.append(v); Ts.append(t + n); n += len(v); k += 1
+    V, T = np.concatenate(Vs), np.concatenate(Ts)
+    log('поверхность камня: треугольников', len(T), 'из них по частям', [len(t) for t in Ts])
+    return V, T, start, smooth(-g.at(S['d'], V), .006, .014)
 
 
-def split_who(V, nb, v, t):
-    """Какие треугольники упрощённой модели (v, t) — рука: решает большинство вершин связного куска."""
+def split_who(V, start, v, t):
+    """Какой части принадлежат треугольники упрощённой модели (v, t): решает большинство вершин связного куска."""
     from scipy.spatial import cKDTree
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
     c = connected_components(coo_matrix((np.ones(t.size), (t.ravel(), np.roll(t, 1, 1).ravel())), shape=(len(v), len(v))), directed=False)[1]
-    a = cKDTree(V).query(v, workers=3)[1] >= nb
-    mov = (np.bincount(c, a) / np.bincount(c) > .5)[c][t[:, 0]]
-    log('рука: треугольников', int(mov.sum()), 'кусков', len(np.unique(c)))
-    return mov
+    a = np.searchsorted(start, cKDTree(V).query(v, workers=3)[1], side='right'); n = len(start) + 1
+    prt = np.bincount(c * n + a, minlength=(c.max() + 1) * n).reshape(-1, n).argmax(1)[c][t[:, 0]]
+    log('по частям: треугольников', np.bincount(prt, minlength=n).tolist(), 'кусков', len(np.unique(c)))
+    return prt if n > 2 else prt > 0
 
 
 def split_places(L, H, S, size, names, limit):
-    """bake_places для тела и руки порознь: луч к руке не должен попасть в плечо под ней."""
-    out = {}
-    for k, m, n in (('body', ~L['mov'], ~H['mov']), ('arm', L['mov'], H['mov'])):
-        G = bake_places({'V': L['V'], 'T': L['T'][m], 'UV': L['UV'][m]}, side(H, n), S[k], size, names, limit)
+    """bake_places для каждой части порознь: луч к руке не должен попасть в плечо под ней."""
+    out = {}; lp, hp = np.asarray(L['mov']).astype(int), np.asarray(H['mov']).astype(int)
+    for k in range(lp.max() + 1):
+        m = lp == k
+        G = bake_places({'V': L['V'], 'T': L['T'][m], 'UV': L['UV'][m]}, side(H, hp == k), S[field_name(k)], size, names, limit)
         for q in ('P', 'N', 'par', 'pid', 'hit'):
             a = np.zeros(G['mask'].shape + G[q].shape[1:], G[q].dtype); a[G['mask']] = G[q]
             out[q] = np.where(G['mask'].reshape(G['mask'].shape + (1,) * (a.ndim - 2)), a, out[q]) if q in out else a
@@ -1873,7 +1892,9 @@ def pack(name, body, parts, maps, shadow=None, bend=None):
     body и parts: (треугольники M×3×3 в осях статуи, развёртка M×3×2, отметка скола M). maps — имена карт и вид материала, читает js/stone.js.
     shadow — (V, T): грубая сетка для прохода теней, в файле кусок без развёртки: места uint16×3 и номера uint16; в заголовке — поле shadow.
     bend — подвижная рука: {'W': веса углов M×3×n, 'S': веса вершин тени ×n, 'joints': суставы (n), 'axes': их оси, 'tips': [(точка оружия, радиус), …]}; в файле —
-    uint8×n на вершину тела, потом тени: первый вес — вместе с плечом, второй — ещё и с локтем, третий — с кистью. Всё — в осях игры."""
+    uint8×n на вершину тела, потом тени: первый вес — вместе с плечом, второй — ещё и с локтем, третий — с кистью. Всё — в осях игры.
+    Фигура, которая оживает: names — имена суставов от корня к концам (у сустава с осью ('move', x, y, z) не поворот, а сдвиг), tipw — веса точек оружия,
+    у обломков пятым — их веса, eyes — [(середина глаза, радиус)], shed — точки, откуда сыплется пыль."""
     blob, head = bytearray(), {'parts': []}
     S = 2.1
 
@@ -1897,12 +1918,14 @@ def pack(name, body, parts, maps, shadow=None, bend=None):
     T, U, M = body
     head['body'] = put(T, U, M, np.array([0, .95, 0]))
     weights = head.pop('bend', None)
-    for T, U, M, vol in parts:
+    for T, U, M, vol, *w in parts:
         P = T.reshape(-1, 3)
         c = (P.min(0) + P.max(0)) / 2
         e = P.max(0) - P.min(0)
         h = put(T, U, M, np.array([c[0], c[2], -c[1]]))
         h['vol'] = round(vol, 6); h['r'] = round(float(np.linalg.norm(e) / 2), 4); h['h'] = round(float(np.sort(e)[0] / 2), 4)
+        if w:
+            h['w'] = [round(float(x), 2) for x in w[0]]
         head['parts'].append(h)
     if shadow is not None:
         c = np.array([0, .95, 0])
@@ -1914,8 +1937,10 @@ def pack(name, body, parts, maps, shadow=None, bend=None):
             blob.append(0)
     if bend is not None:
         game = lambda q: [round(float(q[0]), 4), round(float(q[2]), 4), round(float(-q[1]), 4)]
-        head['bend'] = {'at': len(blob), 'n': weights.shape[1], 'joints': [game(q) for q in bend['joints']], 'axes': [game(unit(np.asarray(q, float))) for q in bend['axes']],
+        head['bend'] = {'at': len(blob), 'n': weights.shape[1], 'joints': [game(q) for q in bend['joints']], 'axes': [game(unit(np.asarray(q[-3:], float))) for q in bend['axes']],
                         'tips': [game(q) + [r] for q, r in bend['tips']]}
+        if 'names' in bend:
+            head['bend'].update(names=bend['names'], move=[int(q[0] == 'move') for q in bend['axes']], tipw=bend['tipw'], eyes=[game(q) + [r] for q, r in bend['eyes']], shed=[game(q) for q in bend['shed']])
         blob.extend(np.round(np.concatenate([weights, bend['S']]) * 255).astype(np.uint8).tobytes())
         while len(blob) % 4:
             blob.append(0)
@@ -1926,6 +1951,12 @@ def pack(name, body, parts, maps, shadow=None, bend=None):
     j += b' ' * (-len(j) % 4)
     (OUT / f'{name}.bin').write_bytes(struct.pack('<I', len(j)) + j + bytes(blob))
     return head
+
+
+def trim(V, T):
+    """Только те вершины, на которые есть треугольники."""
+    used, i = np.unique(T, return_inverse=True)
+    return V[used], i.reshape(-1, 3)
 
 
 def write_statue(name, L, M, S, dmap, shards, look=2, shadow=2600, warp=None, arm=None):
@@ -1942,19 +1973,29 @@ def write_statue(name, L, M, S, dmap, shards, look=2, shadow=2600, warp=None, ar
     V, T, UV = L['V'], L['T'], L['UV']
     bend = None
     if arm:
-        mv = arm['mov']; n = arm['shards']
-        parts = shatter(V, T[~mv], UV[~mv], Grid(), arm['S'][0], shards - n) + shatter(V, T[mv], UV[mv], Grid(), arm['S'][1], n)
+        mv = np.asarray(arm['mov']).astype(int); live = 'names' in arm      # live — фигура оживает: частей больше двух, shards и tris — списки по частям
+        n = arm['shards'] if live else [shards - arm['shards'], arm['shards']]; tr = arm['tris'] if live else [shadow - arm['tris'], arm['tris']]
+        wt = arm['weights'] if live else lambda P, k: arm['weights'](P, bool(k))
+        parts, low_ = [], []
+        for k in range(len(n)):
+            m = mv == k; q = shatter(V, T[m], UV[m], Grid(), arm['S'][k], n[k]) if n[k] else []
+            parts += [(*x, wt(x[0].reshape(-1, 3).astype(float), k).mean(0)) for x in q] if live else q
+            low_.append(trim(*decimate(V, T[m], tr[k])))
         parts.sort(key=lambda t: -t[3])
-        a, b = decimate(V, T[~mv], shadow - arm['tris']), decimate(V, T[mv], arm['tris'])
-        sv, st = np.concatenate([a[0], b[0]]), np.concatenate([a[1], b[1] + len(a[0])])
-        W = np.where(mv[:, None, None], arm['weights'](V, True)[T], arm['weights'](V, False)[T])
-        SW = np.concatenate([arm['weights'](a[0], False), arm['weights'](b[0], True)])
+        o = np.cumsum([0] + [len(q[0]) for q in low_])
+        sv, st = np.concatenate([q[0] for q in low_]), np.concatenate([q[1] + i for q, i in zip(low_, o)])
+        W = np.zeros((len(T), 3, wt(V[:1], 0).shape[1]))
+        for k in range(len(n)):
+            W[mv == k] = wt(V, k)[T[mv == k]]
+        SW = np.concatenate([wt(q[0], k) for k, q in enumerate(low_)])
         fix = warp or (lambda P: P)
         bend = {'W': W, 'S': SW, 'joints': fix(np.array(arm['joints'], float)), 'axes': arm.get('axes') or [(1, 0, 0)] * W.shape[2],
                 'tips': list(zip(fix(np.array([q for q, _ in arm['tips']], float)), [r for _, r in arm['tips']]))}
+        if live:
+            bend.update(names=arm['names'], tipw=arm['tipw'], shed=fix(np.array(arm['shed'], float)), eyes=list(zip(fix(np.array([q for q, _ in arm['eyes']], float)), [r for _, r in arm['eyes']])))
     else:
         parts = shatter(V, T, UV, Grid(), S, shards)
-        sv, st = decimate(V, T, shadow)
+        sv, st = trim(*decimate(V, T, shadow))
     sv = sv - vert_normals(sv, st) * .008
     if warp:
         V, sv = warp(V), warp(sv)

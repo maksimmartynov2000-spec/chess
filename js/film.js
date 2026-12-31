@@ -15,10 +15,11 @@ export const SHOT = { off: [2.1, 2.7], pol: 1.41, wide: 1.05, turn: .1 };
 const CUT = 1.6; // дальше такого поворота (около 90°) камера не летит, а меняет кадр через короткое затемнение
 
 export class Film {
-  // stage — сцена; o: { p — кто ходит, v — кого бьют, a — откуда, stand — откуда бьёт, b — куда встанет, quiet — тихий ход, short — показать быстрее }
+  // stage — сцена; o: { p — кто ходит, v — кого бьют, a — откуда, stand — откуда бьёт, b — куда встанет, quiet — тихий ход, short — показать быстрее, wakes — нападающий просыпается: сперва он один крупно }
   constructor(stage, o) {
-    Object.assign(this, o); this.stage = stage; this.k = 0; this.goal = 1; this.t = 0; this.fade = 0; this.cut = false; this.in = o.quiet ? .5 : o.short ? .4 : .9; this.out = o.quiet ? .55 : o.short ? .4 : .8; this.ends = [];
-    this.tgt = o.a.clone().setY(o.p.K.height * .5); this.dir = new V3();
+    // near — насколько кадр крупный (один нападающий по пояс), close — куда идёт
+    Object.assign(this, o); this.stage = stage; this.k = 0; this.goal = 1; this.t = 0; this.fade = 0; this.cut = false; this.near = this.close = o.wakes && !o.short ? 1 : 0; this.in = o.quiet ? .5 : o.short ? .4 : .9; this.out = o.quiet ? .55 : o.short ? .4 : .8; this.ends = [];
+    this.tgt = o.a.clone().setY(o.p.K.height * (this.near ? .70 : .5)); this.dir = new V3();
     const w = stage.w, h = stage.h; this.asp = w / h; this.tall = clamp((h / w - 1.2) / .7, 0, 1);
     this.fov = lerp(34, 50, this.tall) * (o.quiet ? .8 : 1);
     if (o.quiet) {
@@ -92,6 +93,8 @@ export class Film {
     const P = this.p.g.position, want = this.want || (this.want = new V3());
     if (this.quiet) want.copy(P).setY(.55);
     else { const c = clamp(1 - Math.hypot(P.x - this.stand.x, P.z - this.stand.z) / 3.2, 0, 1); want.copy(P).setY(this.mid.y).lerp(this.mid, ease(c)); }
+    if (this.near !== this.close) this.near = this.close + (this.near - this.close) * Math.exp(-dt * 3.2);
+    if (this.near > .001) want.lerp((this.head || (this.head = new V3())).copy(P).setY(this.p.K.height * .70), ease(this.near));
     this.tgt.lerp(want, 1 - Math.exp(-dt * 7));
     this.veil(dt);
     if (this.k === 0 && !this.goal && !this.fade) { this.over = true; for (const q of this.stage.all) this.stage.unveil(q); this.ends.forEach((r) => r()); }
@@ -111,7 +114,7 @@ export class Film {
   // Смешать обычный вид с кадром показа. v — обычный: { az, pol, d, fov, sx, sy }
   mix(v) {
     const k = ease(this.k), kp = this.quiet ? k : ease(clamp((this.k - .4) / .6, 0, 1)), s = this.shot, // к доске опускается в самом конце: до того летит выше фигур
-      u = 1 - Math.exp(-this.t * .5), size = this.size * lerp(1.12, .95, u), tan = (f) => Math.tan(f * Math.PI / 360);
+      u = 1 - Math.exp(-this.t * .5), size = this.size * lerp(1.12, .95, u) * lerp(1, .52, ease(this.near)), tan = (f) => Math.tan(f * Math.PI / 360);
     const fov = lerp(v.fov, this.fov, k), H = Math.exp(lerp(Math.log(v.d * tan(v.fov)), Math.log(size), k)), az = near(v.az, s.az + s.turn * u);
     return { az: lerp(v.az, az, k), pol: lerp(v.pol, s.pol, kp), fov, d: H / tan(fov), sx: v.sx * (1 - k), sy: lerp(v.sy, -this.low * this.stage.h, k), tgt: this.dir.copy(this.tgt).multiplyScalar(k), k };
   }

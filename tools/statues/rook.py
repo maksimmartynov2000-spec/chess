@@ -12,7 +12,7 @@ from common import *
 NAME = 'rook'
 HEIGHT = 1.32                      # высота статуи с постаментом
 PR, PTOP = .37, .19                # постамент
-TRIS = 14000                       # треугольников в лёгкой модели
+TRIS = 15000                       # треугольников в лёгкой модели
 SHADOW = 2000                      # и в модели для тени
 SHARDS = 24
 MISS = (.08, .03)                  # наибольшая доля промахов запекания: у одной части и по всей карте
@@ -22,7 +22,10 @@ FINE = '--draft' not in sys.argv
 NMAP, DMAP = (1536, 960) if FINE else (1024, 640)      # стороны карт: нормали; тень, бронза и рёбра
 HB = .002 if FINE else .004        # шаг решётки крупных частей (башня, торс, щит)
 HH = .0015 if FINE else .003       # шаг мелких (шлем, руки, булава)
-MOVE = ('paulR', 'armR', 'mace')      # правая рука с булавой: отдельная замкнутая поверхность, в игре поднимается и бьёт
+# подвижные части — отдельные замкнутые поверхности: 0 — башня, 1 — правая рука с булавой, 2 — торс, 3 — шлем, 4 — левая рука со щитом
+PART = {'tower': 0, 'ped': 0, 'paulR': 1, 'armR': 1, 'mace': 1, 'torso': 2, 'helm': 3, 'paulL': 4, 'armL': 4, 'shield': 4}
+# суставы от корня к концам: приподняться, повернуть торс, откинуться, голова вбок и вверх, плечо и локоть с булавой, рука со щитом
+BONES = ['rise', 'yaw', 'pitch', 'hy', 'hp', 'a0', 'a1', 'l0']
 PID = {'tower': 0, 'plate': 1, 'arm': 2, 'pauldron': 3, 'helm': 4, 'shield': 5, 'mace': 6, 'ped': 7}
 TAU = 2 * np.pi
 
@@ -293,7 +296,7 @@ def high():
     for k, name in (('tower', 'tower'), ('torso', 'plate'), ('helm', 'helm'), ('paulR', 'pauldron'), ('paulL', 'pauldron'), ('armR', 'arm'), ('armL', 'arm'), ('mace', 'mace'), ('shield', 'shield')):
         Hv.add(Pt[k + 'V'], Pt[k + 'T'], PID[name])
     Hv.add(*pedestal(PR, PTOP), PID['ped'])
-    mov = np.concatenate([np.full(len(t), k in MOVE) for k, t in zip(('tower', 'torso', 'helm', 'paulR', 'paulL', 'armR', 'armL', 'mace', 'shield', 'ped'), Hv.T)])
+    mov = np.concatenate([np.full(len(t), PART[k]) for k, t in zip(('tower', 'torso', 'helm', 'paulR', 'paulL', 'armR', 'armL', 'mace', 'shield', 'ped'), Hv.T)])
     V, T = np.concatenate(Hv.V), np.concatenate(Hv.T)
     log('тяжёлая модель: треугольников', len(T), 'высота', round(float(V[:, 2].max()), 4), 'радиус', round(float(np.hypot(V[:, 0], V[:, 1]).max()), 4))
     return {'V': V, 'T': T, 'N': np.concatenate(Hv.N), 'par': np.concatenate(Hv.P), 'pid': np.concatenate(Hv.I), 'mov': mov}
@@ -308,7 +311,7 @@ def chips():
 
 
 def solid():
-    """Сплошной камень: вся фигура, тело и правая рука с булавой порознь."""
+    """Сплошной камень: вся фигура, все подвижные части порознь."""
     S = split_solid(need('high'), chips()); g = Grid()
     assert S['d'][:, :, int((HEIGHT + .008 - g.lo[2]) / g.h):].min() > 0, 'над шлемом столбик камня'
     return S
@@ -563,17 +566,39 @@ def bake():
     return {'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}
 
 
-def arm_weights(P, mov):
-    """Вес вершин руки: вся рука идёт за плечом, за налокотником — ещё и за локтем; на шаре налокотника переход плавный. Тело стоит."""
-    C, E, W, _ = ARM[1]
-    return np.stack([np.ones(len(P)), smooth((P - E) @ unit(unit(W - E) + unit(E - C)), -.045, .045)], 1) * mov
+def weights(P, k):
+    """Веса вершин части k по суставам BONES: башня стоит, торс несёт на себе голову и обе руки; на шаре налокотника переход плавный."""
+    C, E, W, _ = ARM[1]; w = np.zeros((len(P), len(BONES)))
+    w[:, :3] = k > 0
+    w[:, 3:5] = k == 3
+    if k == 1:
+        w[:, 5] = 1; w[:, 6] = smooth((P - E) @ unit(unit(W - E) + unit(E - C)), -.045, .045)
+    w[:, 7] = k == 4
+    return w
+
+
+def eyes():
+    """Глаза в смотровой щели: первая точка камня, если смотреть спереди. Радиус — вдоль щели."""
+    out = []
+    for x in (-.040, .040):
+        y = np.arange(.34, .05, -.0005); d = helm(np.stack([np.full(len(y), x), y, np.full(len(y), SLIT)], 1))
+        out.append((np.array([x, y[np.argmax(d < 0)], SLIT]), .030))
+    return out
+
+
+def shed():
+    """Откуда сыплется пыль: плечи, корона, парапет карниза."""
+    q = [ARM[s][0] + [s * dx, dy, .100] for s in (1, -1) for dx, dy in ((0, 0), (.05, .05), (.05, -.06))]
+    q += [np.array([np.sin(t) * .108, H_C[1] + np.cos(t) * .108, HEIGHT]) for t in np.arange(6) / 6 * TAU]
+    return q + [np.array([np.sin(t) * R_PAR, np.cos(t) * R_PAR, Z_MER]) for t in np.arange(10) / 10 * TAU]
 
 
 def pack_():
     """Файлы для сайта: models/rook.bin с обломками и моделью для тени и две карты."""
-    L, S = need('low'), need('solid')
-    return write_statue(NAME, L, need('bake'), S['d'], DMAP, SHARDS, shadow=SHADOW, arm={'mov': L['mov'], 'S': (S['body'], S['arm']), 'shards': 5, 'tris': 560,
-                        'weights': arm_weights, 'joints': ARM[1][:2], 'tips': [(M_HEAD, M_R)]})
+    L, S = need('low'), need('solid'); x, up = (1, 0, 0), (0, 0, 1)
+    return write_statue(NAME, L, need('bake'), S['d'], DMAP, SHARDS, shadow=SHADOW, arm={'mov': L['mov'], 'S': [S[field_name(k)] for k in range(5)], 'shards': [7, 5, 5, 3, 4], 'tris': [640, 480, 340, 260, 320],
+                        'weights': weights, 'names': BONES, 'joints': [(0, 0, Z_FLOOR), (0, 0, Z_FLOOR), (0, 0, Z_FLOOR + .02), H_C, (0, H_C[1] - .015, Z_NECK + .01), *ARM[1][:2], ARM[-1][0]],
+                        'axes': [('move', *up), up, x, up, x, x, x, x], 'tips': [(M_HEAD, M_R)], 'tipw': [1, 1, 1, 0, 0, 1, 1, 0], 'eyes': eyes(), 'shed': shed()})
 
 
 MAKE = {'parts': parts, 'high': high, 'solid': solid, 'low': low, 'gbuf': gbuf, 'bake': bake, 'pack': pack_}

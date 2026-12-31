@@ -470,19 +470,25 @@ def chips():
     return [(np.array([(PR + .002) * np.cos(np.radians(a)), (PR + .002) * np.sin(np.radians(a)), PTOP - z]), r) for a, r, z in ((150, .026, .010), (290, .021, .010), (40, .016, .048))]
 
 
+# суставы от корня к концам: повернуть и наклонить корпус выше пояса, голова вбок и вверх, плечо и локоть с мечом, плечо со щитом и локоть — он разворачивает щит лицом вперёд
+BONES = ['yaw', 'pitch', 'hy', 'hp', 'a0', 'a1', 'l0', 'l1']
+
+
 def cut():
-    """Тяжёлая модель, разрезанная на тело и правую руку с мечом: в игре рука поднимается и рубит. Рукав у плеча пустой — туда шар, чтобы под оплечьем не было дыры."""
+    """Тяжёлая модель, разрезанная на тело, правую руку с мечом (1) и левую со щитом (2). Рукава у плеча пустые — туда шары, чтобы под поднятой рукой не было дыры."""
     from scipy.spatial import cKDTree
     H, B = need('high'), need('body')
-    c = H['V'][H['T']].mean(1); pid = H['pid']
-    arm = (B['w_armR'] + B['w_handR'])[cKDTree(B['V']).query(c, workers=3)[1]] > .5
-    mov = (pid == PID['sword']) | ((pid == PID['sleeve']) & (c[:, 0] > 0)) | ((pid == PID['skin']) & arm)
-    v, t = sdf_mesh(lambda p: np.linalg.norm(p, axis=1) - .050, (-.06,) * 3, (.06,) * 3, HH)
-    return split_heavy(H, mov, [(v + B['j_upperarm01.R'], t, PID['sleeve'])])
+    c = H['V'][H['T']].mean(1); pid = H['pid']; near = cKDTree(B['V']).query(c, workers=3)[1]
+    prt = np.zeros(len(pid), int); extra = []
+    v, t = ball(np.zeros(3), .050, HH)
+    for k, s, sg, thing in ((1, 'R', 1, 'sword'), (2, 'L', -1, 'shield')):
+        prt[(pid == PID[thing]) | ((pid == PID['sleeve']) & (c[:, 0] * sg > 0)) | ((pid == PID['skin']) & ((B['w_arm' + s] + B['w_hand' + s])[near] > .5))] = k
+        extra.append((v + B['j_upperarm01.' + s], t, PID['sleeve'], k))
+    return split_parts(H, prt, extra)
 
 
 def solid():
-    """Сплошной камень: вся фигура, тело и правая рука с мечом порознь; пустоты и узкие щели залиты."""
+    """Сплошной камень: вся фигура, тело и обе руки порознь; пустоты и узкие щели залиты."""
     S = split_solid(need('cut'), chips())
     g = Grid()
     assert S['d'][:, :, int((HEIGHT + .008 - g.lo[2]) / g.h):].min() > 0, 'над шлемом столбик камня: сетка основы у рта не замкнута (см. shell)'
@@ -670,22 +676,35 @@ def grow(P):
     return np.stack([P[:, 0] * k, P[:, 1] * k, PTOP + (P[:, 2] - PTOP) * k], 1)
 
 
-def arm_weights(P, mov):
-    """Рука идёт за плечом, ниже локтя — ещё и за локтем. Оплечье кольчуги на плече наполовину идёт за рукой, как наплечник: иначе рука прошла бы сквозь него."""
-    B, M = need('body'), marks()
-    C, E, W = (B[f'j_{b}.R'] for b in ('upperarm01', 'lowerarm01', 'wrist'))
-    if mov:
-        return np.stack([np.ones(len(P)), smooth((P - E) @ unit(unit(W - E) + unit(E - C)), -.028, .028)], 1)
-    w = .7 * smooth(P[:, 0], C[0] - .055, C[0] + .010) * smooth(P[:, 2] - mantle_hem(P[:, 0], P[:, 1], M), -.012, .004) * (1 - smooth(P[:, 2], C[2] + .035, C[2] + .055))       # поля шлема стоят
-    return np.stack([w, np.zeros(len(P))], 1)
+def weights(P, k):
+    """Веса вершин части k по суставам BONES. Корпус поворачивается над ремнём, голова — над оплечьем; ниже локтя рука идёт ещё и за локтем.
+    Оплечье кольчуги на плече наполовину идёт за рукой, как наплечник: иначе рука прошла бы сквозь него."""
+    B, M = need('body'), marks(); w = np.zeros((len(P), len(BONES))); z = P[:, 2]
+    w[:, :2] = 1 if k else smooth(z, M['waist'] + .012, M['waist'] + .080)[:, None]
+    if not k:
+        w[:, 2:4] = smooth(z, M['neck'] - .025, M['neck'] + .011)[:, None]
+    for n, s, sg in ((1, 'R', 1), (2, 'L', -1)):
+        C, E, W = (B[f'j_{b}.{s}'] for b in ('upperarm01', 'lowerarm01', 'wrist')); i = 2 + 2 * n
+        if k == n:
+            w[:, i] = 1; w[:, i + 1] = smooth((P - E) @ unit(unit(W - E) + unit(E - C)), -.028, .028)
+        elif not k:
+            x = P[:, 0] * sg; c = C[0] * sg
+            w[:, i] = .7 * smooth(x, c - .055, c + .010) * smooth(z - mantle_hem(P[:, 0], P[:, 1], M), -.012, .004) * (1 - smooth(z, C[2] + .035, C[2] + .055))       # поля шлема стоят
+    return w
 
 
 def pack_():
     """Файлы для сайта: models/pawn.bin с обломками и моделью для тени и две карты."""
-    L, S, B, Fr = need('low'), need('solid'), need('body'), need('frames')
+    L, S, B, Fr, M = need('low'), need('solid'), need('body'), need('frames'), marks(); D = helm_dims(M)
     at = lambda s: Fr['s_top'] + Fr['s_b'] * float(Fr['s_len']) * s
-    return write_statue(NAME, L, need('bake'), S['d'], DMAP, SHARDS, shadow=SHADOW, warp=grow, arm={'mov': L['mov'], 'S': (S['body'], S['arm']), 'shards': 4, 'tris': 380,
-                        'weights': arm_weights, 'joints': [B['j_upperarm01.R'], B['j_lowerarm01.R']], 'tips': [(at(s), .030) for s in (.78, .92, .62, .46, .30)]})
+    x, up = (1, 0, 0), (0, 0, 1); R = (D['ax'] + D['ay']) / 2 * D['RB']
+    dust = [np.array([np.sin(t) * R, D['cy'] + np.cos(t) * R, D['zb'] - .02]) for t in np.arange(8) / 8 * 2 * np.pi]
+    dust += [B['j_upperarm01.' + s] + [0, 0, .055] for s in 'LR'] + [Fr['h_c'] + Fr['h_t'] * SH_UP + Fr['h_s'] * q for q in (-.08, 0, .08)]
+    return write_statue(NAME, L, need('bake'), S['d'], DMAP, SHARDS, shadow=SHADOW, warp=grow, arm={'mov': L['mov'], 'S': [S[field_name(k)] for k in range(3)], 'shards': [9, 3, 3], 'tris': [880, 330, 300],
+                        'weights': weights, 'names': BONES, 'joints': [(0, -.01, M['waist'] + .03), (0, -.01, M['waist'] + .03), (0, M['hyc'], M['neck']), (0, M['hyc'], M['neck']),
+                                                                       B['j_upperarm01.R'], B['j_lowerarm01.R'], B['j_upperarm01.L'], B['j_lowerarm01.L']],
+                        'axes': [up, x, up, x, x, x, x, up], 'tips': [(at(s), .030) for s in (.78, .92, .62, .46, .30)], 'tipw': [1, 1, 0, 0, 1, 1, 0, 0],
+                        'eyes': [(B['j_eye.' + s] + [0, .012, -.001], .0088) for s in 'LR'], 'shed': dust})
 
 
 MAKE = {'body': body, 'bodygrid': bodygrid, 'gambeson': gambeson, 'soft': soft, 'frames': frames, 'hard': hard, 'belt': belt, 'high': high, 'cut': cut, 'solid': solid, 'low': low, 'gbuf': gbuf, 'bake': bake, 'pack': pack_}

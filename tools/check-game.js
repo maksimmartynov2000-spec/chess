@@ -208,14 +208,14 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
         const s = __app.stage, p = s.pieces.get(mv.slice(0, 2)), K = p.K, r = { t: 0, up: 0, turn: 0, hit: null }, sh = s.shatter.bind(s); let done = false; s.still = false;
         s.shatter = (v, d, pt, ...o) => { const g = v.g.position; r.hit = { from: Math.hypot(pt.x - g.x, pt.z - g.z), y: pt.y / v.K.height }; return sh(v, d, pt, ...o); };
         __app.go(mv).then(() => { done = true; }); await new Promise((q) => setTimeout(q));
-        for (; r.t < 20 && !(done && __app.idle); r.t += 1 / 30) { s.step(1 / 30); r.turn = Math.max(r.turn, Math.abs(p.turn)); if (p.mesh.geometry !== K.body) r.up = Math.max(r.up, ...p.mesh.material.userData.u.uBend.value.toArray().map(Math.abs)); await new Promise((q) => setTimeout(q)); }
+        for (; r.t < 20 && !(done && __app.idle); r.t += 1 / 30) { s.step(1 / 30); r.turn = Math.max(r.turn, Math.abs(p.turn)); if (p.mesh.geometry !== K.body) r.up = Math.max(r.up, ...p.mesh.material.userData.u.uAng.value.map(Math.abs)); await new Promise((q) => setTimeout(q)); }
         s.shatter = sh; r.back = p.mesh.geometry === K.body && p.mesh.material === K.mat[p.side] && p.turn === 0; r.t = +r.t.toFixed(2); return r;
       }, mv);
       let r = await play('e5d6'); h.ok(r.turn > 3 && r.back, 'взятие на проходе: пешка повернулась к той, которую бьёт, и встала прямо'); await h.same('статуи на местах');
       const long = r.t; r = await play('c7d6'); h.ok(r.t < long - 1 && r.t < 3.2, `взяли в ответ сразу — показ короче: ${long} → ${r.t} с`); await h.same('статуи на местах');
       r = await play('h1h7'); h.ok(r.up > 2, 'ладья подняла руку с булавой'); h.ok(r.hit && r.hit.from < .45 && r.hit.y > .5 && r.hit.y < 1.1, `булава попала по статуе: ${r.hit.from.toFixed(2)} от середины, на ${Math.round(r.hit.y * 100)} % высоты`);
       h.ok(r.back, 'рука опустилась, модель обычная'); await h.same('статуи на местах');
-      const cut = await h.p.evaluate(async () => { const s = __app.stage; __app.go('h8h7'); for (let i = 0; i < 400; i++) { s.step(1 / 30); await new Promise((q) => setTimeout(q)); const p = s.pieces.get('h7'); if (p && p.mesh.geometry !== p.K.body && p.mesh.material.userData.u.uBend.value.x > 1.5) { s.setPosition(Object.fromEntries([...s.pieces].map(([q, x]) => [q, x.id])), true); return [p.mesh.geometry === p.K.body, p.turn]; } } return null; });
+      const cut = await h.p.evaluate(async () => { const s = __app.stage; __app.go('h8h7'); for (let i = 0; i < 400; i++) { s.step(1 / 30); await new Promise((q) => setTimeout(q)); const p = s.pieces.get('h7'); if (p && p.mesh.geometry !== p.K.body && p.mesh.material.userData.u.uAng.value[p.K.bend.id.a0] > 1.5) { s.setPosition(Object.fromEntries([...s.pieces].map(([q, x]) => [q, x.id])), true); return [p.mesh.geometry === p.K.body, p.turn]; } } return null; });
       h.ok(cut && cut[0] && cut[1] === 0, 'прервали на замахе — рука и поворот вернулись');
     }],
     ['удар у каждой фигуры свой', { moves: ['e2e4', 'd7d5'], set: { spin: 'off', kino: 'off' } }, async (h) => {
@@ -225,7 +225,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
         s.reach = (...a) => { const w = re(...a); r.near = w.hit; return w; };
         s.shatter = (x, d, pt, ...o) => { r.at = [Math.hypot(pt.x - x.g.position.x, pt.z - x.g.position.z), pt.y / x.K.height]; r.held = p.mesh.geometry !== K.body; return sh(x, d, pt, ...o); };
         __app.go(mv).then(() => { done = true; }); await new Promise((q) => setTimeout(q));
-        for (let t = 0; t < 20 && !(done && __app.idle); t += 1 / 30) { s.step(1 / 30); if (p.mesh.geometry !== K.body) r.up = Math.max(r.up, ...p.mesh.material.userData.u.uBend.value.toArray().map(Math.abs)); await new Promise((q) => setTimeout(q)); }
+        for (let t = 0; t < 20 && !(done && __app.idle); t += 1 / 30) { s.step(1 / 30); if (p.mesh.geometry !== K.body) r.up = Math.max(r.up, ...p.mesh.material.userData.u.uAng.value.map(Math.abs)); await new Promise((q) => setTimeout(q)); }
         s.shatter = sh; s.reach = re; r.back = p.mesh.geometry === K.body && p.mesh.material === K.mat[p.side] && p.turn === 0; r.bend = !!K.bend; return r;
       }, mv);
       const go = async (mv) => { await h.p.evaluate(async (mv) => { const s = __app.stage; let done = false; __app.go(mv).then(() => { done = true; }); for (let i = 0; i < 400 && !(done && __app.idle); i++) { s.step(1 / 20); await new Promise((q) => setTimeout(q)); } }, mv); };

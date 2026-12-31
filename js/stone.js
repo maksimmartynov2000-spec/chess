@@ -7,7 +7,9 @@ export const LETTER = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'quee
 // Формат .bin описан в tools/models/build.py и tools/statues/common.py: длина заголовка, JSON, дальше куски — места, развёртка, номера вершин.
 // look в заголовке — вид камня: нет — прежний (формулы), 2 — резной (статуи из tools/statues).
 // shadow в заголовке (может не быть) — грубая сетка только для теней: места и номера вершин, без развёртки
-// bend в заголовке (может не быть) — рука с оружием, которая поднимается и бьёт: веса вершин (плечо, локоть, кисть), суставы, их оси и точки оружия tips
+// bend в заголовке (может не быть) — подвижные части: веса вершин по суставам (до восьми, от корня к концам), места и оси суставов, точки оружия tips.
+// Имена суставов: a0, a1, a2 — рука с оружием (плечо, локоть, кисть); у фигуры, которая оживает, ещё rise, yaw, pitch — торс, hy, hp — голова, l0, l1 — другая рука;
+// move — сустав не поворачивает, а сдвигает вдоль оси; tipw — какие суставы несут оружие; eyes — глаза; shed — точки, откуда сыплется пыль; w у обломка — его веса
 function parse(buf) {
   const n = new DataView(buf).getUint32(0, true);
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
@@ -33,13 +35,18 @@ function parse(buf) {
   }
   const body = geo(head.body, head.body.c), b = head.bend; let bend = null;
   if (b) {
-    const w = (from, n) => new T.BufferAttribute(new Uint8Array(buf, base + b.at + from * b.n, n * b.n), b.n, true), v3 = (q) => new T.Vector3(...q);
-    body.setAttribute('bend', w(0, head.body.v)); shadow.setAttribute('bend', w(head.body.v, head.shadow.v));
-    bend = { J: b.joints.map(v3), A: b.axes.map(v3), tips: b.tips.map((q) => ({ at: v3(q.slice(0, 3)), r: q[3] })) };
+    const v3 = (q) => new T.Vector3(...q), J = b.joints.map(v3);
+    const put = (g, from, n) => { // по четыре веса в атрибуте
+      const src = new Uint8Array(buf, base + b.at + from * b.n, n * b.n);
+      for (let k = 0; k * 4 < b.n; k++) { const a = new Uint8Array(n * 4); for (let i = 0; i < n; i++) for (let j = 0; j < 4 && k * 4 + j < b.n; j++) a[i * 4 + j] = src[i * b.n + k * 4 + j]; g.setAttribute(k ? 'bend2' : 'bend', new T.BufferAttribute(a, 4, true)); }
+    };
+    put(body, 0, head.body.v); put(shadow, head.body.v, head.shadow.v);
+    const names = b.names || ['a0', 'a1', 'a2'].slice(0, b.n);
+    bend = { J, A: b.axes.map(v3), move: b.move || J.map(() => 0), tipw: b.tipw || J.map(() => 1), id: Object.fromEntries(names.map((k, i) => [k, i])), tips: b.tips.map((q) => ({ at: v3(q.slice(0, 3)), r: q[3] })), eyes: b.eyes, shed: b.shed && b.shed.map(v3) };
   }
   return {
     height: head.height, radius: head.radius, look: head.look || 1, body, shadow, bend,
-    parts: head.parts.map((p) => ({ geo: geo(p), c: new T.Vector3(...p.c), r: p.r, h: p.h, vol: p.vol })),
+    parts: head.parts.map((p) => ({ geo: geo(p), c: new T.Vector3(...p.c), r: p.r, h: p.h, vol: p.vol, w: p.w })),
   };
 }
 
@@ -102,8 +109,8 @@ function stone(side, normal, data) {
 // Резной камень: серо-синий без металла у тёмных, тёплый известняк у светлых. Шероховатость неровная, в углублениях пыль,
 // рёбра светлые, потёртые; бронза приглушённая и только там, где её оставила карта (выступы узора)
 const SIDES2 = {
-  w: { stone: 0xd2ab76, deep: 0x6a4f33, dust: 0xdcc096, edge: 0xf7e2b8, gild: 0xb27a30, metal: 0, rough: .80, rim: 0xff9a45, rimK: .22, env: .55 },
-  b: { stone: 0x4d596b, deep: 0x0b101a, dust: 0x5f6a7a, edge: 0xc0cddd, gild: 0x9a652c, metal: .05, rough: .64, rim: 0xff7a2c, rimK: .42, env: .85 },
+  w: { stone: 0xd2ab76, deep: 0x6a4f33, dust: 0xdcc096, edge: 0xf7e2b8, gild: 0xb27a30, metal: 0, rough: .80, rim: 0xff9a45, rimK: .22, env: .55, eye: 0xff8a26 },
+  b: { stone: 0x4d596b, deep: 0x0b101a, dust: 0x5f6a7a, edge: 0xc0cddd, gild: 0x9a652c, metal: .05, rough: .64, rim: 0xff7a2c, rimK: .42, env: .85, eye: 0x3fa4ff },
 };
 
 function stone2(side, normal, data) {
@@ -112,22 +119,24 @@ function stone2(side, normal, data) {
   const u = {
     tData: { value: data }, cStone: { value: new T.Color(c.stone) }, cDeep: { value: new T.Color(c.deep) }, cDust: { value: new T.Color(c.dust) }, cEdge: { value: new T.Color(c.edge) },
     cGild: { value: new T.Color(c.gild) }, cRim: { value: new T.Color(c.rim) }, uRim: { value: c.rimK }, uFire: shared.fire, uFireDir: shared.fireDir, uGlow: { value: 0 }, tGrain: shared.grain,
-    uBend: { value: new T.Vector3() }, uJoint: { value: [0, 1, 2].map(() => new T.Vector3()) }, uAxis: { value: [0, 1, 2].map(() => new T.Vector3(1, 0, 0)) }, // рука с оружием: углы плеча, локтя и кисти, места и оси суставов
+    uLive: { value: 0 }, uAng: { value: Array(8).fill(0) }, uJoint: { value: Array.from({ length: 8 }, () => new T.Vector3()) }, uAxis: { value: new Float32Array(32) }, // подвижные части: углы, места и оси суставов
+    uEyes: { value: 0 }, uEye: { value: new Float32Array(8) }, uSlit: { value: 1 }, cEye: { value: new T.Color(c.eye) }, // глаза: яркость, места и радиусы, во сколько раз сплющены, цвет
   };
   m.userData.u = u;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-        varying vec3 vObj; varying vec4 vTurn; attribute vec3 bend; uniform vec3 uBend, uJoint[3], uAxis[3];`)
+        varying vec3 vObj; varying vec4 vTurn; attribute vec4 bend, bend2; uniform float uLive, uAng[8]; uniform vec3 uJoint[8]; uniform vec4 uAxis[8];`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vObj = position; vTurn = vec4(0., 0., 0., 1.);
-        if (uBend != vec3(0.)) for (int i = 2; i >= 0; i--) { // сначала кисть, потом локоть, потом плечо; повороты копятся кватернионом
-          float a = uBend[i] * bend[i] * .5; vec4 q = vec4(uAxis[i] * sin(a), cos(a)); vec3 o = transformed - uJoint[i];
+        if (uLive > 0.) for (int i = 7; i >= 0; i--) { // от концов к корню: кисть, локоть, плечо, торс; повороты копятся кватернионом
+          float a = uAng[i] * (i < 4 ? bend[i] : bend2[i - 4]); if (uAxis[i].w > .5) { transformed += uAxis[i].xyz * a; continue; }
+          vec4 q = vec4(uAxis[i].xyz * sin(a * .5), cos(a * .5)); vec3 o = transformed - uJoint[i];
           transformed = uJoint[i] + o + 2. * cross(q.xyz, cross(q.xyz, o) + q.w * o);
           vTurn = vec4(q.w * vTurn.xyz + vTurn.w * q.xyz + cross(q.xyz, vTurn.xyz), q.w * vTurn.w - dot(q.xyz, vTurn.xyz));
         }`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vObj; varying vec4 vTurn; uniform sampler2D tData, tGrain; uniform vec3 cStone, cDeep, cDust, cEdge, cGild, cRim, uFireDir; uniform float uRim, uFire, uGlow;\n${NOISE}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vObj; varying vec4 vTurn; uniform sampler2D tData, tGrain; uniform vec3 cStone, cDeep, cDust, cEdge, cGild, cRim, cEye, uFireDir; uniform vec4 uEye[2]; uniform float uRim, uFire, uGlow, uEyes, uSlit;\n${NOISE}`)
       .replace('#include <color_fragment>', `
         vec3 dm = texture2D(tData, vNormalMapUv).rgb;
         float cav = dm.r, bronze = smoothstep(.16, .7, dm.g), bright = smoothstep(.86, .97, dm.g), edge = smoothstep(.57, .88, dm.b), pit = 1. - smoothstep(.18, .46, dm.b);
@@ -159,7 +168,9 @@ function stone2(side, normal, data) {
         reflectedLight.directDiffuse *= mix(.4, 1., cav); reflectedLight.directSpecular *= cav;
         float fr = pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.6);
         totalEmissiveRadiance += cRim * uRim * uFire * fr * saturate(dot(wn, uFireDir) * 1.3 + .12) * cav * smoothstep(.3, .85, cav);   // в складках отсвет факела гаснет: иначе между ними рыжие полосы
-        totalEmissiveRadiance += vec3(1., .72, .32) * uGlow * (.10 + .8 * fr);`);
+        totalEmissiveRadiance += vec3(1., .72, .32) * uGlow * (.10 + .8 * fr);
+        if (uEyes > 0.) { float e = 0.; for (int i = 0; i < 2; i++) { vec3 d = (vObj - uEye[i].xyz) * vec3(1., uSlit, 1.); e = max(e, 1. - smoothstep(uEye[i].w * .2, uEye[i].w, length(d))); } // свет в самих глазницах, без ореола
+          totalEmissiveRadiance += (cEye + .22 * e * e) * e * uEyes * 1.8; }`);
   };
   m.customProgramCacheKey = () => 'stone2';
   return m;
