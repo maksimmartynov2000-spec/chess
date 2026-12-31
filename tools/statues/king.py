@@ -688,7 +688,8 @@ def relief(P, pid, par, D, B, Sw):
     m = pid == PID['fur']
     tuft, tail = fur_pattern(u[m], v[m])
     h[m] = tuft * .0040 * (1 - tail) + tail * .0045               # хвостик гладкий, лежит поверх клочьев
-    extra = {'tail': np.zeros(n), 'fur': np.zeros(n)}
+    extra = {'tail': np.zeros(n), 'fur': np.zeros(n), 'dark': np.zeros(n)}
+    back(Back(need('cloak'), P, pid == PID['cloak'])).lay(h, br, extra['dark'])
     extra['tail'][m] = tail; extra['fur'][m] = tuft
     # манжеты и цепь
     m = pid == PID['cuff']
@@ -711,6 +712,45 @@ def relief(P, pid, par, D, B, Sw):
 
 BELT_Z = .430                      # пояс: на сколько ниже ворота камзола — на бёдрах, между кистями и гардой
 SHIELD_V = .305                    # низ нагрудного щитка: над кистями
+
+
+SUN_Z, SUN_R = 1.125, .130         # солнце на спине: высота середины и радиус обода
+
+
+def back(K):
+    """Спина мантии: знак набора — солнце в ободе под меховым воротником, ниже по полотну короны в косой сетке, по подолу широкая плетёная кайма."""
+    inner = K.side > .056                                           # боковые кромки спереди не трогаем
+    # подол: прежняя узкая кайма уступает место широкой
+    ax, half = .068, .040                                           # ось каймы над низом и её полуширина
+    K.clear = inner & (K.hem < .080)
+    x, y = K.x, K.z - SUN_Z; rho = np.hypot(x, y)
+    # косая сетка — неглубокие борозды, в перекрестьях шарики; в каждой клетке корона
+    dq, dz = .25, .150; z0 = TOP + .014 + ax + half + .075
+    a, b = K.q / dq, (K.z - z0) / dz
+    net = inner & (K.hem > ax + half + .004) & (rho > SUN_R + .006)
+    for t in ((a + b - 1) / 2, (a - b - 1) / 2):
+        K.h -= .0014 * bump((t - np.round(t)) * 2 * dq * K.lim * K.rm * .8, .0045) * net
+    i, j = np.round((a + b - 1) / 2), np.round((a - b - 1) / 2)     # ближайшее перекрестье
+    s = bump(np.hypot((a - (i + j + 1)) * dq * K.lim * K.rm, (b - (i - j)) * dz), .0105) * net
+    K.put(s, smooth(s, .2, .5), .0042)
+    for n in range(6):
+        for q0 in (-.75, -.25, .25, .75) if n % 2 else (-.5, 0, .5):
+            y = K.z - z0 - n * dz; x = K.across(q0); near = (np.abs(y) < .065) & (np.abs(x) < .055)
+            if near.sum() < 50 or K.side[near].min() < .058 or rho[near].min() < SUN_R + .010:
+                continue
+            c = np.full(len(x), 9.); c[near] = crown_sign(x[near], y[near] / 1.18, .040)
+            K.put(emboss(c, .0050), smooth(-c, 0, .0012), .0046)
+            K.dark = np.maximum(K.dark, .40 * smooth(.008 - c, 0, .008) * (c < 1))      # тень вокруг знака: на светлом камне он отделяется от полотна
+    K.border(K.hem - ax, K.across(), half, lambda s_, t: braid(s_, t, .120, .0185, .0125), inner, .0080)
+    K.stripe(K.hem - .010, .0075, .0040, inner)
+    # солнце
+    x, y = K.x, K.z - SUN_Z
+    K.sink(smooth(SUN_R - rho, 0, .003))
+    sun = sun_sign(x, y, SUN_R * .90, boss=.33, width=.25)
+    K.put(sun, smooth(sun, .12, .35), .0062)
+    b = bump(rho, SUN_R * .27); K.put(b, smooth(b, .2, .5), .0072)
+    K.stripe(rho - SUN_R, .0105, .0060)
+    return K
 
 
 def fur_pattern(a, l):
@@ -765,7 +805,7 @@ def bake():
     dm = np.zeros(len(pid)); dm[cm] = smooth(np.minimum(np.minimum(ring, rib), cross) - dome, .0005, .003)
     put(1, lambda g_: g_ * (1 - .085 * dm))
     put(0, lambda r: r * (1 - .22 * dm))
-    return {'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}
+    return tint({'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}, mask, extra['dark'] * hit)
 
 
 
@@ -798,9 +838,9 @@ def pack_():
 
 
 MAKE = {'body': body, 'bodygrid': bodygrid, 'dress': dress, 'g1': g1, 'sleeves': sleeves, 'hair': hair, 'g3': g3, 'cloak': cloak, 'fur': fur, 'beard': beard, 'crown': crown, 'sword': sword,
-        'high': high, 'cut': cut, 'solid': solid, 'low': low, 'gbuf': gbuf, 'bake': bake, 'pack': pack_}
+        'high': high, 'cut': cut, 'solid': solid, 'low': low, 'gbuf': gbuf, 'bake': bake, 'pack': pack_, 'maps': lambda: write_maps(NAME, need('bake'), DMAP)}
 DEPS = {'bodygrid': ['body'], 'dress': ['bodygrid'], 'g1': ['dress'], 'sleeves': ['g1'], 'hair': ['sleeves'], 'g3': ['hair'], 'cloak': ['g3'], 'fur': ['cloak'], 'beard': ['sleeves'],
-        'crown': ['bodygrid'], 'sword': ['body'], 'high': ['cloak', 'fur', 'beard', 'crown', 'sword'], 'cut': ['high'], 'solid': ['cut'], 'low': ['solid'], 'gbuf': ['low'], 'bake': ['gbuf'], 'pack': ['bake']}
+        'crown': ['bodygrid'], 'sword': ['body'], 'high': ['cloak', 'fur', 'beard', 'crown', 'sword'], 'cut': ['high'], 'solid': ['cut'], 'low': ['solid'], 'gbuf': ['low'], 'bake': ['gbuf'], 'pack': ['bake'], 'maps': ['bake']}
 need = steps(NAME + ('' if FINE else '-draft'), MAKE, DEPS, FORCE, '--only' in sys.argv)
 
 COL = np.array([(.62, .6, .58), (.45, .5, .58), (.42, .47, .56), (.5, .46, .55), (.5, .42, .32), (.6, .5, .3), (.6, .5, .3), (.6, .5, .3), (.55, .5, .35), (.4, .42, .46), (.3, .3, .34), (.45, .5, .58),

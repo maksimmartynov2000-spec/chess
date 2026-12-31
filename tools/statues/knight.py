@@ -726,7 +726,7 @@ def armor_parts(P):
 def relief(P, pid, names):
     """Резьба по частям: высота, доля бронзы и спокойствие камня по точкам карты."""
     n = len(P)
-    h, br, soft = np.zeros(n), np.zeros(n), np.full(n, .5)
+    h, br, soft, dark = np.zeros(n), np.zeros(n), np.full(n, .5), np.zeros(n)
     is_ = lambda *a: np.isin(pid, [names.index(x) for x in a if x in names])
     H = HORSE
     B_ = need('rider')
@@ -735,24 +735,39 @@ def relief(P, pid, names):
     soft[is_('horse', 'hoof')] = .88
     soft[is_('armor', 'helmet', 'shield', 'sword', 'chanfron')] = .85
     soft[is_('cloth', 'drape', 'saddle', 'strap')] = .8
-    # попона: кайма вдоль зубчатого края, воротник с каймой, солнце на крупе
+    # попона: по зубчатому краю широкая кайма (два золотых валика, между ними на тёмном поле круг в каждом зубце), воротник с каймой, на крупе солнце в ободе,
+    # между ними косая стёжка с гвоздиками. Круп — первое, что видно с места игрока
     m = is_('cloth')
     c = H.can(to_h(P[m])).astype(np.float64)
     sc, th, rho = (x.astype(np.float64) for x in H.collar_co(c.astype(F32)))
     Rr = .225 + .075 * (1 - 2 * np.abs(th * 11 / (2 * np.pi) - np.floor(th * 11 / (2 * np.pi)) - .5))
     col = (rho < Rr + .004) & (sc < .034)
     e = np.where(col, (Rr - rho) * .66, (c[:, 2] - H.hem(c.astype(F32))) * .62)        # расстояние от края ткани
-    band = bump(e - .026, .024)
-    hh = .0016 * band + .0010 * np.maximum(bump(e - .004, .0035), bump(e - .049, .0035))
-    bb = 1.0 * smooth(band, .15, .4)
+    new = ~col & (c[:, 0] < .15)                                     # спереди, под воротником и у нагрудного ремня, — прежняя узкая кайма
+    band = bump(e - .026, .024) * ~new
+    rail = np.maximum(bump(e - .007, .0080), bump(e - .078, .0080)) * new
+    ground = (smooth(e, .010, .014) * (1 - smooth(e, .071, .075))) * new
+    ring = roundels(c[:, 0] + .28, e - .042, H.TEETH, .0205) * ground
+    hh = .0016 * band + .0010 * np.maximum(bump(e - .004, .0035), bump(e - .049, .0035)) * ~new + .0032 * rail + .0030 * ring - .0016 * ground
+    bb = np.maximum(np.maximum(1.0 * smooth(band, .15, .4), smooth(rail, .25, .6)), smooth(ring, .25, .55))
+    dk = ground.copy()
     ang_ = np.arctan2(np.abs(c[:, 1]), c[:, 2] - .78)
     su, sv = c[:, 0] + .345, -(ang_ - np.radians(52)) * .175
-    Rs = .125
-    sun = sun_sign(su, sv, Rs, width=.26) * ~col * (c[:, 0] < -.20)
+    Rs, Ro, rs = .118, .140, np.hypot(su, sv)
+    net = ~col & (e > .088) & (rs > Ro + .012)                       # стёжка: в осях стоящего коня клетка .13
+    la, lb = c[:, 0] / .13, ang_ * .24 / .13
+    for t in ((la + lb), (la - lb)):
+        hh -= .0020 * bump((t - np.round(t)) * .13 * .7071, .0060) * net
+    ka, kb = np.round(la + lb), np.round(la - lb)
+    stud = bump(np.hypot(la - (ka + kb) / 2, lb - (ka - kb) / 2) * .13, .0125) * net
+    hh = np.where(stud > 0, np.maximum(hh, .0030 * stud), hh); bb = np.maximum(bb, smooth(stud, .2, .5))
+    disc = smooth(Ro - rs, 0, .004) * ~col * (c[:, 0] < -.20); hoop = bump(rs - Ro, .0105) * ~col * (c[:, 0] < -.20) * (e > .080)
+    disc = disc * smooth(e, .080, .086); hh += .0036 * hoop - .0014 * disc; bb = np.maximum(bb, smooth(hoop, .25, .6)); dk = np.maximum(dk, disc)
+    sun = sun_sign(su, sv, Rs, width=.26) * ~col * (c[:, 0] < -.20) * smooth(e, .080, .086)
     boss = bump(np.hypot(su, sv), Rs * .35) * ~col * (c[:, 0] < -.20)
     hh += (.0030 * sun + .0030 * boss) * SC
     bb = np.maximum(bb, np.maximum(smooth(sun, .2, .45), 1.0 * (boss > .25)))
-    h[m], br[m] = hh, bb
+    h[m], br[m], dark[m] = hh, bb, dk * (1 - smooth(bb, .2, .6)) - bb
     m = is_('drape')
     q = to_h(P[m]).astype(np.float64)
     X, Xy, w, k, u = (np.asarray(x, np.float64) for x in H.drape_co(q.astype(F32)))
@@ -770,7 +785,9 @@ def relief(P, pid, names):
     stud = bump(np.hypot(((a / (2 * np.pi / 22)) % 1 - .5) * .045, v), .013) * chest * ~on
     back = bump(np.hypot((c[:, 0] / .05 % 1 - .5) * .05, c[:, 1]), .012) * ~chest
     h[m] = .0014 * (stud + back) + .0010 * np.maximum(bump(v - .019, .004), bump(v + .019, .004)) * chest + (.0016 * bump(pe + .010, .005) + .0022 * bump(np.hypot(py, pt), .018) + .0014 * bump(np.hypot(np.abs(py) - .055, pt), .008)) * on
-    br[m] = np.maximum(np.maximum(.6, .9 * np.maximum(stud, back)), 1.0 * on)
+    br[m] = np.maximum(np.maximum(.6 * chest, .9 * np.maximum(stud, back)), 1.0 * on)
+    cr = ~chest & ~on; edge = bump(np.abs(c[:, 1]) - .0165, .0062) * cr      # подхвостный ремень: тёмная кожа, края и бляхи золотые
+    h[m] += .0024 * edge + .0012 * back * cr; br[m] = np.maximum(br[m], np.maximum(smooth(edge, .3, .6), smooth(back, .2, .5) * cr)); dark[m] = cr * (1 - 2 * br[m])
     # налобник: ребро, розетка в бронзе; уздечка по морде
     m = is_('chanfron', 'horse')
     q = (to_h(P[m]).astype(np.float64) - H.J['poll']) / hz.HS
@@ -828,21 +845,28 @@ def relief(P, pid, names):
     q = P[m] - T['o']
     zc, yy, xl = q @ T['u'], q @ T['f'] - T['ym'], q @ T['l']
     cu = nm == 'cuirass'; front = cu & (yy > 0); bk = cu & (yy <= 0)
-    zs_, Rs = T['zn'] * .66, .054
+    zs_, Rs = T['zn'] * .66, .054; dk = np.zeros(len(q))
     sun = sun_sign(xl, zc - zs_, Rs, width=.28) * front
     boss = bump(np.hypot(xl, zc - zs_), Rs * .35) * front
     hh = .0030 * sun + .0030 * boss
     bb = np.maximum(smooth(sun, .15, .4), 1.0 * (boss > .2))
     top = T['zt'] - .30 * np.abs(xl)
     hh += .0012 * cu * (bump(zc - T['zw'] - .016, .004) + bump(top - zc - .008, .004))
+    trim = bk * np.maximum(bump(zc - T['zw'] - .010, .0085), bump(top - zc - .008, .0075))      # наспинник окован по краям, нижние кромки полос юбки — тоже
+    lame = np.zeros(len(q)); k_ = (T['zw'] - zc) / .029
+    f = nm == 'fauld'; lame[f] = bump((np.ceil(k_[f]) - k_[f]) * .029 - .0045, .0052) * (k_[f] > .2)
+    trim = np.maximum(trim, lame); hh += .0020 * trim
     for s_ in 'LR':
         hh += .0012 * cu * bump(np.linalg.norm(P[m] - B_['j_upperarm01.' + s_], axis=1) - .058, .004)
     hh -= .0020 * bk * bump(xl, .0045)                              # шов посередине спины
     for zb in (T['zn'] * .50, T['zn'] * .76):                       # два ремня через спину, на каждом пряжка
-        hh += .0015 * bk * bump(zc - zb, .011) * (np.abs(xl) > .006)
+        hh += .0024 * bk * bump(zc - zb, .013); dk = np.maximum(dk, bk * (np.abs(zc - zb) < .0125))
         bq = np.maximum(np.abs(xl - .036), np.abs(zc - zb))
         hh += .0018 * bk * bump(bq - .012, .004)
-        bb = np.maximum(bb, 1.0 * bk * (bq < .017))
+        bb = np.maximum(bb, 1.0 * bk * (bq < .019) * ((bq > .010) | (np.abs(zc - zb) < .0035)))
+        for sx in (-.062, -.036, -.010, .066):
+            r_ = bump(np.hypot(xl - sx, zc - zb), .0062) * bk; hh += .0016 * r_; bb = np.maximum(bb, smooth(r_, .2, .5))
+    bb = np.maximum(bb, smooth(trim, .25, .6))
     for i, (n_, prim, _) in enumerate(FR['plates']):                 # кромки пластин наплечников
         if n_.startswith('pauldron'):
             mm = idx == i + 1
@@ -850,12 +874,17 @@ def relief(P, pid, names):
             rho = np.hypot(qq[:, 1] / prim.r[1], qq[:, 2] / prim.r[2])
             bb[mm] = np.maximum(bb[mm], .95 * smooth(rho, .70, .80))
             hh[mm] += .0010 * bump(rho - .80, .05)
-    h[m], br[m] = hh, bb
+    h[m], br[m], dark[m] = hh, bb, dk * (1 - smooth(bb, .2, .6)) - bb * bk
     # стремена — бронза
     m = is_('saddle')
     dst = np.minimum(np.linalg.norm(P[m] - B_['j_toe1-1.L'], axis=1), np.linalg.norm(P[m] - B_['j_toe1-1.R'], axis=1))
     br[m] = .9 * (dst < .10)
-    return h, br, soft
+    # задняя лука: по краю оковка, посередине знак набора
+    q = H.can(to_h(P[m])).astype(np.float64) - [-.215, 0, 1.040]; ax = unit(np.array([1, 0, -.28])); up = np.array([.28, 0, 1]) / np.hypot(1, .28)
+    a, t, w = q @ ax, q @ up, q[:, 1]; rho = np.hypot(w / .140, t / .100); on = (a < .012) & (a > -.06) & (t > -.075)
+    rim = bump(rho - .93, .085) * on; sun = sun_sign(w, t - .012, .066, width=.27) * on * (rho < .8); boss = bump(np.hypot(w, t - .012), .023) * on
+    h[m] += .0026 * rim + .0026 * np.maximum(sun, boss); br[m] = np.maximum(br[m], np.maximum(smooth(rim, .25, .6), np.maximum(smooth(sun, .2, .45), smooth(boss, .25, .5)))); dark[m] = -br[m] * on
+    return h, br, soft, dark
 
 
 def shade_of(P, pid, names):
@@ -903,7 +932,7 @@ def bake():
     names = list(groups())
     pid = G_['pid']
     is_ = lambda *a: np.isin(pid, [names.index(x) for x in a if x in names])
-    h, br, calm = relief(G_['P'].astype(np.float64), pid, names)
+    h, br, calm, dark = relief(G_['P'].astype(np.float64), pid, names)
     no = np.zeros(len(pid), bool)
     Mp = bake_maps(G_, S, h, br, calm, ped=is_('ped', 'rock'), skin=no, bright=no, hair=is_('mane', 'tail', 'plume'),
                    worn=[is_('horse'), is_('armor', 'helmet'), is_('shield'), is_('cloth', 'drape', 'saddle')], seed=9)
@@ -916,7 +945,7 @@ def bake():
     put(0, lambda r: r * (1 - sh))                                  # большие тени между частями — прямо в карту тени
     calmer = ~is_('ped', 'rock')
     put(2, lambda e: np.where(calmer & (e > 127.5), 127.5 + (e - 127.5) * .55, e))      # стёртые рёбра слабее: сверху фигура не дробится на светлые пятна
-    return {'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}
+    return tint({'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}, mask, dark * hit)
 
 
 def arm_weights(P, mov):
@@ -963,8 +992,8 @@ def pack_():
                         'tips': [(D['g0'] + D['a'] * D['L'] * s, .030) for s in (.75, .92, .58, .42, .26)], 'tipw': [1, 1, 0, 0, 1, 1, 1, 0], 'eyes': eyes, 'shed': dust, 'nose': [hs(HORSE.hd(.385, sg * .043, .02)) for sg in (-1, 1)]})  # nose — ноздри коня: при пробуждении из них идёт пыль
 
 
-MAKE = {'rider': rider, 'armor': armor, 'solid': solid, 'low': low, 'gbuf': gbuf, 'bake': bake, 'pack': pack_}
-DEPS = {'armor': ['rider'], 'solid': ['armor'], 'low': ['solid'], 'gbuf': ['low'], 'bake': ['gbuf'], 'pack': ['bake']}
+MAKE = {'rider': rider, 'armor': armor, 'solid': solid, 'low': low, 'gbuf': gbuf, 'bake': bake, 'pack': pack_, 'maps': lambda: write_maps(NAME, need('bake'), DMAP)}
+DEPS = {'armor': ['rider'], 'solid': ['armor'], 'low': ['solid'], 'gbuf': ['low'], 'bake': ['gbuf'], 'pack': ['bake'], 'maps': ['bake']}
 need = steps(NAME + ('' if FINE else '-draft'), MAKE, DEPS, FORCE, '--only' in sys.argv)
 
 

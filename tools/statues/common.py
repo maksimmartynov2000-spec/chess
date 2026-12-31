@@ -1185,6 +1185,139 @@ def sun_sign(u, v, R, boss=.35, rays=8, width=.20, wave=.085):
     return hgt * (rho > boss * R * .96) * (rho < R) * smooth(1 - t, 0, .08)
 
 
+# ---------- спина: крупные знаки и каймы ----------
+# Свою фигуру игрок видит сзади и сверху, ростом около сантиметра: на экране в клетке 120 точек. Поэтому здесь всё крупное: золото шире 0,008,
+# под ним утопленное тёмное поле — на светлом камне золото без него не видно. Знаки заданы расстоянием до края d (внутри минус).
+GROUND = .34                       # насколько темнее поле под золотом
+
+
+def seg2(x, y, a, b, r0, r1=None):
+    """Отрезок a—b с круглыми концами: расстояние до края; r0, r1 — полуширина у концов."""
+    r1 = r0 if r1 is None else r1
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    t = np.clip(((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy), 0, 1)
+    return np.hypot(x - a[0] - t * dx, y - a[1] - t * dy) - (r0 + (r1 - r0) * t)
+
+
+def path2(x, y, pts):
+    """Гладкий мазок по точкам (x, y, полуширина)."""
+    from scipy.interpolate import CubicSpline
+    pts = np.asarray(pts, float); q = CubicSpline(np.arange(len(pts)), pts)(np.linspace(0, len(pts) - 1, (len(pts) - 1) * 6 + 1))
+    d = np.full(np.shape(x), 9.)
+    for a, b in zip(q[:-1], q[1:]):
+        d = np.minimum(d, seg2(x, y, a[:2], b[:2], a[2], b[2]))
+    return d
+
+
+def emboss(d, w):
+    """Выпуклый знак по расстоянию до края d: край скруглён на ширину w. Возвращает высоту 0…1."""
+    t = np.clip(-d / w, 0, 1)
+    return np.sqrt(np.clip(1 - (1 - t) ** 2, 0, 1))
+
+
+def crown_sign(x, y, r):
+    """Знак короля — корона о трёх зубцах с шариками. r — половина ширины, середина знака в начале."""
+    x, y = np.abs(x) / r, y / r
+    d = np.maximum(np.abs(y + .58) - .17, x - .80)                   # обод
+    d = np.minimum(d, seg2(x, y, (0, -.35), (0, .52), .30, .08))      # средний зубец
+    d = np.minimum(d, seg2(x, y, (.55, -.35), (.86, .34), .26, .07))  # боковые
+    d = np.minimum(d, np.maximum(np.abs(y + .30) - .16, x - .74))
+    d = np.minimum(d, np.hypot(x, y - .72) - .17)
+    return np.minimum(d, np.hypot(x - .92, y - .50) - .15) * r
+
+
+def lily_sign(x, y, r):
+    """Знак королевы — лилия. r — половина высоты, середина знака в начале."""
+    x, y = np.abs(x) / r, y / r
+    d = path2(x, y, [(0, .98, .02), (0, .62, .17), (0, .22, .20), (0, -.18, .09)])                    # средний лепесток
+    d = np.minimum(d, path2(x, y, [(.10, -.20, .07), (.24, .14, .12), (.50, .42, .14), (.74, .28, .11), (.72, .04, .06)]))      # боковой, концом вниз
+    d = np.minimum(d, np.maximum(np.abs(y + .27) - .085, x - .36))    # перехват
+    d = np.minimum(d, path2(x, y, [(0, -.34, .10), (0, -.62, .12), (0, -.96, .02)]))
+    return np.minimum(d, path2(x, y, [(.10, -.36, .07), (.24, -.56, .09), (.46, -.70, .03)])) * r
+
+
+def cross_sign(x, y, r):
+    """Знак слона — крест с расширенными концами. r — половина размаха, середина знака в начале."""
+    x, y = np.abs(x) / r, np.abs(y) / r
+    a, b = np.maximum(x, y), np.minimum(x, y)
+    return np.maximum(b - (.13 + .30 * a ** 1.6), a - 1) * r
+
+
+def rose_sign(u, v, R, n=8):
+    """Роза: n лепестков с ямкой посередине каждого, малый венчик и сердцевина. Возвращает высоту 0…1."""
+    rho = np.hypot(u, v) / R; a = np.arctan2(u, v); sec = 2 * np.pi / n
+    out = 0
+    for k, r0, r1, w, turn in ((1., .36, 1., .92, 0.), (.95, .17, .52, .90, .5)):
+        da = (a / sec + turn) - np.round(a / sec + turn)
+        t = np.clip((rho - r0) / (r1 - r0), 0, 1)
+        half = w * np.clip(4 * t * (1 - t), 0, 1) ** .42 * .5 * (.55 + .45 * t)      # лепесток: книзу уже
+        q = np.clip(1 - np.abs(da) / np.maximum(half, 1e-3), 0, 1) * (rho > r0) * (rho < r1)
+        leaf = k * np.minimum(q * 3, 1) ** .6 * (1 - .42 * smooth(q, .45, 1) * smooth(t, .25, .6))
+        out = np.maximum(out, leaf)
+    return np.maximum(out, bump(rho, .16))
+
+
+class Back:
+    """Спина плаща по точкам карты. C — плащ из cape, P — точки в размерах сборки, on — какие из них на плаще.
+    Место меряется по ровному цилиндру, а не по складкам: со спины знаки стоят прямо и не сплющены на стенках складок.
+    q — поперёк (−1…1 между боковыми кромками, 0 — середина спины, плюс — вправо для того, кто смотрит на спину), z — высота, hem — высота над низом,
+    side — путь до ближней боковой кромки, x — вправо по прямой: большой круглый знак по нему и со спины круглый. Знаки кладут put, sink, stripe, border; clear — где прежнюю резьбу убрать."""
+
+    def __init__(self, C, P, on, c0=(0, -.012)):
+        self.on = on; Q = P[on]; cols = int(C['cols']); G = np.asarray(C['V'], float).reshape(-1, cols, 3)
+        polar = lambda X: (np.arctan2(X[..., 0] - c0[0], -(X[..., 1] - c0[1])), np.hypot(X[..., 0] - c0[0], X[..., 1] - c0[1]))
+        a, r = polar(G); zs = np.linspace(G[..., 2].min(), G[:, cols // 2, 2].max(), 120)
+        by = lambda f: np.interp(zs, G[::-1, cols // 2, 2], f[::-1])
+        edge = np.interp(zs, G[::-1, 0, 2], np.abs(a[::-1, 0]))
+        mean = by(r[:, cols // 5:-(cols // 5)].mean(1))
+        self.phi, rq = polar(Q); self.x = Q[:, 0]; self.z = Q[:, 2]; self.hem = self.z - TOP - .014
+        self.lim = np.interp(self.z, zs, edge); self.rm = np.interp(self.z, zs, mean)
+        self.q = self.phi / self.lim; self.side = (self.lim - np.abs(self.phi)) * rq
+        self.h, self.gold, self.dark = np.zeros((3, len(Q))); self.clear = np.zeros(len(Q), bool)
+
+    def across(self, q0=0):
+        """Путь поперёк от линии q0 (она идёт вниз вместе с тканью)."""
+        return (self.phi - q0 * self.lim) * self.rm
+
+    def put(self, hgt, gold, high=.0042, where=True):
+        """Положить знак: hgt — высота 0…1, gold — доля золота."""
+        self.h = np.where(where & (hgt > 0), np.maximum(self.h, hgt * (high + .003) - .003), self.h); self.gold = np.where(where, np.maximum(self.gold, gold), self.gold)
+
+    def sink(self, field, deep=.0022):
+        """Утопить и затемнить поле (0…1) под знаком; кромка поля — ступенька."""
+        self.h = self.h - deep * field; self.dark = np.maximum(self.dark, field)
+
+    def stripe(self, t, w, high=.0040, where=True):
+        """Золотой валик: t — расстояние от его оси, w — полуширина."""
+        self.put(bump(t, w), smooth(bump(t, w), .25, .6), high, where)
+
+    def border(self, t, s, half, fill, where=True, rail=.0052):
+        """Кайма: два золотых валика по краям, между ними тёмное поле с узором fill(s, t) → высота 0…1."""
+        ins = where & (np.abs(t) < half)
+        self.sink(ins * smooth(half - np.abs(t), 0, .003))
+        f = np.zeros(len(t)); f[ins] = fill(s[ins], t[ins])
+        self.put(f, smooth(f, .25, .55), .0046, ins)
+        for k in (-1, 1):
+            self.stripe(t - k * half, rail, .0046, where & (np.abs(t) < half + rail))
+
+    def lay(self, h, br, tone):
+        """Перенести на карту фигуры: высоту, золото и tone для tint (1 — тёмное поле, −1 — золото)."""
+        h[self.on] = np.where(self.clear, 0, h[self.on]) + self.h
+        br[self.on] = np.maximum(np.where(self.clear, 0, br[self.on]), self.gold)
+        tone[self.on] = self.dark * (1 - smooth(self.gold, .2, .6)) - self.gold
+
+
+def tint(M, mask, tone, k=GROUND):
+    """Поправить карту тени, бронзы и рёбер под крупный узор. tone по точкам: 1 — тёмное поле под золотом, −1 — само золото. На золоте тени меньше, а стёртых
+    рёбер почти нет: издали узкий золотой валик иначе весь уходит в светлый камень и в грязь."""
+    d = M['d'].astype(np.float32); P = d[mask]; dark, gold = np.clip(tone, 0, 1), np.clip(-tone, 0, 1)
+    P[:, 0] = np.where(gold > 0, P[:, 0] + (np.maximum(P[:, 0], 255 - (255 - P[:, 0]) * .45) - P[:, 0]) * gold, P[:, 0] * (1 - k * dark))
+    P[:, 1] = np.maximum(P[:, 1], gold * (.42 + .58 * P[:, 1] / 204) * 204 * smooth(P[:, 1], 20, 90))
+    P[:, 2] = P[:, 2] + (np.minimum(P[:, 2], 162) - P[:, 2]) * gold
+    d[mask] = P
+    return {'n': M['n'], 'd': np.round(spread(d, mask)).astype(np.uint8)}
+
+
 def blur_map(A, mask, sigma):
     """Размыть карту, не затягивая пустоту."""
     from scipy.ndimage import gaussian_filter
@@ -1984,6 +2117,16 @@ def trim(V, T):
     return V[used], i.reshape(-1, 3)
 
 
+def write_maps(name, M, dmap):
+    """Две карты фигуры: <имя>-n.webp (нормали) и <имя>-d.webp (тень, бронза, рёбра; сторона dmap). Менялась только резьба или бронза — хватит шагов bake и maps
+    с ключом --only: файл .bin (форма, веса, обломки) остаётся прежним."""
+    from PIL import Image
+    Image.fromarray(M['n'][::-1]).save(OUT / f'{name}-n.webp', quality=92, method=6)
+    Image.fromarray(M['d'][::-1]).resize((dmap, dmap), Image.LANCZOS).save(OUT / f'{name}-d.webp', quality=86, method=6)
+    log(name, 'карты:', *(f'{(OUT / f"{name}-{k}.webp").stat().st_size / 1024:.0f} КБ' for k in 'nd'))
+    return {'ok': np.array(1)}
+
+
 def write_statue(name, L, M, S, dmap, shards, look=2, shadow=2600, warp=None, arm=None):
     """Файлы для сайта: models/<имя>.bin с обломками и две карты — <имя>-n.webp (нормали) и <имя>-d.webp (тень, бронза, рёбра; сторона dmap).
     L — лёгкая модель, M — карты bake_maps, S — поле сплошного камня, shards — число обломков, look — вид камня в js/stone.js,
@@ -1992,9 +2135,7 @@ def write_statue(name, L, M, S, dmap, shards, look=2, shadow=2600, warp=None, ar
     arm — рука с оружием отдельной замкнутой поверхностью: {'mov': треугольники руки, 'S': (поле тела, поле руки), 'shards': обломков у руки,
     'tris': треугольников тени у руки, 'weights': f(P, рука ли это) → веса ×n (у тела они тоже бывают: ткань на плече идёт за рукой), 'joints', 'axes' (по умолчанию
     вбок), 'tips'}. Тело и рука колются порознь: пересекаясь, они не дали бы закрыть сколы."""
-    from PIL import Image
-    Image.fromarray(M['n'][::-1]).save(OUT / f'{name}-n.webp', quality=92, method=6)
-    Image.fromarray(M['d'][::-1]).resize((dmap, dmap), Image.LANCZOS).save(OUT / f'{name}-d.webp', quality=86, method=6)
+    write_maps(name, M, dmap)
     V, T, UV = L['V'], L['T'], L['UV']
     bend = None
     if arm:
