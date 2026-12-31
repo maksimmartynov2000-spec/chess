@@ -2,8 +2,8 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2026-12-31·c84b48d7">
-<meta name="app-version" content="16">
+<meta name="app-build" content="2026-12-31·b60362ce">
+<meta name="app-version" content="17">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070d1c">
@@ -17,7 +17,7 @@
 <title>Волшебные шахматы</title>
 <!--
   Экран и стили — здесь, игра — в js/: app.js (партия и окна), stage.js (движение и разрушение), hall.js (зал), stone.js (камень),
-  viewer.js (просмотр фигур), bots.js (соперники), sound.js (звук), icons.js (знаки фигур). Статуи и картинки собирают скрипты из tools/models/.
+  viewer.js (просмотр фигур), bots.js (соперники), sound.js, foley.js и music.js (звук), icons.js (знаки фигур). Статуи и картинки собирают скрипты из tools/models/.
   Метка сборки (app-build) должна оставаться в самом начале файла: её ставит tools/stamp.py — ту же, что в sw.js.
 -->
 <script>
@@ -210,11 +210,13 @@
   <h3>Кино во время хода</h3>
   <div class="seg" data-set="kino"><button type="button" data-v="all">Всегда</button><button type="button" data-v="hits">Главное</button><button type="button" data-v="off">Нет</button></div>
   <p class="hint" id="kinoHint"></p>
-  <h3>Звук</h3>
-  <div class="seg" data-set="sound"><button type="button" data-v="on">Включён</button><button type="button" data-v="off">Выключен</button></div>
+  <h3>Звуки</h3>
+  <div class="seg" data-set="sound"><button type="button" data-v="on">Включены</button><button type="button" data-v="off">Выключены</button></div>
+  <h3>Музыка</h3>
+  <div class="seg" data-set="music"><button type="button" data-v="on">Включена</button><button type="button" data-v="off">Выключена</button></div>
   <h3>Экономный режим</h3>
   <div class="seg" data-set="eco"><button type="button" data-v="on">Включён</button><button type="button" data-v="off">Выключен</button></div>
-  <p class="hint">30 кадров вместо 60, картинка чуть проще. Меньше греется и дольше держит заряд.</p>
+  <p class="hint">30 кадров вместо 60, картинка чуть проще. Меньше греется и дольше держит заряд. Факелы не потрескивают.</p>
   <h3>Вдвоём: поворачивать доску после хода</h3>
   <div class="seg" data-set="spin"><button type="button" data-v="on">Да</button><button type="button" data-v="off">Нет</button></div>
   <h3>Рассмотреть вблизи</h3>

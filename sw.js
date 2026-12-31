@@ -5,7 +5,7 @@
 //   несколько минут отдают то новые файлы, то прежние. Не сошлось — работает прежняя копия, попробуем в следующий раз.
 // - Копию на устройстве стёрли (целиком или частично) — при открытии с интернетом она докачивается сама (repair).
 // - Когда новая версия включена, страница узнаёт об этом по событию controllerchange (блок «обновление в фоне» в index.html).
-const BUILD = '2026-12-31·c84b48d7';
+const BUILD = '2026-12-31·b60362ce';
 // Все файлы сайта, кроме самого sw.js. './' — это index.html. Добавили картинку — впишите: 'img/cat.png'.
 const FILES = [
   './',
@@ -16,7 +16,7 @@ const FILES = [
   'js/hall.js',
   'js/stone.js',
   'js/bots.js',
-  'js/sound.js',
+  'js/sound.js', 'js/foley.js', 'js/music.js',
   'js/icons.js',
   'engine/stockfish-19-lite-single.js',
   'engine/stockfish-19-lite-single.wasm',

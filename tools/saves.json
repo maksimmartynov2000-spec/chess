@@ -142,5 +142,34 @@
     "видно": {
       "#moves": "1. e4 e5"
     }
+  },
+  {
+    "что": "версия 16: настройки без музыки — она выключена, звуки как были",
+    "данные": {
+      "game": {
+        "v": 1,
+        "mode": "friend",
+        "bot": "fitil",
+        "me": "w",
+        "moves": [
+          "d2d4",
+          "d7d5"
+        ],
+        "over": null,
+        "counted": false
+      },
+      "settings": {
+        "effects": "full",
+        "sound": "off",
+        "eco": "off",
+        "spin": "on",
+        "kino": "hits"
+      }
+    },
+    "видно": {
+      "#moves": "1. d4 d5",
+      "[data-set=sound] [aria-pressed=true]": "Выключены",
+      "[data-set=music] [aria-pressed=true]": "Выключена"
+    }
   }
 ]

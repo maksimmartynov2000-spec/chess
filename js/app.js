@@ -16,10 +16,11 @@ const calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)')
 
 // ---------- состояние ----------
 // Сохранение партии: { v: 1, mode: 'bot' | 'friend', bot, me, moves: ['e2e4', …], over: null | 'w' | 'b' (кто сдался) }
-const set = { effects: calm ? 'fast' : 'full', sound: 'on', eco: 'off', spin: 'on', kino: 'hits', ...store.get('settings', {}) };
+const set = { effects: calm ? 'fast' : 'full', sound: 'on', music: 'off', eco: 'off', spin: 'on', kino: 'hits', ...store.get('settings', {}) };
 let game = null, chess = new Chess(), gen = 0, sel = null, thinking = false, playing = false, splash = !window.appUpdated, stage = null, pending = null;
 const sound = new Sound(), engine = new Engine();
-sound.on = set.sound === 'on';
+function hear() { sound.on = set.sound === 'on'; sound.music = set.music === 'on'; sound.calm = set.eco === 'on'; } // звуки и музыка — порознь; в экономном режиме факелы молчат
+hear();
 
 function load() {
   const g = store.get('game', null);
@@ -102,7 +103,7 @@ function layout() {
 // bodies — статуи под пальцем, floor — клетка пола под пальцем, off — насколько далеко от её середины
 function onPick({ floor, bodies, off }) {
   sound.unlock();
-  if (playing) { stage.hurry = true; return; }                       // коснулись во время хода — доиграть быстрее
+  if (playing) { stage.skip(); return; }                             // коснулись во время хода — доиграть быстрее
   if (over()) { showEnd(); return; }
   if (thinking || (game.mode === 'bot' && chess.turn() !== game.me)) return;
   const own = (sq) => { const p = sq && chess.get(sq); return !!p && p.color === chess.turn(); };
@@ -207,7 +208,7 @@ async function finish() {
   if (game.mode === 'bot' && !game.counted) { // счёт с каждым ботом: победы, ничьи, поражения
     const s = store.get('score', {}), k = s[game.bot] || [0, 0, 0]; k[r.win === null ? 1 : r.win === game.me ? 0 : 2]++; s[game.bot] = k; store.set('score', s); game.counted = true; save();
   }
-  let told = false; const say = () => { if (!told && g === gen) { told = true; call(chess.isCheckmate() ? 'Мат' : r.win ? 'Партия окончена' : 'Ничья', 1900); sound.play('end'); } };
+  let told = false; const say = () => { if (!told && g === gen) { told = true; call(chess.isCheckmate() ? 'Мат' : r.win ? 'Партия окончена' : 'Ничья', 1900); sound.play(chess.isCheckmate() ? 'mate' : 'end'); } };
   render(); if (stage && r.win) { const k = chess.board().flat().find((p) => p && p.type === 'k' && p.color !== r.win); if (k) await stage.fall(k.square, chess.isCheckmate() ? danger().by : null, say); say(); } else { say(); await new Promise((q) => setTimeout(q, 900)); }
   await figs.shut; if (g === gen) showEnd();
 }
@@ -265,11 +266,12 @@ document.querySelectorAll('[data-set]').forEach((b) => seg(b, set[b.dataset.set]
 function kinoHint() { $('#kinoHint').textContent = calm ? 'На устройстве включено «Уменьшение движения» — кино не показывается.' : set.effects === 'off' ? 'Без разрушения кино не показывается.' : 'Камера опускается к доске и показывает ход вблизи. «Главное» — взятия, шах, превращение и мат. Коснитесь экрана, чтобы пропустить.'; }
 kinoHint();
 function apply() {
-  sound.on = set.sound === 'on'; if (sound.on) sound.unlock(); else sound.sleep();
+  hear(); sound.set(); sound.unlock();
   kinoHint();
   if (!stage) return; stage.effects = set.effects; stage.kino = set.kino; if (stage.eco !== (set.eco === 'on')) stage.setEco(set.eco === 'on');
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sound.sleep(); else { if (sound.ctx && sound.on) sound.unlock(); if (stage) { stage.last = 0; stage.wake(); } } });
+for (const e of ['pointerup', 'click', 'keydown']) document.addEventListener(e, () => { if (!sound.ctx || sound.ctx.state !== 'running') sound.unlock(); }, true); // любое первое касание, не только доски
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sound.sleep(); else { if (sound.ctx) sound.unlock(); if (stage) { stage.last = 0; stage.wake(); } } });
 
 // ---------- просмотр фигур ----------
 // Партия под ним стоит как была: начатый ход доигрывается до открытия, соперник ходит после закрытия (figs.shut)
@@ -335,7 +337,7 @@ async function begin() {
   let s, intro = null;
   try {
     s = new Stage($('#hall')); s.effects = set.effects; s.kino = set.kino; s.eco = set.eco === 'on';
-    s.sound = (w, k, a, v) => sound.play(w, k, a, v); s.onPick = onPick; s.still = calm;
+    s.sound = (...a) => sound.play(...a); s.onPick = onPick; s.still = calm;
     s.onFilm = (k) => { const b = document.body.classList, on = k > .02; if (on !== b.contains('kino')) { b.toggle('kino', on); $('#call').classList.remove('on'); } for (const q of ['#top', '#bottom', '#shade']) { const e = $(q).style, o = Math.max(0, 1 - 1.8 * k); e.opacity = o; e.visibility = o ? '' : 'hidden'; } }; // на время показа экран чистый
     if (splash && !calm) intro = new Intro(s, M.intro, $('#splash'));
     await Promise.all([s.load((k) => { $('#load i').style.transform = `scaleX(${k})`; }), intro && intro.load().catch((e) => { console.error(e); intro = null; })]);
@@ -343,6 +345,7 @@ async function begin() {
     console.error(e); for (const q of ['.name', '.low']) $('#splash ' + q).style.visibility = ''; $('#oops').textContent = navigator.onLine === false ? 'Нет интернета, а приложение ещё не скачалось целиком. Откройте его с интернетом один раз.' : 'Зал не открылся. Закройте приложение и откройте снова. Партия сохранена.';
     return;
   }
+  if (sound.wanted) sound.load();
   stage = s; window.addEventListener('resize', () => { s.resize(); layout(); figRoom(); });
   s.setPosition(boardMap(), true); s.az = seat(game.me === 'w' && (game.mode !== 'friend' || chess.turn() === 'w' || set.spin !== 'on')); s.onView = keepView;
   if (over() && result().win && chess.isCheckmate()) { const k = chess.board().flat().find((p) => p && p.type === 'k' && p.color === chess.turn()); if (k) s.remove(k.square); }
