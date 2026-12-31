@@ -102,13 +102,15 @@ class Shell {
 // Наклонили вид к залу — отгиб плавно исчезает (uOpen.w = 0), и зал снова обычный. uOpen: синус и косинус поворота камеры, где начинается отгиб, сила;
 // uEye: косинус и синус наклона камеры, расстояние до линии отгиба и её высота в кадре.
 // Возвращает место в координатах камеры; k — глубина для дымки и насколько это место отогнуто
-const BEND = { at: 5.72, L: 2.2, D: 11, E: 1.7 };
+// deep — L, D и E: на вытянутом экране (tall) над доской много места, и зал крупный; на коротком (Safari с панелями, iPad стоя) его мало,
+// и зал уходит глубже: окно с луной помещается целиком, ниже имени соперника
+const BEND = { at: 5.72, tall: [1.6, 6.5, .6], short: [.6, 4, .35] };
 const HAZE = 1.9; // дымка в зале гуще, чем над доской: там она съедала бы цвет фигур
-const OPEN = `uniform vec4 uOpen, uEye;
+const OPEN = `uniform vec4 uOpen, uEye; uniform vec3 uDeep;
   vec4 hallView(vec3 p, out vec2 k){ vec4 mv = viewMatrix * vec4(p, 1.); k = vec2(-mv.z, 0.); float u = -dot(p.xz, uOpen.xy) - uOpen.z; if (uOpen.w < .001 || u <= 0.) return mv;
-    float t = min(u / ${BEND.L.toFixed(3)}, 1.), w = t * t * (3. - 2. * t), S = ${BEND.D.toFixed(3)} / (${BEND.D.toFixed(3)} + u), h = p.y - (${FLOOR.toFixed(3)});
-    float y = uEye.x * ${BEND.L.toFixed(3)} * (t - t * t * t + .5 * t * t * t * t) + ${BEND.E.toFixed(3)} * (1. - S) + h * mix(uEye.y, 1., w) * S, z = uEye.z / S - h * uEye.x * (1. - w);
-    k = vec2(mix(k.x, 17. + u, uOpen.w), w * uOpen.w); return mix(mv, vec4(mv.x, (uEye.w + y) / S, -z, 1.), uOpen.w); }`;
+    float t = min(u / uDeep.x, 1.), w = t * t * (3. - 2. * t), S = uDeep.y / (uDeep.y + u), h = p.y - (${FLOOR.toFixed(3)});
+    float y = uEye.x * uDeep.x * (t - t * t * t + .5 * t * t * t * t) + uDeep.z * (1. - S) + h * mix(uEye.y, 1., w) * S, z = uEye.z / S - h * uEye.x * (1. - w);
+    k = vec2(mix(k.x, 17. + u, uOpen.w), w * uOpen.w); return mix(mv, vec4(vec3(mv.x, (uEye.w + y) / S, -z) * S * (1. + u / 11.), 1.), uOpen.w); }`;  // последний множитель — вдоль луча зрения: на экране то же место, но глубокий зал не уходит за дальнюю границу камеры
 
 // Шейдер зала. Камень: три серые карты в каналах одного листа (кладка, гладкий камень, плиты), вес канала — в вершине.
 // PAINT — цветной лист (ткань, стекло). ADD — свечение: лучи и ореолы окон
@@ -236,6 +238,9 @@ export function buildHall(scene, tex, renderer) {
   const RA = .3, PROF_A = [[RA, 0, 1, 0, 0], [RA, 0, 1], [.13, 0, .75], [.07, .05, 1], [-.03, .02, 1], [-.04, -.1, .9], [0, -.16, .65], [0, -.9, .4, 1, 0]];
   const JAMB = (y0, ys) => [[y0, .3], [y0 + .5, .3], [y0 + .56, .24], [y0 + .63, .29], [y0 + .71, .22], [y0 + .79, .11], [y0 + .86, .15], [y0 + .93, .12], [y0 + 1, 0], [2.4, 0], [3.8, 0],
     [ys - .8, 0], [ys - .76, .08], [ys - .68, .12], [ys - .6, .08], [ys - .56, .02], [ys - .4, .06], [ys - .26, .18], [ys - .22, .3], [ys - .22, .34], [ys, .34]];
+  // пята арки на капители — в тени: из раскрытого зала видно сверху, как ступенчатое сечение тяг врезается в плиту капители
+  const DARK = .16, near = (a, b, k = .32) => ({ ...a, x: mix(a.x, b.x, k), y: mix(a.y, b.y, k), nx: mix(a.nx, b.nx, k), ny: mix(a.ny, b.ny, k) });
+  const footed = (st) => [st[0], near(st[0], st[1]), ...st.slice(1, -1), near(st.at(-1), st.at(-2)), st.at(-1)], feet = (prof, n) => (i, j) => (prof[j][2] ?? 1) * (i === 0 || i === 2 * n + 2 ? DARK : 1);
   // стена вокруг арки: веер от тяги до края пролёта и верхней дуги
   const archWall = (map, o) => {
     const { a, ys, h, rm, xo, top } = o, n = o.n || 12, M = o.M || 4, yr = o.rows || [ys];
@@ -244,7 +249,7 @@ export function buildHall(scene, tex, renderer) {
     const on = (t) => { const s = t * len.at(-1); let i = 1; while (i < edge.length - 1 && len[i] < s) i++; const k = (s - len[i - 1]) / (len[i] - len[i - 1] || 1); return [mix(edge[i - 1][0], edge[i][0], k), mix(edge[i - 1][1], edge[i][1], k)]; };
     const rows = yr.slice(0, -1).map((y) => [[-(a + rm), y], [-xo, y]]);
     archPts(a, h, n).slice(0, n + 1).forEach((p, i) => rows.push([[p.x + p.nx * p.k * rm, ys + p.y + p.ny * p.k * rm], on(i / n)]));
-    for (const sg of [1, -1]) S.loft(rows.map(([p, q]) => Array.from({ length: M + 1 }, (_, j) => { const t = (j / M) ** 1.6; return map(sg * mix(p[0], q[0], t), mix(p[1], q[1], t), 0); })), { mat: 0, to: o.to, uv: o.uv });
+    for (const sg of [1, -1]) S.loft(rows.map(([p, q]) => Array.from({ length: M + 1 }, (_, j) => { const t = (j / M) ** 1.6; return map(sg * mix(p[0], q[0], t), mix(p[1], q[1], t), 0); })), { mat: 0, to: o.to, uv: o.uv, ao: o.rows ? undefined : (i) => i ? 1 : DARK });
   };
 
   // ---- пучковая колонна: ядро и тонкие стволы вокруг, база на восьмигранном цоколе, капитель с листьями
@@ -265,7 +270,7 @@ export function buildHall(scene, tex, renderer) {
     const w = world(S.M, cx, 0, cz); piers.push([w.x, w.z, big ? 1.42 : 1]);
   };
   // тонкий ствол на стене до пяты свода
-  const shaft = (map, u, y0, y1, r) => S.loft([[y0, 1], [y1 - .5, 1], [y1 - .45, 1.25], [y1 - .4, 1], [y1 - .22, 1.5], [y1 - .2, 1.9], [y1, 1.9]].map(([y, k]) => [-1, -.7, 0, .7, 1].map((c) => map(u + r * k * c, y, r * k * Math.sqrt(1 - c * c) * 1.2))), { from: map(u, y0, -9), ao: [.6, 1, 1, 1, .6] });
+  const shaft = (map, u, y0, y1, r) => S.loft([[y0, 1], [y0 + .4, 1], [y1 - .5, 1], [y1 - .45, 1.25], [y1 - .4, 1], [y1 - .22, 1.5], [y1 - .2, 1.9], [y1, 1.9]].map(([y, k]) => [-1, -.7, 0, .7, 1].map((c) => map(u + r * k * c, y, r * k * Math.sqrt(1 - c * c) * 1.2))), { from: map(u, y0, -9), ao: (i, j) => (j % 4 ? 1 : .6) * (i ? 1 : DARK) });
 
   // ---- окна: стекло, переплёт, откосы
   const COOL = [.5, .69, 1], NIGHT = .22;   // лунный свет; ночное небо за стеклом: темнее и плит на полу, и доски, яркая на нём только луна
@@ -284,7 +289,7 @@ export function buildHall(scene, tex, renderer) {
   const beam = (pts, I) => Gl.loft([[pts[0], pts[1]], [pts[3], pts[2]]], { raw: 1, tint: COOL.map((c) => c * I), uv: (p, i, j) => [.02 + .46 * j, .02 + .96 * i] });
 
   // большое окно в торце рукава: три стрельчатых проёма и роза
-  const WIN = { a: 3, y0: 1.6, ys: 5.6, h: 3.8 }, MOON_AT = [1.94, 7.20, .43], STARS = [[-2.2, 5.05, .070], [-1.5, 3.6, .045], [.45, 4.5, .062], [2.35, 4.6, .050], [-1.72, 7.62, .058], [1.45, 3.2, .040]];
+  const WIN = { a: 3, y0: 1.6, ys: 5.6, h: 3.8 }, MOON_AT = [2.0, 4.96, .54], STARS = [[-2.25, 4.95, .080], [-1.6, 3.5, .055], [.45, 4.6, .072], [1.52, 3.75, .060], [-1.75, 7.62, .064], [2.4, 3.0, .050], [-.5, 5.6, .05]];
   const grand = (map, I) => {
     const { a, y0, ys, h } = WIN, to = map(0, 5, 30), D = -.42;
     sweep(S, map, path(a, ys, h, 10, [[y0, 0], [3.6, 0]]), [[0, 0, .9, 0, 0], [-.3, -.7, .5, 0, 0]], { to, raw: 1, tint: COOL.map((c) => c * .13 * I), ao: [.12, 1], mat: 1 });   // откосы светятся у стекла
@@ -295,11 +300,11 @@ export function buildHall(scene, tex, renderer) {
     for (let i = 0; i < 8; i++) { const t = i * Math.PI / 4 + Math.PI / 8, c = Math.cos(t), s = Math.sin(t); bar(map, [{ x: c * .34, y: 7.55 + s * .34, nx: -s, ny: c }, { x: c * 1.2, y: 7.55 + s * 1.2, nx: -s, ny: c }], .12, .26, D, to); }
     for (const u of [-1.85, 1.85]) bar(map, circle(u, 6.25, .42, 8), .14, .28, D, to);
     glass(map, 0, a - .05, y0 + .2, ys, h - .1, -.7, NIGHT * I);
-    // луна справа от розы: тот же лист стекла, поэтому свинцовая сетка видна и на ней; кольца от середины к краю
+    // луна в правом проёме, ниже имени соперника на любом телефоне: тот же лист стекла, поэтому свинцовая сетка видна и на ней; кольца от середины к краю
     { const [x, y, r] = MOON_AT, seas = (t, k) => 1 - .50 * Math.max(0, Math.sin(t * 2 + 1.1)) * (1 - k) - .34 * Math.max(0, Math.cos(t * 3 - .6)) * k;
       Pt.loft([.001, .45, .8, .96, 1.06].map((k) => Array.from({ length: 24 }, (_, i) => { const t = i * Math.PI / 12; return map(x + r * k * Math.cos(t), y + r * k * Math.sin(t), -.69); })),
         { closed: true, raw: 1, tint: [1.7, 1.9, 2.3], to: map(x, y, 30), ao: (i, j) => [1, .96, .92, .72, .12][i] * seas(j * Math.PI / 12, [0, .45, .8, 1, 1][i]), uv: (p, i, j) => { const k = [.001, .45, .8, .96, 1.06][i], t = j * Math.PI / 12, q = (y + r * k * Math.sin(t)) / 1.6; return [(x + r * k * Math.cos(t)) / 3.2, .52 + .46 * Math.abs(((q % 2) + 2) % 2 - 1)]; } });
-      halo(map, x, y, r * 7, r * 7, -.38, .36);
+      halo(map, x, y, r * 6, r * 6, -.38, .36);
       for (const [u, v, q] of STARS) Pt.loft([.001, 1].map((k) => Array.from({ length: 5 }, (_, i) => map(u + q * k * Math.cos(i * 1.2566), v + q * k * Math.sin(i * 1.2566), -.69))), { closed: true, raw: 1, tint: [2.2, 2.4, 2.9], to: map(u, v, 30), ao: (i) => i ? .1 : 1, uv: () => [.40, .70] }); }
     halo(map, 0, 5.8, 7.5, 7, .5, .05 * I);
   };
@@ -351,7 +356,7 @@ export function buildHall(scene, tex, renderer) {
     for (const sg of [-1, 1]) {
       for (let i = 0; i < 4; i++) {
         const zc = (zb[i] + zb[i + 1]) / 2, map = (u, y, d) => [sg * (ARM.face - d), y, zc + u], ax = [0, 4, zc];
-        sweep(S, map, path(ARM.a, ARM.ys, ARM.h, 6), PROF_A, { to: ax });
+        sweep(S, map, footed(path(ARM.a, ARM.ys, ARM.h, 6)), PROF_A, { to: ax, ao: feet(PROF_A, 6) });
         archWall(map, { a: ARM.a, ys: ARM.ys, h: ARM.h, rm: RA, xo: ARM.bay / 2, y1: ARM.top, top: () => ARM.top, n: 6, M: 2, to: ax, uv: uvZY });
         if (i === 1 || i === 2) lancet((u, y, d) => [sg * (ARM.aisle - d), y, zc + u], 0, { hw: .6, y0: 2, ys: 5.2, h: 1.3 }, sg < 0 ? 1 : .3, false);
       }
@@ -385,7 +390,7 @@ export function buildHall(scene, tex, renderer) {
     for (const z of [-CROSS, 0, CROSS]) pier(-NAVE, z, true);
     for (const zc of [-CROSS / 2, CROSS / 2]) {
       const map = (u, y, d) => [-SIDE.face + d, y, zc + u], to = [30, 4, zc];
-      sweep(S, map, path(SIDE.a, ARCH.ys, SIDE.h, 9), PROF_S, { to });
+      sweep(S, map, footed(path(SIDE.a, ARCH.ys, SIDE.h, 9)), PROF_S, { to, ao: feet(PROF_S, 9) });
       archWall(map, { a: SIDE.a, ys: ARCH.ys, h: SIDE.h, rm: RS, xo: CROSS / 2, y1: SIDE.top, top: (u) => SIDE.top + archH(u, CROSS / 2, SIDE.rise), n: 9, to, uv: uvZY });
       lancet(map, 0, { hw: 1, y0: 10.6, ys: 13.4, h: 1.9 }, moon, true);                                                  // верхний свет
       lancet((u, y, d) => [-SIDE.out + d, y, zc + u], 0, { hw: 1.1, y0: 2.2, ys: 6.2, h: 1.9 }, moon, true);              // окно бокового нефа
@@ -444,10 +449,10 @@ export function buildHall(scene, tex, renderer) {
     c *= lid; w *= lid; out[0] = AMB[0] * k + COOL[0] * c; out[1] = AMB[1] * k + COOL[1] * c; out[2] = AMB[2] * k + COOL[2] * c; out[3] = w / (1 + w * .85);
   };
 
-  const gaze = new V3(0, 9, 9), open = { value: [0, 1, 9, 0] }, eye = { value: [0, 1, 1, 0] };
+  const gaze = new V3(0, 9, 9), open = { value: [0, 1, 9, 0] }, eye = { value: [0, 1, 1, 0] }, deep = { value: BEND.tall.slice() };
   const fade = { value: Array(10).fill(1) }, flick = { value: 1 }, calm = { value: 1 }, dusk = { value: 1 }, warmC = { value: new T.Color(1, .46, .16) };
   const hallMat = (map, defs, more) => new T.ShaderMaterial({ vertexShader: HALL_V, fragmentShader: HALL_F, defines: defs, fog: true, transparent: true,
-    uniforms: { map: { value: map }, tGrain: shared.grain, uFade: fade, uFlick: flick, uDusk: dusk, uWarm: warmC, uOpen: open, uEye: eye, fogColor: { value: new T.Color() }, fogDensity: { value: 0 }, fogNear: { value: 0 }, fogFar: { value: 0 } }, ...more });
+    uniforms: { map: { value: map }, tGrain: shared.grain, uFade: fade, uFlick: flick, uDusk: dusk, uWarm: warmC, uOpen: open, uEye: eye, uDeep: deep, fogColor: { value: new T.Color() }, fogDensity: { value: 0 }, fogNear: { value: 0 }, fogFar: { value: 0 } }, ...more });
   const stoneMesh = new T.Mesh(S.build(shade), hallMat(tex.floor, {})); stoneMesh.renderOrder = -3; stoneMesh.frustumCulled = false; scene.add(stoneMesh);
   const paintMesh = new T.Mesh(Pt.build(shade), hallMat(tex.wall, { PAINT: 1 })); paintMesh.renderOrder = -2; paintMesh.frustumCulled = false; scene.add(paintMesh);
 
@@ -468,7 +473,7 @@ export function buildHall(scene, tex, renderer) {
   }
   const lt = new T.DataTexture(lm, LN, LN); lt.magFilter = lt.minFilter = T.LinearFilter; lt.needsUpdate = true;
   const fl = new T.Mesh(floorGrid(15, 30), new T.ShaderMaterial({ vertexShader: FLOOR_V, fragmentShader: FLOOR_F, fog: true,
-    uniforms: { map: { value: tex.floor }, tGrain: shared.grain, tLight: { value: lt }, uFrom: { value: gaze }, uFlick: flick, uDusk: dusk, uWarm: warmC, uOpen: open, uEye: eye, fogColor: { value: new T.Color() }, fogDensity: { value: 0 }, fogNear: { value: 0 }, fogFar: { value: 0 } } }));
+    uniforms: { map: { value: tex.floor }, tGrain: shared.grain, tLight: { value: lt }, uFrom: { value: gaze }, uFlick: flick, uDusk: dusk, uWarm: warmC, uOpen: open, uEye: eye, uDeep: deep, fogColor: { value: new T.Color() }, fogDensity: { value: 0 }, fogNear: { value: 0 }, fogFar: { value: 0 } } }));
   fl.frustumCulled = false; scene.add(fl);
 
   // ---- помост доски
@@ -523,7 +528,7 @@ export function buildHall(scene, tex, renderer) {
 
   // ---- факелы: огонь
   const flames = torches.map((t, i) => {
-    const m = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShaderMaterial({ ...FLAME, uniforms: { uT: { value: i * 3.1 }, uSeed: { value: i * 7.7 }, uSize: { value: 1.4 }, uDim: calm, uOpen: open, uEye: eye }, transparent: true, depthWrite: false, premultipliedAlpha: true }));
+    const m = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShaderMaterial({ ...FLAME, uniforms: { uT: { value: i * 3.1 }, uSeed: { value: i * 7.7 }, uSize: { value: 1.4 }, uDim: calm, uOpen: open, uEye: eye, uDeep: deep }, transparent: true, depthWrite: false, premultipliedAlpha: true }));
     m.position.copy(t.p); m.frustumCulled = false; m.userData = { grp: t.grp, on: true }; scene.add(m); return m;
   });
   const fires = [[-7.5, 3.9, -5.4], [7.5, 3.9, -5.4]].map(([x, y, z]) => { const l = new T.PointLight(0xffb468, POWER, 34, 1.8); l.position.set(x, y, z); scene.add(l); return l; });
@@ -567,7 +572,7 @@ export function buildHall(scene, tex, renderer) {
     dr.set([R1() * 6.283, .5 + R1(), .35 + .65 * R1() ** 2, over ? 9 : s < 0 ? 0 : 1], i * 4);
   }
   const dg = new T.BufferGeometry(); dg.setAttribute('position', new T.BufferAttribute(dp, 3)); dg.setAttribute('aRnd', new T.BufferAttribute(dr, 4));
-  const dust = new T.Points(dg, new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { uT: { value: 0 }, uPx: { value: 1 }, uFade: fade, uOpen: open, uEye: eye },
+  const dust = new T.Points(dg, new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { uT: { value: 0 }, uPx: { value: 1 }, uFade: fade, uOpen: open, uEye: eye, uDeep: deep },
     vertexShader: `attribute vec4 aRnd; uniform float uT, uPx, uFade[10]; varying float vI; ${OPEN}
       void main(){ vec3 p = position + vec3(sin(uT * .11 * aRnd.y + aRnd.x), .7 * sin(uT * .07 * aRnd.y + aRnd.x * 2.), cos(uT * .09 * aRnd.y + aRnd.x * 3.)) * .55; vec2 k; vec4 v = hallView(p, k);
         vI = aRnd.z * uFade[int(aRnd.w + .5)] * (.65 + .35 * sin(uT * .8 * aRnd.y + aRnd.x * 5.)); gl_Position = projectionMatrix * v; gl_PointSize = clamp(.034 * (.6 + aRnd.z) * projectionMatrix[1][1] * uPx / gl_Position.w, 1.6, uPx * .022); }`,
@@ -596,7 +601,8 @@ export function buildHall(scene, tex, renderer) {
     if (cam) {
       cam.updateMatrixWorld(); const e = cam.matrixWorld.elements, ca = e[0], sa = -e[2], cp = Math.max(0, e[9]), sp = Math.sqrt(1 - cp * cp), at = BEND.at * (Math.abs(sa) + Math.abs(ca));
       hinge.set(-sa * at, FLOOR, -ca * at).applyMatrix4(cam.matrixWorldInverse);
-      open.value = [sa, ca, at, sm(cp, .34, .70) * (1 - sm(cp, .93, .985))]; eye.value = [cp, sp, -hinge.z, hinge.y]; const far = at - BEND.D; gaze.lerp(hinge.set(-sa * far, FLOOR + BEND.E, -ca * far), open.value[3]);
+      open.value = [sa, ca, at, sm(cp, .34, .70) * (1 - sm(cp, .93, .985))]; eye.value = [cp, sp, -hinge.z, hinge.y]; const P = cam.projectionMatrix.elements, asp = P[5] / P[0], q = sm(asp, .48, .55) * (1 - sm(asp, .9, 1.2)); deep.value = BEND.tall.map((x, i) => x + (BEND.short[i] - x) * q);
+      const far = at - deep.value[1]; gaze.lerp(hinge.set(-sa * far, FLOOR + deep.value[2], -ca * far), open.value[3]);
     }
     [-c.z, c.z, -c.x, c.x].forEach((d, i) => { const k = 1 - sm(d, 3.2, 5.6); v[i] = k * top; v[i + 5] = k; }); v[4] = top * (1 - open.value[3]); v[9] = (cam ? .55 : .15) * (1 - sm(-c.x / (Math.hypot(c.x, c.y, c.z) || 1), .05, .4));   // лучи над доской: в игре вполсилы, чтобы не спорить с фигурами; в просмотре — едва, иначе они белят камень; смотрим с запада, сквозь них, — гаснут
     const view = cam && open.value[3] < .001 ? seen.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).elements : null; for (const m of [stoneMesh, paintMesh, shm]) trim(m.geometry, v, view);
