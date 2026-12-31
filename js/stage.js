@@ -1027,7 +1027,7 @@ export class Stage {
       if (this.show) continue;
       p.badge.visible = this.badgeOn > .01 && y > -.6; p.badge.position.set(p.g.position.x, .35 + Math.max(0, y), p.g.position.z); p.badge.rotation.y = this.az;
     }
-    if (!this.show) for (const d of this.debris) d.spots((at, r) => { if (i < 120) this.blobs.setMatrixAt(i++, m.compose(at, q, s.set(r / .39, 1, r / .39))); });
+    if (!this.show) for (const d of this.debris) d.spots((at, a, b, w) => { if (i < 120) this.blobs.setMatrixAt(i++, m.compose(at, q.setFromAxisAngle(UP, w), s.set(a / .39, 1, b / .39))); });
     this.blobs.count = i; this.blobs.instanceMatrix.needsUpdate = true;
     if (this.shadows && !(this.lean && !this.sharp && (this.odd = !this.odd))) { this.renderer.shadowMap.needsUpdate = true; this.shadows = false; }
     this.renderer.info.reset(); this.renderer.render(this.scene, this.camera);

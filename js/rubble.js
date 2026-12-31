@@ -240,7 +240,16 @@ export class Rubble {
   crush(x) { const s = this.s, big = clamp(Math.cbrt(x.c.vol) * 3.2, .15, 1); this.lose(x); s.puff(x.m.position.clone().setY(x.lo), .08 + .16 * big, .22 + .4 * big, 1 + Math.round(3 * big), .5); this.grit(x, 3 + Math.round(13 * big)); s.emit('crush', { kind: this.kind, side: this.side, g: x.m }, big); }
   grit(x, n) { const p = x.m.position; this.s.crumbs(p, n, this.side, x.r * .6, Math.max(.02, p.y - x.lo)); }
   // Тень-пятно под куском, как под фигурой: чем он выше, тем слабее. put(место, размер)
-  spots(put) { for (const x of this.list) { if (x.gone || x.r < .1) continue; const p = x.m.position, g = ground(p.x, p.z), k = clamp(1 - (x.lo - g) * 7, 0, 1); if (k > .05) put(E.set(p.x, g + .002, p.z), k * x.sc * Math.min(x.r, Math.max(.6 * x.r, Math.sqrt(x.r ** 2 - ((x.hi - x.lo) / 2) ** 2)))); } }
+  spots(put) {
+    for (const x of this.list) {
+      if (x.gone || x.r < .1) continue; const p = x.m.position, g = ground(p.x, p.z), k = clamp(1 - (x.lo - g) * 7, 0, 1); if (k < .05) continue;
+      const P = x.P; let n = 0, X = 0, Z = 0, a = 0, b = 0, c = 0; for (let i = 0; i < P.length; i += 3) if (P[i + 1] < x.lo + .2) { n++; X += P[i]; Z += P[i + 2]; } if (!n) continue; X /= n; Z /= n;
+      for (let i = 0; i < P.length; i += 3) if (P[i + 1] < x.lo + .2) { const u = P[i] - X, v = P[i + 2] - Z; a += u * u; b += u * v; c += v * v; }
+      const w = Math.atan2(2 * b, a - c) / 2, C = Math.cos(w), Y = Math.sin(w); let u0 = 9, u1 = -9, v0 = 9, v1 = -9; // след куска на полу: вдоль и поперёк
+      for (let i = 0; i < P.length; i += 3) if (P[i + 1] < x.lo + .2) { const u = (P[i] - X) * C + (P[i + 2] - Z) * Y, v = (P[i + 2] - Z) * C - (P[i] - X) * Y; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+      const u = (u0 + u1) / 2, v = (v0 + v1) / 2; put(E.set(X + u * C - v * Y, g + .002, Z + u * Y + v * C), k * Math.max(.04, (u1 - u0) / 2), k * Math.max(.04, (v1 - v0) / 2), -w);
+    }
+  }
   // Конь приземлился: ближние обломки подпрыгивают и отлетают
   quake(g, r) { for (const x of this.list) { if (x.gone || !x.down) continue; const p = x.m.position, dx = p.x - g.x, dz = p.z - g.z, L = Math.hypot(dx, dz) || 1, k = clamp(1.25 - L / r, 0, 1); if (!k) continue; x.vel.x += dx / L * 1.1 * k; x.vel.z += dz / L * 1.1 * k; x.vel.y += 1.5 * k; x.spin.set(dz / L * 5 * k, x.bend * k, -dx / L * 5 * k); x.rest = false; } }
 }
