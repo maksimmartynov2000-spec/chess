@@ -344,5 +344,5 @@ async function begin() {
     if (!asked && !game.moves.length) openNew();
   } else if (!over()) wakeBot();
 }
-window.__app = { figs, openFigs, closeFigs, get stage() { return stage; }, get game() { return game; }, get chess() { return chess; }, get idle() { return !!stage && !splash && !playing && !thinking && !stage.moving; }, go, onPick, engine, newGame, undo };
+window.__app = { figs, openFigs, closeFigs, get stage() { return stage; }, get game() { return game; }, get chess() { return chess; }, get idle() { return !!stage && !splash && !playing && !thinking && !stage.moving; }, go, onPick, engine, sound, newGame, undo };
 begin();

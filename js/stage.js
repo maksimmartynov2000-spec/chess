@@ -445,8 +445,9 @@ export class Stage {
   // Тяжёлый поворот всем телом, вместе с постаментом: короткий разгон, остановка с лёгкой отдачей, пыль из-под камня
   pivot(p, to, sec) {
     const from = p.turn, d = to - from, q = new Q4(); if (Math.abs(d) < .02 || p.gone) return Promise.resolve();
-    const A = .3, Z = .24, V = 1 / (1 - (A + Z) / 2), STOP = .84, over = clamp(d * .05, -.045, .045); let puffed = 0, hit = false; this.sound('slide', p.kind, sec, .55);
+    const A = .3, Z = .24, V = 1 / (1 - (A + Z) / 2), STOP = .84, over = clamp(d * .05, -.045, .045); let puffed = 0, hit = false; const me = p.spin = {}; this.sound('slide', p.kind, sec, .55); // spin — чей поворот сейчас идёт: settle его отменяет
     return this.tween(sec, (t) => {
+      if (p.spin !== me) return;
       const u = Math.min(1, t / STOP), k = u < A ? V * u * u / (2 * A) : u < 1 - Z ? V * (u - A / 2) : 1 - V * (1 - u) ** 2 / (2 * Z), s = clamp((t - STOP) / (1 - STOP), 0, 1);
       p.turn = t === 1 ? to : from + d * k + over * Math.sin(s * Math.PI) * (1 - s * .4); p.g.quaternion.copy(q.setFromAxisAngle(UP, p.face + p.turn));
       if (t - puffed > .2 && t < STOP) { puffed = t; this.puff(p.g.position, p.K.radius * .9, .24, 2, .35); }
@@ -708,21 +709,30 @@ export class Stage {
 
   // ---------- шах, превращение и мат в кино ----------
   // Встать как стояла: без поворота, глаза погасли
-  settle(p) { if (!p || !this.all.has(p)) return; p.turn = 0; p.g.quaternion.setFromAxisAngle(UP, p.face); this.sleep(p); }
+  settle(p) { if (!p || !this.all.has(p)) return; p.spin = null; p.turn = 0; p.g.quaternion.setFromAxisAngle(UP, p.face); this.sleep(p); }
+
+  // С какой стороны снимать: статуя поворачивается — оттуда, откуда она начала, тогда в кадре лицо, а не затылок
+  sides(d, l) { return Math.abs(d) > .3 ? l.map((x) => -Math.sign(d) * x) : l.flatMap((x) => [x, -x]); }
+
+  // Повернуться в крупном кадре. Если далеко, начало поворота остаётся за склейкой: иначе в кадре сначала затылок
+  pivotIn(film, p, to, sec) {
+    const go = () => { if (!p.life) return; const d = to - p.turn; if (Math.abs(d) > .8) { p.turn = to - Math.sign(d) * .8; p.g.quaternion.setFromAxisAngle(UP, p.face + p.turn); this.shadows = true; } return this.wait(.12).then(() => p.life && this.pivot(p, to, sec)); };
+    if (film.k === 1) go(); else this.wait(.17).then(go); // первый кадр: картинка гаснет за 0,16 с
+  }
 
   // Та, что нападает на короля, крупно: просыпается, поворачивается к нему, приподнимает оружие
   async threat(film, q, k, sec) {
     const to = this.toward(q, k.g.position.clone().sub(q.g.position).setY(0).normalize()), T = Math.min(.6, pivotTime(to - q.turn)), knight = q.kind === 'n', up = (BLOW[q.kind] || {}).up;
-    if (!film.single({ p: q, at: q.g.position.clone().setY(q.K.height * (knight ? .66 : .74)), size: film.bust(q) * 1.08, head: q.face + to + q.K.bend.fwd, offs: knight ? [.3, .5, .7, .9] : [.4, -.4, .6, -.6, .85, -.85], sec })) return;
-    this.wait(.18).then(() => this.pivot(q, to, T)); await this.rouse(q, k, .5);
+    if (!film.single({ p: q, at: q.g.position.clone().setY(q.K.height * (knight ? .66 : .74)), size: film.bust(q) * 1.08, head: q.face + to + q.K.bend.fwd, offs: knight ? [.3, .5, .7, .9] : this.sides(to - q.turn, [.4, .6, .85]), sec })) return;
+    const up_ = this.rouse(q, k, .5); this.pivotIn(film, q, to, T); await up_;
     await this.tween(Math.max(.1, sec - .5), (t) => { if (q.life) this.stir(q, lerp(STIR, 1, ease(t)), 0, 0, up && up.map((x) => x * .35 * ease(t))); });
   }
 
   // Лицо короля крупно: глаза загорелись, он поворачивается к тому, кто нападает. lost — это мат: опускает голову, глаза гаснут
   async alarm(film, k, q, sec, lost) {
     const g = k.g.position, dir = q ? q.g.position.clone().sub(g).setY(0).normalize() : new V3(0, 0, -1).applyAxisAngle(UP, k.face), to = this.toward(k, dir), turn = Math.abs(to) > .6 ? to - Math.sign(to) * .4 : 0, at_ = g.clone().addScaledVector(dir, .06);
-    if (!film.single({ p: k, at: at_.setY(k.K.height * .845), size: Math.max(.33, .17 / film.asp), head: k.face + to, offs: [.4, -.4, .6, -.6, .8, -.8], fov: 28, sec })) return;
-    const T = Math.min(.75, pivotTime(turn)); this.wait(.12).then(() => this.pivot(k, turn, T)); this.rouse(k, q || { g: { position: g.clone().add(dir) }, K: k.K }, .5, .35); const L = k.life, eye = L.at.clone(), down = g.clone().addScaledVector(dir, .9).setY(.2);
+    if (!film.single({ p: k, at: at_.setY(k.K.height * .845), size: Math.max(.33, .17 / film.asp), head: k.face + to, offs: this.sides(turn - k.turn, [.25, .4, .6, .8]), fov: 28, sec })) return;
+    this.rouse(k, q || { g: { position: g.clone().add(dir) }, K: k.K }, .5, .35); this.pivotIn(film, k, turn, Math.min(.6, pivotTime(turn))); const L = k.life, eye = L.at.clone(), down = g.clone().addScaledVector(dir, .9).setY(.2);
     if (!lost) return this.wait(sec);
     await this.wait(sec * .55); L.up = .3; await this.tween(sec * .45, (t) => { if (k.life === L) { L.at.lerpVectors(eye, down, ease(t)); L.eyes = 1 - ease(clamp((t - .35) / .6, 0, 1)) * (.85 + .15 * Math.sin(t * 40)); } });
   }
@@ -734,27 +744,27 @@ export class Stage {
     if (!film || !can || !film.goal) { c.say(); return film; }
     if (!film.quiet && !film.solo) { this.settle(film.p); this.brush([], true); } const brief = film.short; film.short = false; film.after = () => { this.settle(q); this.settle(k); };
     if (!seen && !brief) await this.threat(film, q, k, 1);
-    c.say(); await this.alarm(film, k, q, seen || brief ? .95 : 1.2); return film;
+    const face = this.alarm(film, k, q, seen || brief ? .95 : 1.2); c.say(); await face; return film; // объявляем, когда в кадре уже король
   }
 
   // Превращение: пешка трескается, из-под камня поднимается новая статуя. В кино — поднимает голову и светится изнутри, камера отъезжает за новой фигурой. Возвращает показ, если он идёт
   async promote(p, k, film) {
     const sq = p.sq, y = p.g.position.y, g = p.g.position.clone(), ahead = new V3(0, 0, -1).applyAxisAngle(UP, p.face), offs = [.45, -.45, .65, -.65, .9, -.9, 1.15, -1.15];
-    if (!film && p.K.bend && p.K.bend.eyes) film = this.shoot({ p, a: g, solo: true }); if (film) film.short = false;
+    const R = film ? 1.35 : 1; if (!film && p.K.bend && p.K.bend.eyes) film = this.shoot({ p, a: g, solo: true }); if (film) film.short = false; // после взятия — быстрее
     const big = film && film.goal && film.single({ p, at: g.clone().setY(p.K.height * .76), size: film.bust(p), head: p.face, offs, sec: 3.2, pol: 1.53 });
     if (big) {
-      this.settle(p); this.brush([], true); await this.wait(.16); this.rouse(p, p, .5); p.life.at.copy(g).addScaledVector(ahead, 1).setY(2.3); p.life.up = .5; await this.wait(.5); this.sound('magic'); let fell = 0;
-      await this.tween(.7, (t) => { if (!p.life) return; p.glow = 1.6 * easeIn(t); p.g.position.y = y + Math.abs(Math.sin(t * 60)) * .010 * t; if (t - fell > .1) { fell = t; this.shed(p, 8, 1); } });
+      this.settle(p); this.brush([], true); await this.wait(.16 / R); this.rouse(p, p, .5 / R); p.life.at.copy(g).addScaledVector(ahead, 1).setY(2.3); p.life.up = .5; await this.wait(.5 / R); this.sound('magic'); let fell = 0;
+      await this.tween(.7 / R, (t) => { if (!p.life) return; p.glow = 1.6 * easeIn(t); p.g.position.y = y + Math.abs(Math.sin(t * 60)) * .010 * t; if (t - fell > .1) { fell = t; this.shed(p, 8, 1); } });
     } else { this.sound('magic'); await this.tween(.45 / this.rate, (t) => { p.g.position.y = y + Math.abs(Math.sin(t * 60)) * .012 * t; }); }
     p.g.position.y = y;
     this.shatter(p, new V3(0, .001, 0), g.clone().setY(.35), .8);
     const n = this.makePiece(p.side + k, sq); this.pieces.set(sq, n); n.g.position.y = -(n.K.height + .05);
     const own = n.K.make(n.side); n.mesh.material = own; n.own = own; own.userData.u.uGlow.value = 1; const shot = big && film.goal;
     if (shot) { film.p = film.v = n; film.after = () => this.settle(n); film.move(g.clone().setY(n.K.height * .60), n.K.height * (n.kind === 'n' ? .78 : .62), 1.3); }
-    await this.tween((shot ? 1.15 : .95) / this.rate, (t) => { n.g.position.y = -(n.K.height + .05) * (1 - easeOut(t)); own.userData.u.uGlow.value = 1 - .5 * ease(t); });
+    await this.tween((shot ? 1.15 / R : .95) / this.rate, (t) => { n.g.position.y = -(n.K.height + .05) * (1 - easeOut(t)); own.userData.u.uGlow.value = 1 - .5 * ease(t); });
     this.puff(at(sq), .42, .6, 7); this.shake = Math.max(this.shake, .04); this.sound('land', k); n.glow = .5;
     this.tween(.6, (t) => { if (n.own !== own) return; n.glow = own.userData.u.uGlow.value = .5 * (1 - ease(t)); if (t === 1) { if (!n.life) n.mesh.material = n.K.mat[n.side]; n.own = null; own.dispose(); } });
-    if (shot && film.goal) { const foe = [...this.all].find((q) => q.kind === 'k' && q.side !== n.side); this.rouse(n, foe || n, .5); n.life.at.copy(g).addScaledVector(ahead, 2).setY(n.K.height * .86); await this.wait(.85); }
+    if (shot && film.goal) { const foe = [...this.all].find((q) => q.kind === 'k' && q.side !== n.side); this.rouse(n, foe || n, .5); n.life.at.copy(g).addScaledVector(ahead, 2).setY(n.K.height * .86); await this.wait(.85 / R); }
     return film;
   }
 

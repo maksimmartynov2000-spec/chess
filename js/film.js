@@ -145,7 +145,7 @@ export class Film {
     if (this.near > .001) want.lerp((this.head || (this.head = new V3())).copy(P).setY(this.p.K.height * .70), ease(this.near));
     this.tgt.lerp(want, 1 - Math.exp(-dt * (this.quiet || this.solo ? 7 : lerp(7, 18, clamp(Math.hypot(P.x - this.stand.x, P.z - this.stand.z) / 2, 0, 1))))); // далеко идёт быстро — камера не отстаёт
     this.veil(dt);
-    if (this.k === 0 && !this.goal && !this.fade) { this.over = true; for (const q of this.stage.all) this.stage.unveil(q); this.ends.forEach((r) => r()); }
+    if (this.k === 0 && !this.goal && !this.fade) { this.over = true; this.rest(); for (const q of this.stage.all) this.stage.unveil(q); this.ends.forEach((r) => r()); }
   }
 
   // after — что вернуть на место, пока экран тёмный
