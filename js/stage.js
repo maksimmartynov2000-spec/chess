@@ -1,6 +1,6 @@
 // Сцена: камера, фигуры на доске, движение и разрушение. О правилах шахмат ничего не знает.
 import * as T from '../lib/three.js';
-import { loadPieces, shared, LETTER } from './stone.js';
+import { loadPieces, shared, own, LETTER } from './stone.js';
 import { buildHall, makeEnv, soft, FLOOR, EDGE } from './hall.js';
 import { drawIcon } from './icons.js';
 import { Film } from './film.js';
@@ -104,7 +104,7 @@ export class Stage {
     this.scene = new T.Scene();
     this.fogColor = new T.Color(0x070d1c);
     this.scene.background = this.fogColor;
-    this.scene.fog = new T.FogExp2(this.fogColor, .036);
+    this.scene.fog = new T.FogExp2(this.fogColor, .010);
     this.camera = new T.PerspectiveCamera(FOV_HALL, 1, .5, 140);
     this.az = 0; this.pol = .8; this.zoom = 1; this.vAz = 0; this.vPol = 0;
     this.inset = { top: 0, bottom: 0, left: 0, right: 0 };
@@ -203,9 +203,11 @@ export class Stage {
   makePiece(id, sq) { // id: 'wp'
     const side = id[0], K = this.kinds[LETTER[id[1]]], g = new T.Group();
     const mesh = new T.Mesh(K.body, K.mat[side]); mesh.castShadow = mesh.receiveShadow = true; g.add(mesh);
+    let no = 0; for (const busy = new Set([...this.all].filter((q) => q.id === id).map((q) => q.no)); busy.has(no);) no++; // какая она по счёту среди таких же: по номеру — своё зерно, оттенок и чуть свой поворот
+    mesh.scale.setScalar(own(no + (side === 'b' ? 8 : 0) + id.charCodeAt(1)));
     if (K.cast) { mesh.onBeforeShadow = (r, o, c, sc, geo) => geo.setDrawRange(K.cast[0], K.cast[1]); mesh.onAfterShadow = (r, o, c, sc, geo) => geo.setDrawRange(0, K.cast[0]); }
     const badge = new T.Mesh(this.badgeGeo, this.badgeMat[id]); badge.renderOrder = 20; badge.position.y = .5; badge.visible = false; this.scene.add(badge);
-    const p = { id, side, kind: id[1], K, g, mesh, badge, sq, face: (side === 'w' ? 0 : Math.PI) + (TURN[id[1]] || 0), blob: 1, turn: 0 };
+    const p = { id, no, side, kind: id[1], K, g, mesh, badge, sq, face: (side === 'w' ? 0 : Math.PI) + (TURN[id[1]] || 0) + (id[1] === 'p' ? .16 * Math.sin(no * 2.4 + 1) : 0), blob: 1, turn: 0 };
     g.rotation.y = p.face; g.position.copy(at(sq)); this.scene.add(g); this.all.add(p);
     return p;
   }
@@ -860,7 +862,7 @@ export class Stage {
     if (this.shake > .0005) { c.position.x += (Math.random() - .5) * this.shake; c.position.y += (Math.random() - .5) * this.shake; }
     c.near = Math.max(.4, Math.min(d - 14, 30)); c.far = d + 110; // раскрытый зал уходит дальше обычного
     c.setViewOffset(this.w, this.h, v.sx, v.sy, this.w, this.h);
-    this.scene.fog.density = .026 * Math.min(1, 19 / d); if (this.lens) this.lens(c); // заставка (js/intro.js) смотрит своей камерой
+    this.scene.fog.density = .010 * Math.min(1, 19 / d); if (this.lens) this.lens(c); // заставка (js/intro.js) смотрит своей камерой
     this.hall.look(c.position, this.lens ? null : c);
     const o = ease(clamp((topK - .35) / .5, 0, 1)); this.badgeOn = o;
     for (const k in this.badgeMat) this.badgeMat[k].opacity = o;

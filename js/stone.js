@@ -71,7 +71,19 @@ float vn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
   return mix(mix(mix(h31(i), h31(i + vec3(1,0,0)), f.x), mix(h31(i + vec3(0,1,0)), h31(i + vec3(1,1,0)), f.x), f.y),
              mix(mix(h31(i + vec3(0,0,1)), h31(i + vec3(1,0,1)), f.x), mix(h31(i + vec3(0,1,1)), h31(i + vec3(1,1,1)), f.x), f.y), f.z); }`;
 
-export const shared = { fire: { value: 1 }, fireDir: { value: new T.Vector3(.85, .25, -.45).normalize() }, grain: { value: null } };
+// Лунный свет на доске — сквозь высокие окна: два стрельчатых пятна с тенью переплёта посередине. pool — сколько света в точке доски, 0…1.
+// Для статуи точка — та, куда упал бы на доску тот же луч (POOL_AT). KEY — откуда светит луна; тот же вектор стоит у key в js/hall.js
+export const KEY = [-8, 11, 2];
+export const POOL = `
+#define POOL_AT(p) (p.xz + vec2(${(-KEY[0] / KEY[1]).toFixed(4)}, ${(-KEY[2] / KEY[1]).toFixed(4)}) * p.y)
+float pool(vec2 q){ float z = abs(q.y + q.x * ${(-KEY[2] / KEY[0]).toFixed(3)} * -1.), d = abs(z - 2.45), tip = 5.1 - d * d * .62 - q.x;
+  return smoothstep(-.35, .55, min(2.25 - d, tip)) * mix(.62, 1., smoothstep(.02, .30, d)); }`;
+const KEY3 = `vec3(${new T.Vector3(...KEY).normalize().toArray().map((x) => x.toFixed(4)).join(', ')})`;
+// Каждая статуя чуть своя: рост отличается на доли процента, по нему же шейдер узнаёт, какая она, — отсюда свои прожилки, сколы и оттенок.
+// Отдельных материалов и лишних вызовов это не требует
+const OWN = .008; export const own = (k) => 1 + ((k * .618034 + .13) % 1 - .5) * OWN;
+
+export const shared = { pool: { value: 1 }, fire: { value: 1 }, fireDir: { value: new T.Vector3(.85, .25, -.45).normalize() }, grain: { value: null } };
 
 function stone(side, normal, data) {
   const c = SIDES[side];
@@ -111,19 +123,20 @@ function stone(side, normal, data) {
   return m;
 }
 
-// Резной камень: серо-синий без металла у чёрных, тёплая слоновая кость у белых. Шероховатость неровная, в углублениях пыль,
-// рёбра светлые, потёртые; бронза приглушённая и только там, где её оставила карта (выступы узора)
+// Резной камень: серо-синий без металла у чёрных, тёплая слоновая кость у белых. Прожилки — изломанные плоскости сквозь весь блок, поэтому идут по статуе
+// насквозь, а не наклеены; на рёбрах сколы, в углублениях пыль, на выпуклом — потёртая полировка; бронза приглушённая, на рёбрах стёрта до камня.
+// vein — цвет прожилок, vk — их сила, thin — насколько камень просвечивает (белый — чуть-чуть, теплом в полутени)
 const SIDES2 = {
-  w: { stone: 0xecd5a4, deep: 0x7a5c36, dust: 0xeedcb2, edge: 0xfff0d0, gild: 0xb27a30, metal: 0, rough: .80, rim: 0xff9a45, rimK: .15, env: .55, eye: 0xff8a26 },
-  b: { stone: 0x4d596b, deep: 0x0b101a, dust: 0x5f6a7a, edge: 0xc0cddd, gild: 0x9a652c, metal: .05, rough: .64, rim: 0xff7a2c, rimK: .42, env: .85, eye: 0x3fa4ff },
+  w: { stone: 0xc8ab7a, deep: 0x49311a, dust: 0xb9a680, edge: 0xffeccb, gild: 0xb27a30, vein: 0x6e4a28, vk: .62, thin: .30, metal: 0, rough: .70, rim: 0xff9a45, rimK: .24, env: .5, eye: 0xff8a26 },
+  b: { stone: 0x4e5d74, deep: 0x080c15, dust: 0x66717f, edge: 0xc8d6e8, gild: 0x9a652c, vein: 0xa9bcd4, vk: .34, thin: 0, metal: .05, rough: .56, rim: 0xff7a2c, rimK: .5, env: .9, eye: 0x3fa4ff },
 };
 
 function stone2(side, normal, data) {
   const c = SIDES2[side];
   const m = new T.MeshStandardMaterial({ color: 0xffffff, normalMap: normal, normalMapType: T.ObjectSpaceNormalMap, roughness: c.rough, metalness: c.metal, envMapIntensity: c.env });
   const u = {
-    tData: { value: data }, cStone: { value: new T.Color(c.stone) }, cDeep: { value: new T.Color(c.deep) }, cDust: { value: new T.Color(c.dust) }, cEdge: { value: new T.Color(c.edge) },
-    cGild: { value: new T.Color(c.gild) }, cRim: { value: new T.Color(c.rim) }, uRim: { value: c.rimK }, uFire: shared.fire, uFireDir: shared.fireDir, uGlow: { value: 0 }, tGrain: shared.grain,
+    tData: { value: data }, cStone: { value: new T.Color(c.stone) }, cDeep: { value: new T.Color(c.deep) }, cDust: { value: new T.Color(c.dust) }, cEdge: { value: new T.Color(c.edge) }, cVein: { value: new T.Color(c.vein) }, uVein: { value: c.vk }, uThin: { value: c.thin },
+    cGild: { value: new T.Color(c.gild) }, cRim: { value: new T.Color(c.rim) }, uRim: { value: c.rimK }, uFire: shared.fire, uFireDir: shared.fireDir, uGlow: { value: 0 }, tGrain: shared.grain, uPool: shared.pool,
     uLive: { value: 0 }, uAng: { value: Array(8).fill(0) }, uJoint: { value: Array.from({ length: 8 }, () => new T.Vector3()) }, uAxis: { value: new Float32Array(32) }, // подвижные части: углы, места и оси суставов
     uEyes: { value: 0 }, uEye: { value: new Float32Array(16).fill(-9) }, uSlit: { value: [1, 1, 1, 1] }, cEye: { value: new T.Color(c.eye) }, // глаза: яркость, места и радиусы, во сколько раз сплющены, цвет
   };
@@ -131,7 +144,7 @@ function stone2(side, normal, data) {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-        varying vec3 vObj; varying vec4 vTurn; attribute vec4 bend, bend2; uniform float uLive, uAng[8]; uniform vec3 uJoint[8]; uniform vec4 uAxis[8];`)
+        varying vec3 vObj; varying vec4 vTurn; varying vec2 vOwn; attribute vec4 bend, bend2; uniform float uLive, uAng[8], uPool; uniform vec3 uJoint[8]; uniform vec4 uAxis[8];\n${POOL}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vObj = position; vTurn = vec4(0., 0., 0., 1.);
         if (uLive > 0.) for (int i = 7; i >= 0; i--) { // от концов к корню: кисть, локоть, плечо, торс; повороты копятся кватернионом
@@ -139,38 +152,51 @@ function stone2(side, normal, data) {
           vec4 q = vec4(uAxis[i].xyz * sin(a * .5), cos(a * .5)); vec3 o = transformed - uJoint[i];
           transformed = uJoint[i] + o + 2. * cross(q.xyz, cross(q.xyz, o) + q.w * o);
           vTurn = vec4(q.w * vTurn.xyz + vTurn.w * q.xyz + cross(q.xyz, vTurn.xyz), q.w * vTurn.w - dot(q.xyz, vTurn.xyz));
-        }`);
+        }`)
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        float own = length(modelMatrix[0].xyz); vOwn.x = abs(own - 1.) > ${(OWN * .6).toFixed(4)} ? .5 : (own - 1.) / ${OWN.toFixed(4)} + .5; // обломок, исчезая, уменьшается — его это не касается
+        vec3 wp = (modelMatrix * vec4(transformed, 1.)).xyz; vOwn.y = mix(1., mix(.52, 1.14, pool(POOL_AT(wp))), uPool);`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vObj; varying vec4 vTurn; uniform sampler2D tData, tGrain; uniform vec3 cStone, cDeep, cDust, cEdge, cGild, cRim, cEye, uFireDir; uniform vec4 uEye[4]; uniform float uRim, uFire, uGlow, uEyes, uSlit[4];\n${NOISE}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vObj; varying vec4 vTurn; varying vec2 vOwn; uniform sampler2D tData, tGrain; uniform vec3 cStone, cDeep, cDust, cEdge, cGild, cRim, cEye, cVein, uFireDir; uniform vec4 uEye[4]; uniform float uRim, uFire, uGlow, uEyes, uSlit[4], uVein, uThin;\n${NOISE}`)
       .replace('#include <color_fragment>', `
         vec3 dm = texture2D(tData, vNormalMapUv).rgb;
         float cav = dm.r, bronze = smoothstep(.16, .7, dm.g), bright = smoothstep(.86, .97, dm.g), edge = smoothstep(.57, .88, dm.b), pit = 1. - smoothstep(.18, .46, dm.b);
         // зерно: одна мелкая карта, наложенная с трёх сторон, — вблизи камень резкий при любой развёртке; на коже (метка .10 в зелёном) вдвое слабее
         vec3 on = texture2D(normalMap, vNormalMapUv).xyz * 2. - 1., gw = pow(abs(on), vec3(4.)) + 1e-4; gw /= gw.x + gw.y + gw.z;
         vec3 gx = texture2D(tGrain, vObj.zy * GRAIN).rgb - .5, gy = texture2D(tGrain, vObj.xz * GRAIN).rgb - .5, gz = texture2D(tGrain, vObj.xy * GRAIN).rgb - .5;
-        float ga = (1. - .5 * smoothstep(.03, .07, dm.g) * (1. - smoothstep(.12, .15, dm.g))) * (1. - .7 * bronze);
+        float skin = smoothstep(.03, .07, dm.g) * (1. - smoothstep(.12, .15, dm.g)), ga = (1. - .5 * skin) * (1. - .7 * bronze);
         float gt = (gw.x * gx.b + gw.y * gy.b + gw.z * gz.b) * ga;
         vec3 gn = (gw.x * vec3(0., gx.g, gx.r) + gw.y * vec3(gy.r, 0., gy.g) + gw.z * vec3(gz.r, gz.g, 0.)) * ga;
-        float n1 = vn(vObj * 9.), n2 = saturate(.5 + gt), n3 = vn(vObj * 2.3);
-        vec3 st = cStone * (.80 + .24 * n1 + .10 * n2) * (.88 + .24 * n3);
+        vec3 op = vObj + vOwn.x * vec3(17.3, 9.1, 13.7);   // у каждой статуи свой кусок породы
+        float n1 = vn(op * 9.), n2 = saturate(.5 + gt), n3 = vn(op * 2.3);
+        // прожилки: крупная и мелкая сетка; на коже слабее, а местами пропадают вовсе
+        float v0 = dot(op, vec3(1.15, 1.75, .85)) + n3 * 1.5 + n1 * .22, v1 = dot(op, vec3(-2.1, 1.3, 2.6)) + n3 * 1.1 + n1 * .30;
+        float vein = max(1. - smoothstep(.0, .035 + .05 * n1, abs(fract(v0) - .5)), (.65 - .65 * smoothstep(.0, .04, abs(fract(v1) - .5))) * smoothstep(.45, .7, n3)) * (1. - .7 * skin);
+        float pore = smoothstep(.13, .30, -gt) * (1. - skin), chip = smoothstep(.12, .6, edge) * smoothstep(.56, .70, n1 + gt * .8) * (1. - skin), worn = edge * smoothstep(.40, .62, n1);
+        vec3 st = cStone * (.78 + .22 * n1 + .10 * n2) * (.80 + .36 * n3) * (.93 + .14 * vOwn.x);
+        st = mix(st, cVein * (.8 + .4 * n2), vein * uVein);
         st = mix(cDeep, st, smoothstep(0., .78, cav));
-        st = mix(st, cDeep, pit * .35);
-        st *= 1. + gt * GRAIN_TONE;`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness - gt * .5 + (n3 - .5) * .14;')
+        st = mix(st, cDeep, pit * .45);
+        st *= (1. + gt * GRAIN_TONE) * (1. - .45 * pore);
+        bronze *= 1. - .75 * worn * (1. - bright);`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness - gt * .5 - .26 * smoothstep(.42, .75, n3) * cav + .12 * pore;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(metalness, .62, bronze);')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        normal = normalize(normal + normalMatrix * gn * GRAIN_BUMP);
+        normal = normalize(normal + normalMatrix * gn * GRAIN_BUMP * (1. + 2.2 * chip));
         if (dot(vTurn.xyz, vTurn.xyz) > 1e-8) { vec4 q = normalize(vTurn); q.xyz = normalize(normalMatrix * q.xyz) * length(q.xyz); normal += 2. * cross(q.xyz, cross(q.xyz, normal) + q.w * normal); } // рисунок повёрнут вместе с рукой
         vec3 wn = inverseTransformDirection(normal, viewMatrix);
-        float dust = saturate(pit * .7 + saturate(wn.y) * .42 * (1. - edge) + (1. - cav) * .25) * (.55 + .45 * n2);
-        st = mix(st, cDust * (.6 + .4 * cav), dust * .42);
-        st = mix(st, cEdge, edge * .42);
-        vec3 gd = cGild * (.6 + .5 * n1) * mix(.3 + .3 * bright, 1., cav) * (1. + .9 * bright);
-        diffuseColor.rgb = mix(st, gd, bronze * .9);
-        roughnessFactor = clamp(mix(roughnessFactor + dust * .2 - edge * .16, .46 + n2 * .16, bronze), .2, 1.);`)
+        float dust = saturate(pit * .8 + saturate(wn.y) * .42 * (1. - edge) + (1. - cav) * .3) * (.45 + .55 * n2) * (.7 + .6 * n3);
+        st = mix(st, cDust * (.55 + .45 * cav), dust * .40);
+        st = mix(st, cEdge, edge * .40 * (1. - chip)); st = mix(st, cStone * (.62 + .5 * n2), chip * .7);   // скол — свежий излом: ни пыли, ни полировки
+        vec3 gd = cGild * (.55 + .5 * n1) * mix(.22 + .3 * bright, 1., cav) * (1. + .9 * bright) * (1. + .5 * edge);
+        diffuseColor.rgb = mix(st, gd, bronze * .92);
+        roughnessFactor = clamp(mix(roughnessFactor + dust * .25 - edge * .16 + chip * .4, .56 + n2 * .16 - .22 * edge, bronze), .2, 1.);`)
       .replace('#include <aomap_fragment>', `
-        reflectedLight.indirectDiffuse *= cav; reflectedLight.indirectSpecular *= cav * cav;
-        reflectedLight.directDiffuse *= mix(.4, 1., cav); reflectedLight.directSpecular *= cav;
+        float foot = mix(.50, 1., smoothstep(-.02, .42, vObj.y));   // у самой доски света меньше: его заслоняют плита и соседи
+        reflectedLight.indirectDiffuse *= cav * foot; reflectedLight.indirectSpecular *= cav * cav * foot;
+        float open_ = mix(.36, 1., cav) * vOwn.y; reflectedLight.directDiffuse *= open_; reflectedLight.directSpecular *= cav * vOwn.y;
+        // свет, прошедший сквозь тонкий камень: в полутени белый теплеет, а не сереет
+        if (uThin > 0.) { float a = dot(wn, ${KEY3}), t = smoothstep(-.75, .35, a) * (1. - smoothstep(.1, .85, a)); reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .56, .26) * (uThin * t * cav * vOwn.y); }
         float fr = pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.6);
         totalEmissiveRadiance += cRim * uRim * uFire * fr * saturate(dot(wn, uFireDir) * 1.3 + .12) * cav * smoothstep(.3, .85, cav);   // в складках отсвет факела гаснет: иначе между ними рыжие полосы
         if (uGlow > 0.) { float dim = 1. - .72 * min(1., uGlow); reflectedLight.directDiffuse *= dim; reflectedLight.indirectDiffuse *= dim; // свет изнутри: камень темнеет, а щели и складки раскаляются

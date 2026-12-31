@@ -9,7 +9,7 @@ const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), lerp = (a, b, t)
 const EXPO = 1.3; // обычная яркость кадра, как в js/stage.js
 
 // Картинки квадратные и растянуты на большую сторону экрана: камера смотрит с тем же углом, и смены картинки на сцену не видно
-const lens = (c, w, h, from, to, fov, fog = .02) => {
+const lens = (c, w, h, from, to, fov, fog = .0077) => {
   c.position.copy(from); c.fov = h >= w ? fov : 2 * Math.atan(Math.tan(fov * Math.PI / 360) * h / w) * 180 / Math.PI; c.near = .12; c.far = 80;
   c.clearViewOffset(); c.up.set(0, 1, 0); c.updateProjectionMatrix(); c.lookAt(to); c.updateMatrixWorld(); return fog;
 };
