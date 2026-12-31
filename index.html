@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2027-01-01·d138ffb8">
+<meta name="app-build" content="2027-01-01·015e8183">
 <meta name="app-version" content="25">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
@@ -79,6 +79,7 @@
   .icon:active, .btn:active, .rnd:active, .tiles button:active { filter: brightness(1.35); }
 
   #say { position: fixed; z-index: 3; left: 16px; right: 16px; width: fit-content; max-width: 560px; margin: 0 auto; transform: translateY(-8px); padding: 9px 18px; border-radius: 12px; background: #f1e4c4; color: #1b1a2b; font: italic 19px/1.3 var(--serif); opacity: 0; pointer-events: none; transition: opacity .3s, transform .3s; box-shadow: 0 6px 24px rgba(0, 0, 0, .5); border: 1px solid #b98a45; text-align: center; }
+  #foeInfo i { font-style: normal; } #foeInfo u, #status s { text-decoration: none; }
   #say.on { opacity: 1; transform: none; }
 
   /* просмотр фигур: сцена та же, поверх неё — поле для пальцев, название и выбор */
@@ -188,6 +189,7 @@
     .bar { width: calc(150px + var(--edge)); margin: 0; }
     .bar .who { flex: none; width: 100%; max-width: none; } .bar .who b, .bar .who span { white-space: normal; } .won { flex-wrap: wrap; }
     #top { right: auto; padding: calc(14px + env(safe-area-inset-top)) 0 0 var(--edge); } #foeWon { margin: 0; }
+    #foeInfo i, #status s { display: none; } #foeInfo u { display: block; } /* узко: сила — своей строкой, о шахе — коротко */
     #say { left: var(--edge); right: auto; width: 156px; padding: 8px 12px; font-size: 17px; text-align: left; } /* реплика — под именем, доску не закрывает */
     #bottom { left: auto; padding: 0 var(--edge) calc(14px + env(safe-area-inset-bottom)) 0; grid-template-columns: 60px 60px; justify-content: center; gap: 10px 14px; }
     #bottom .who { order: -1; grid-column: 1 / -1; } #bottom .won { order: -2; }

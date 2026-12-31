@@ -83,9 +83,9 @@ function render() {
   const friend = game.mode === 'friend', me = friend ? low() : game.me, foe = other(me), turn = chess.turn(), end = over();
   $('#foeFace').className = 'face ' + foe; $('#foeFace').innerHTML = svg(friend ? 'king' : game.bot);
   $('#foeName').textContent = friend ? NAME[foe] : bot().name;
-  $('#foeInfo').textContent = !friend && thinking && !end ? 'думает…' : friend ? (turn === foe && !end ? 'сейчас их ход' : 'ждут') : `${bot().title} · ${game.rate}`;
+  $('#foeInfo').innerHTML = !friend && thinking && !end ? 'думает…' : friend ? (turn === foe && !end ? 'сейчас их ход' : 'ждут') : `${bot().title}<i> · </i><u>${game.rate}</u>`; // лёжа сила — своей строкой, без точки
   const check = !end && chess.isCheck();
-  $('#status').textContent = end ? won(result()) : friend ? (check ? `Шах ${turn === 'w' ? 'белым' : 'чёрным'}! Их ход` : `Ход: ${NAME[turn].toLowerCase()}`) : turn === game.me ? (check ? 'Вам шах! Ваш ход' : 'Ваш ход') : `Ходит ${bot().name}`;
+  $('#status').innerHTML = end ? won(result()) : friend ? (check ? `Шах ${turn === 'w' ? 'белым' : 'чёрным'}!<s> Их ход</s>` : `Ход: ${NAME[turn].toLowerCase()}`) : turn === game.me ? (check ? 'Вам шах!<s> Ваш ход</s>' : 'Ваш ход') : `Ходит ${bot().name}`;
   const sum = material();
   if (!playing) for (const [id, c] of [['#foeWon', foe], ['#myWon', me]]) { // пока идёт показ, взятая фигура ещё на доске
     const t = taken(c), adv = (c === 'w' ? 1 : -1) * sum; $(id).className = 'won ' + t.foe; $(id).innerHTML = t.got.map((k, i) => `<s${k === t.got[i - 1] ? '' : ' class="g"'}>${svg(LETTER[k])}</s>`).join('') + (adv > 0 ? `<i>+${adv}</i>` : ''); }
@@ -366,7 +366,7 @@ function openNew() {
   $('#foes').innerHTML = BOTS.map((b) => `<button type="button" data-id="${b.id}" aria-label="${b.name}, ${b.title}, сила ${b.rate}"><span class="face b">${svg(b.id)}</span>${b.rate}</button>`).join('');
   $('#foes').onclick = (e) => { const b = e.target.closest('button'); if (b) choose(botById(b.dataset.id).rate, b.dataset.id, false); };
   $('#rate').oninput = () => choose(okRate(+$('#rate').value), '', false); $('#fit').onclick = () => choose(near, '', true);
-  $('#fitBox p').innerHTML = R.sure ? `Ваша сила — примерно <b>${R.r}</b>` : R.n ? `Определяем вашу силу: сыграно ${R.n} из ${CALIB}` : 'Сила примерная. За пять партий игра узнает и вашу'; $('#fit').classList.toggle('hid', !R.n);
+  $('#fitBox p').innerHTML = R.sure ? `Ваша сила — примерно <b>${R.r}</b>.` : R.n ? `Определяем вашу силу: сыграно ${R.n} из ${CALIB}.` : 'Сила примерная. За пять партий игра узнает и вашу.'; $('#fit').classList.toggle('hid', !R.n);
   const mode = (v) => { pick.mode = v; $('#botBox').classList.toggle('hid', v === 'friend'); $('#sideBox').classList.toggle('hid', v === 'friend'); $('#pairBox').classList.toggle('hid', v !== 'friend'); if (v !== 'friend') drawFoe(score); };
   seg($('#mode'), pick.mode, mode); seg($('#side'), pick.side, (v) => { pick.side = v; }); open_('#dlgNew'); mode(pick.mode); $('#dlgNew').scrollTop = 0;
 }
