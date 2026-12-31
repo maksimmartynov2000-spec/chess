@@ -67,10 +67,11 @@ function trick(c, pv, base = 0, wait = 4, other_ = []) { // wait — через 
     const G = { t: F.type, sq: a.from, to: a.to, got: a.got }, P = (p) => ({ t: p.t, sq: p.sq }), one = aim.filter((p) => p.by.includes(a.to)), mans = aim.filter((p) => p.t !== 'k'), man = mans[0];
     if (one.length > 1) return { kind: 'fork', v, hit: G, prey: one.slice(0, 2).map(P), check: one[0].t === 'k' };
     if (one.length && LONG.has(F.type)) { const front = one[0], rear = men(c, foe).find((p) => p.t !== 'p' && p.t !== 'k' && between(a.to, front.sq, p.sq) && clear(c, front.sq, p.sq)); if (rear && front.t !== 'p' && val(front) > COST[F.type] && !mans.some((p) => p.sq !== front.sq)) return { kind: 'line', v, hit: G, prey: [P(front), P(rear)] }; }
-    if (!man) return null; if (mans.length > 1) return { kind: 'double', v, hit: G, prey: mans.slice(0, 2).map(P), by: mans.slice(0, 2).map((p) => ({ t: c.get(p.by[0]).type, sq: p.by[0] })) };
-    for (const L of men(c, me)) if (LONG.has(L.t) && c.attackers(man.sq, me).includes(L.sq)) for (const z of men(c, foe)) if ((z.t === 'k' || COST[z.t] > COST[man.t] + 100) && between(L.sq, man.sq, z.sq) && clear(c, man.sq, z.sq)) { // связка: за добычей стоит тот, кто дороже
+    if (!man) return null;
+    for (const L of men(c, me)) if (LONG.has(L.t) && (L.sq === a.to || mans.length < 2) && c.attackers(man.sq, me).includes(L.sq)) for (const z of men(c, foe)) if ((z.t === 'k' || COST[z.t] > COST[man.t] + 100) && between(L.sq, man.sq, z.sq) && clear(c, man.sq, z.sq)) { // связка: за добычей стоит тот, кто дороже
       const h = man.by[0] === a.to ? G : { t: c.get(man.by[0]).type, sq: man.by[0] }; return { kind: 'pin', v, hit: L.sq === a.to ? G : { t: L.t, sq: L.sq }, by: h, prey: [P(man), P(z)] };
     }
+    if (mans.length > 1) return { kind: 'double', v, hit: G, prey: mans.slice(0, 2).map(P), by: mans.slice(0, 2).map((p) => ({ t: c.get(p.by[0]).type, sq: p.by[0] })) };
     const far = man.by.find((s) => s !== a.to && LONG.has(c.get(s).type) && between(s, a.from, man.sq)); if (far) return { kind: 'open', v, mover: { t: a.t, sq: a.from }, hit: { t: c.get(far).type, sq: far }, prey: [P(man)] };
     if (a.got && back && back.attackers(man.sq, foe).includes(a.to)) return { kind: 'guard', v, hit: G, guard: { t: a.got, sq: a.to }, prey: [P(man)], by: { t: c.get(man.by[0]).type, sq: man.by[0] } };
     if (!man.by.includes(a.to)) return null; const stuck = all(c).filter((x) => x.from === man.sq).every((x) => play(c, x, () => swap(c, x.to) - worth(x)) >= 80);
