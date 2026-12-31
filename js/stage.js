@@ -168,15 +168,21 @@ export class Stage {
     const ringOf = (col, r0, r1, glow) => (x, n) => {
       const c = n / 2; x.strokeStyle = col; x.shadowColor = col; x.shadowBlur = glow; x.lineWidth = (r1 - r0) * n; x.beginPath(); x.arc(c, c, (r0 + r1) / 2 * n, 0, 7); x.stroke(); x.stroke();
     };
+    const corners = (fill, stroke) => (x, n) => { x.fillStyle = fill; x.fillRect(3, 3, n - 6, n - 6); x.strokeStyle = stroke; x.lineWidth = 5; const a = 6, b = n * .2, c = n - 6, d = n - b; for (const [u, v, w, z] of [[a, a, b, b], [c, a, d, b], [a, c, b, d], [c, c, d, d]]) { x.beginPath(); x.moveTo(u, z); x.lineTo(u, v); x.lineTo(w, v); x.stroke(); } };
     this.markKind = {
       dot: mk((x, n) => { const g = x.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n * .26); g.addColorStop(0, 'rgba(255,214,126,1)'); g.addColorStop(.56, 'rgba(246,170,50,1)'); g.addColorStop(.68, 'rgba(150,84,14,.75)'); g.addColorStop(.80, 'rgba(40,20,4,.38)'); g.addColorStop(1, 'rgba(20,10,2,0)');   /* тёмный ободок — чтобы точка читалась и в лунном пятне */ x.fillStyle = g; x.fillRect(0, 0, n, n); }, .95),
       hit: mk((x, n) => { ringOf('rgba(255,78,40,1)', .400, .457, 10)(x, n); }, 1),
       sel: mk((x, n) => { x.fillStyle = 'rgba(255,196,92,.38)'; x.fillRect(4, 4, n - 8, n - 8); x.strokeStyle = 'rgba(255,226,146,1)'; x.lineWidth = 6.5; x.strokeRect(6, 6, n - 12, n - 12); }, 1),
-      last: mk((x, n) => { x.fillStyle = 'rgba(246,182,64,.42)'; x.fillRect(3, 3, n - 6, n - 6); x.strokeStyle = 'rgba(255,220,140,.95)'; x.lineWidth = 5; const a = 6, b = n * .2, c = n - 6, d = n - b; for (const [u, v, w, z] of [[a, a, b, b], [c, a, d, b], [a, c, b, d], [c, c, d, d]]) { x.beginPath(); x.moveTo(u, z); x.lineTo(u, v); x.lineTo(w, v); x.stroke(); } }, 1), // уголки: видно и на тёмной клетке, с рамкой выбранной фигуры не спутать
+      last: mk(corners('rgba(246,182,64,.42)', 'rgba(255,220,140,.95)'), 1), // уголки: видно и на тёмной клетке, с рамкой выбранной фигуры не спутать
       check: mk((x, n) => { const g = x.createRadialGradient(n / 2, n / 2, n * .1, n / 2, n / 2, n * .5); g.addColorStop(0, 'rgba(255,60,28,1)'); g.addColorStop(.6, 'rgba(238,40,18,.74)'); g.addColorStop(1, 'rgba(200,20,10,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); }, 1),
     };
-    for (const k of ['dot', 'hit']) { const m = this.markKind[k]; this.markKind[k + '2'] = { geo: m.geo, mat: m.mat.clone() }; this.markKind[k + '2'].mat.opacity = .42; } // ход соперника: куда пойдёт моя фигура — бледнее
+    // на белой клетке те же отметки гуще и темнее (lit): жёлтое и голубое на светло-сером иначе вдвое бледнее, чем на чёрной
+    const dot = (x, n) => { const g = x.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n * .26); g.addColorStop(0, 'rgba(255,184,52,1)'); g.addColorStop(.56, 'rgba(240,140,8,1)'); g.addColorStop(.68, 'rgba(122,62,4,.92)'); g.addColorStop(.80, 'rgba(40,18,2,.5)'); g.addColorStop(1, 'rgba(20,10,2,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); };
+    const frame = (stroke, fill, w, a, glow) => (x, n) => { x.fillStyle = fill; x.fillRect(a, a, n - 2 * a, n - 2 * a); x.strokeStyle = stroke; x.shadowColor = glow; x.shadowBlur = glow ? 10 : 0; x.lineWidth = w; x.strokeRect(a, a, n - 2 * a, n - 2 * a); };
+    this.markKind.dot.lit = mk(dot, .95).mat; this.markKind.last.lit = mk(corners('rgba(240,162,34,.52)', 'rgba(255,196,60,1)'), 1).mat; this.markKind.sel.lit = mk(frame('rgba(255,178,28,1)', 'rgba(250,172,44,.42)', 6.5, 6), 1).mat;
+    for (const [k, on, lit] of [['dot', .50, .51], ['hit', .42, .49]]) { const m = this.markKind[k], a = m.mat.clone(), b = (m.lit || m.mat).clone(); a.opacity = on; b.opacity = lit; this.markKind[k + '2'] = { geo: m.geo, mat: a, lit: b }; } // ход соперника: куда пойдёт моя фигура — бледнее
     this.markKind.best = mk((x, n) => { x.strokeStyle = 'rgba(150,235,255,.95)'; x.shadowColor = 'rgba(90,200,255,1)'; x.shadowBlur = 12; x.lineWidth = 7; x.strokeRect(12, 12, n - 24, n - 24); x.fillStyle = 'rgba(90,190,255,.20)'; x.fillRect(12, 12, n - 24, n - 24); }, 1); // подсказка: холодный свет, с ходом не спутать
+    this.markKind.best.lit = mk(frame('rgba(0,136,228,1)', 'rgba(20,146,236,.34)', 8, 12, 'rgba(120,210,255,1)'), 1).mat;
     const aim = mk((x, n) => { x.fillStyle = 'rgba(255,205,110,.34)'; x.fillRect(5, 5, n - 10, n - 10); x.strokeStyle = 'rgba(255,226,150,1)'; x.shadowColor = 'rgba(255,190,80,1)'; x.shadowBlur = 8; x.lineWidth = 8; x.strokeRect(9, 9, n - 18, n - 18); }, 1);
     this.aim = new T.Mesh(aim.geo, aim.mat); this.aim.renderOrder = 6; this.aim.visible = false; this.scene.add(this.aim); // клетка, куда встанет фигура под пальцем
     this.marks = new T.Group(); this.scene.add(this.marks);
@@ -189,7 +195,7 @@ export class Stage {
     this.marks.clear(); this.marked = list;
     const o = { last: 1, check: 2, sel: 3, dot: 4, hit: 4, dot2: 4, hit2: 4, best: 5 };
     for (const [kind, sq] of list) {
-      const k = this.markKind[kind], m = new T.Mesh(k.geo, k.mat); m.position.copy(at(sq)); m.position.y = .004; m.renderOrder = o[kind]; this.marks.add(m);
+      const k = this.markKind[kind], white = (sq.charCodeAt(0) + Number(sq[1])) % 2, m = new T.Mesh(k.geo, white && k.lit || k.mat); m.position.copy(at(sq)); m.position.y = .004; m.renderOrder = o[kind]; this.marks.add(m);
     }
     this.wake();
   }
@@ -953,7 +959,7 @@ export class Stage {
     this.hall.look(c.position, this.lens ? null : c);
     const o = ease(clamp((topK - .35) / .5, 0, 1)); this.badgeOn = o; this.coords(this.tall > .5 && !this.film, Math.cos(az) >= 0);
     for (const k in this.badgeMat) this.badgeMat[k].opacity = o;
-    this.markKind.last.mat.opacity = this.markKind.check.mat.opacity = 1 - v.k; const fk = this.film ? Math.max(v.k, this.film.fade) : v.k; if (fk !== this.filmK) { this.filmK = fk; this.onFilm(fk); }
+    this.markKind.last.mat.opacity = this.markKind.last.lit.opacity = this.markKind.check.mat.opacity = 1 - v.k; const fk = this.film ? Math.max(v.k, this.film.fade) : v.k; if (fk !== this.filmK) { this.filmK = fk; this.onFilm(fk); }
     shared.fire.value = 1 - .5 * topK;
     // отблеск огня всегда за доской от зрителя: за чёрных стороны видны так же ясно, как за белых
     const ca = Math.cos(az), sa = Math.sin(az), turn = (x, y, z, to) => to.set(x * ca + z * sa, y, z * ca - x * sa);
