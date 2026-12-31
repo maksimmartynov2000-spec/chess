@@ -741,7 +741,6 @@ def back(K):
             a_, b_ = np.abs(u) / .054, v / 1.22 / .054              # обод отделён канавкой, на нём три камня
             K.h += (c < 0) * inner * (.0018 * np.maximum(bump(np.hypot(a_, b_ + .60), .13), bump(np.hypot(a_ - .46, b_ + .60), .11)) - .0026 * bump(b_ + .36, .06))
     K.border(K.hem - ax, K.across(), half, lambda s_, t: braid(s_, t, .120, .0185, .0125), inner, .0080)
-    K.stripe(K.hem - .010, .0075, .0040, inner)
     # солнце — главный знак: почти во всю спину, вытянуто вверх, потому что игрок видит спину сверху; ткань под ним гладкая
     K.sink(smooth(SUN_R - rho, 0, .003)); K.flat = np.maximum(K.flat, smooth(SUN_R + .016 - rho, 0, .012))
     sun = sun_sign(x, y, SUN_R * .92, boss=.36, width=.26, wave=0)
@@ -785,7 +784,7 @@ def bake():
     skirt = P[:, 2] < B['j_wrist.L'][2] - .12                       # следы времени на камзоле — ниже пояса, грудь чистая
     hairy = (pid == PID['hair']) | (pid == PID['beard'])
     face = (pid == PID['skin']) & (P[:, 2] > B['j_neck01'][2] + .03)
-    Mp = bake_maps(iron(G, extra['iron']), need('solid')['d'], h, br, calm, lone=need('solid')['body'], ped=pid == PID['ped'], skin=pid == PID['skin'], bright=pid == PID['crown'], hair=hairy,
+    Mp = bake_maps(iron(G, extra['iron'], .72), need('solid')['d'], h, br, calm, lone=need('solid')['body'], ped=pid == PID['ped'], skin=pid == PID['skin'], bright=pid == PID['crown'], hair=hairy,
                    worn=[(pid == PID['dress']) & skirt, pid == PID['sleeve'], pid == PID['cloak']], face=face, seed=29)
     mask, hit = G['mask'], G['hit']; d = Mp['d'].astype(np.float32)
 
@@ -803,7 +802,7 @@ def bake():
     dm = np.zeros(len(pid)); dm[cm] = smooth(np.minimum(np.minimum(ring, rib), cross) - dome, .0005, .003)
     put(1, lambda g_: g_ * (1 - .085 * dm))
     put(0, lambda r: r * (1 - .22 * dm))
-    return tint({'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}, mask, extra['dark'] * hit, extra['iron'])
+    return tint({'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}, G, extra['dark'] * hit, extra['iron'])
 
 
 

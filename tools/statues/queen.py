@@ -386,18 +386,17 @@ ROSE_Z, ROSE_R, OVAL = 1.034, .134, 1.15      # роза на спине: выс
 
 
 def back(K):
-    """Спина плаща: большая роза между лопаток, от неё вниз прямой стебель с двумя парами листьев, по подолу кайма с побегом, через лопатки — оплечье."""
+    """Спина плаща: большая роза между лопаток на короткой срезанной ветке с парой листьев, ниже до самого подола чистая ткань, по подолу кайма с побегом, через лопатки — оплечье."""
     inner = K.side > .051                                           # боковые кромки спереди не трогаем
     ax, half = .058, .034
     K.clear = inner & (K.hem < .078)
     s = K.across(); x = np.abs(s); z = K.v
-    # стебель и листья одним знаком
-    z1, z0 = ROSE_Z - ROSE_R * OVAL, TOP + .014 + ax + half + .030
-    near = (x < .150) & (z > z0 - .02) & (z < z1 + .03); xn, zn = x[near], z[near]
-    d = np.full(len(x), 9.); vein = np.zeros(len(x)); dn = seg2(xn, zn, (0, z1 + .02), (0, z0), .0120, .0150)
-    for q, k in ((z0 + .035, 1.), (z0 + .215, .88)):
-        dn = np.minimum(dn, path2(xn, zn, [(0, q, .008), (.036 * k, q + .046 * k, .030 * k), (.080 * k, q + .088 * k, .029 * k), (.118 * k, q + .118 * k, .003)]))
-        vein[near] = np.maximum(vein[near], bump(seg2(xn, zn, (.016 * k, q + .020 * k), (.100 * k, q + .106 * k), 0), .0050))
+    # ветка и листья одним знаком; длинный стебель делил спину пополам
+    z1 = ROSE_Z - ROSE_R * OVAL; z0 = z1 - .150; q = z0 + .052
+    near = (x < .150) & (z > z0 - .03) & (z < z1 + .03); xn, zn = x[near], z[near]
+    d = np.full(len(x), 9.); vein = np.zeros(len(x)); dn = seg2(xn, zn, (0, z1 + .02), (0, z0), .0095, .0140)
+    dn = np.minimum(dn, path2(xn, zn, [(0, q, .007), (.034, q + .030, .027), (.078, q + .058, .028), (.116, q + .088, .003)]))
+    vein[near] = bump(seg2(xn, zn, (.014, q + .012), (.098, q + .074), 0), .0050)
     d[near] = dn
     K.sign(d, .0056, .0120); K.h -= .0024 * vein * (d < -.004)      # жилки
     K.border(K.hem - ax, s, half, lambda s_, t: scroll(s_, t, .150, .0170, .0085), inner, .0062)
@@ -421,7 +420,7 @@ def bake():
     skirt = P[:, 2] < B['j_wrist.L'][2] - .06                       # следы времени на платье — ниже пояса, лиф чистый
     M = bake_maps(iron(G, flats), need('solid')['d'], h, br, calm, ped=pid == PID['ped'], skin=pid == PID['skin'], bright=pid == PID['crown'], hair=pid == PID['hair'],
                      worn=[(pid == PID['dress']) & skirt, pid == PID['sleeve'], pid == PID['cloak']], face=(pid == PID['skin']) & (P[:, 2] > B['j_neck01'][2] + .03), blend=.013)
-    return tint(M, G['mask'], dark * G['hit'], flats)
+    return tint(M, G, dark * G['hit'], flats)
 
 
 def arm_weights(P, mov):

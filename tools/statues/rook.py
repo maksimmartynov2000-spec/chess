@@ -413,7 +413,7 @@ def relief(P, pid):
         side = x * np.cos(t) - y * np.sin(t)
         s_ = m & (np.abs(side) < SLIT_W + .002) & (np.abs(z - SLIT_Z) < SLIT_H + .002) & (x * np.sin(t) + y * np.cos(t) > 0) & (r < wall_r(z) - .006)
         shade[s_] = .8; h[s_] = 0
-    hoops(m, th, z, r, a2, h, br, calm, shade)
+    ja, jb = jag(P, .005); hoops(m, th, z + jb, r, a2, h, br, calm, shade)      # кузнец ковал на глаз
     # латы торса: кираса со швом, ребром по лопаткам и ремнями; под ней три полосы внахлёст; ворот
     m = pid == PID['plate']
     xm, ym, zm, tm = x[m], y[m], z[m], th[m]
@@ -446,7 +446,7 @@ def relief(P, pid):
     col = zm > Z_NECK                                                 # ворот: валики по краям, заклёпки
     hp += col * (.0028 * np.maximum(bump(zm - Z_NECK - .007, .007), bump(zm - Z_NECK - .038, .007)) + .0024 * rivets(cell(tm / TAU * 12) * TAU / 12 * .16, zm - Z_NECK - .022, .0055))
     h[m] = hp; br[m] = bp; calm[m] = .88
-    dk, fl = backplate(xm, zm, back, hp, bp); shade[m] = np.maximum(shade[m], dk); h[m] = hp; br[m] = bp
+    dk, fl = backplate(xm + ja[m], zm + jb[m], back, hp, bp); shade[m] = np.maximum(shade[m], dk); h[m] = hp; br[m] = bp
     w, u, v = np.zeros((3, n)); w[m], u[m], v[m] = fl, xm, zm; flats = [(w, u, v)]
     # руки: кромки пластин у суставов, заклёпки, веер на крыле налокотника, полосы рукавицы
     m = pid == PID['arm']
@@ -624,12 +624,12 @@ def bake():
     pid = G['pid']; P = G['P'].astype(np.float64)
     h, br, calm, shade, gild, flats = relief(P, pid)
     no = np.zeros(len(pid), bool)
-    Mp = bake_maps(iron(G, flats), need('solid')['d'], h, br, calm, ped=pid == PID['ped'], skin=no, bright=no, hair=no,
+    Mp = bake_maps(iron(G, flats, .9), need('solid')['d'], h, br, calm, ped=pid == PID['ped'], skin=no, bright=no, hair=no,
                    worn=[pid == PID['tower'], pid == PID['plate'], pid == PID['shield']], seed=53)
     mask, hit = G['mask'], G['hit']; d = Mp['d'].astype(np.float32)
     a = np.zeros(mask.shape, np.float32); a[mask] = d[..., 0][mask] * (1 - .6 * shade * hit)      # ниши, щели и отверстия темнее — прямо в карту тени
     d[..., 0] = spread(a, mask)
-    return tint({'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}, mask, (flats[0][0] * shade - gild) * hit, flats)
+    return tint({'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}, G, (flats[0][0] * shade - gild) * hit, flats, keep=.25)
 
 
 def weights(P, k):

@@ -1188,7 +1188,7 @@ def sun_sign(u, v, R, boss=.35, rays=8, width=.20, wave=.085):
 # ---------- спина: крупные знаки и каймы ----------
 # Свою фигуру игрок видит сзади и сверху, ростом около сантиметра: на экране в клетке 120 точек. Поэтому здесь всё крупное: золото шире 0,008,
 # под ним утопленное тёмное поле — на светлом камне золото без него не видно. Знаки заданы расстоянием до края d (внутри минус).
-GROUND = .34                       # насколько темнее поле под золотом
+GROUND = .30                       # насколько темнее поле под золотом
 
 
 def seg2(x, y, a, b, r0, r1=None):
@@ -1216,14 +1216,13 @@ def emboss(d, w):
 
 
 def horseshoe_sign(x, y, r):
-    """Знак рыцаря — подкова концами вверх, с дырками под гвозди. r — половина высоты, середина знака в начале."""
-    x, y = np.abs(x) / r, y / r + .10
-    a = np.arctan2(x, -y); end = 2.52                                # угол от нижней точки; дальше end подковы нет
-    R0 = .74 - .13 * smooth(a, 1.5, end); w = .255 - .06 * smooth(a, .4, end)
-    e = .61 * np.array([np.sin(end), -np.cos(end)])
-    d = np.where(a < end, np.abs(np.hypot(x, y) - R0) - w, np.hypot(x - e[0], y - e[1]) - .195)
-    for q in (.42, 1.10, 1.78):
-        d = np.maximum(d, .045 - np.hypot(x - .72 * np.sin(q), y + .72 * np.cos(q)))
+    """Знак рыцаря — подкова концами вверх: книзу шире, на концах шипы наружу, шесть дырок под гвозди. По шипам и прямым ветвям её узнают издали, дуга без них — буква «С».
+    r — половина высоты, середина знака в начале."""
+    x, y = np.abs(x) / r, y / r
+    d = path2(x, y, [(-.10, -.745, .225), (.10, -.745, .225), (.47, -.56, .220), (.66, -.17, .200), (.62, .27, .175), (.46, .66, .150)])
+    d = np.minimum(d, seg2(x, y, (.42, .76), (.60, .76), .115))
+    for a, b in ((.24, -.735), (.60, -.40), (.655, .03)):
+        d = np.maximum(d, .052 - np.hypot(x - a, y - b))
     return d * r
 
 
@@ -1267,7 +1266,7 @@ class Back:
         by = lambda f: np.interp(zs, G[::-1, cols // 2, 2], f[::-1])
         edge = np.interp(zs, G[::-1, 0, 2], np.abs(a[::-1, 0]))
         mean = by(r[:, cols // 5:-(cols // 5)].mean(1))
-        self.phi, rq = polar(Q); self.x = Q[:, 0]; self.z = Q[:, 2]; self.hem = self.z - TOP - .014
+        self.phi, rq = polar(Q); a, b = jag(Q); self.phi = self.phi + a / np.maximum(rq, .05); self.x = Q[:, 0] + a; self.z = Q[:, 2] + b; self.hem = self.z - TOP - .014
         # v — высота для крупных знаков: гребень складки ближе к зрителю и сверху кажется ниже, впадина — выше; поправка небольшая: с большой знак ровнее с места игрока, но вблизи идёт волной
         x_, z_ = self.x / .2, (self.z - 1) / .4; A = np.stack([np.ones(len(Q)), x_, z_, x_ * x_, z_ * z_, x_ * z_, z_ ** 3, x_ * x_ * z_, x_ ** 4], 1)
         k = (np.abs(self.x) < .20) & (Q[:, 1] < c0[1]) & (self.hem > .06); out = -Q[:, 1]
@@ -1297,10 +1296,11 @@ class Back:
         """Золотой валик: t — расстояние от его оси, w — полуширина."""
         self.put(bump(t, w), smooth(bump(t, w), .25, .6), high, where)
 
-    def border(self, t, s, half, fill, where=True, rail=.0052):
-        """Кайма: два золотых валика по краям, между ними тёмное поле с узором fill(s, t) → высота 0…1."""
+    def border(self, t, s, half, fill, where=True, rail=.0052, rest=.62):
+        """Кайма: два золотых валика по краям, между ними утопленное поле с узором fill(s, t) → высота 0…1. rest — сколько старой бронзы в поле: вблизи узор читается
+        рельефом и грязью в ямках, а издали кайма — одна тёплая полоса; с тёмным полем мелкий узор на складках рябит."""
         ins = where & (np.abs(t) < half)
-        self.sink(ins * smooth(half - np.abs(t), 0, .003))
+        k = ins * smooth(half - np.abs(t), 0, .003); self.sink(k); self.gold = np.maximum(self.gold, rest * k)
         f = np.zeros(len(t)); f[ins] = fill(s[ins], t[ins])
         self.put(f, smooth(f, .25, .55), .0046, ins)
         for k in (-1, 1):
@@ -1315,27 +1315,52 @@ class Back:
         return [(w, u, v)]
 
 
-def iron(G, flats):
-    """Разгладить складки под крупным знаком: он лежит поверх ткани, и складка не режет его пополам. flats — список (вес 0…1, место поперёк, место вдоль):
+def jag(P, amp=.0085):
+    """Рука резчика: место, по которому кладут знак, чуть гуляет — края и каймы выходят неровными. P — точки, amp — размах. Возвращает сдвиг поперёк и вверх."""
+    return [(fbm(P, 42, 3, s, .6) - .5) * amp for s in (71, 72)]
+
+
+IRON = .60                         # насколько складки разглажены под крупным знаком: 1 — ровный лист, 0 — складка режет знак пополам
+
+
+def iron(G, flats, k=IRON):
+    """Приглушить складки под крупным знаком: он вырезан по ткани, складка идёт сквозь него, но не режет его пополам. flats — список (вес 0…1, место поперёк, место вдоль):
     нормали там тянутся к ровной поверхности. Сама форма прежняя."""
-    N = G['N'].astype(np.float64).copy()
+    N = G['N'].astype(np.float64).copy(); k_ = k
     for w, u, v in flats:
         m = np.flatnonzero((w > 0) & G['hit']); u, v, w = u[m], v[m], w[m]; k = w > .4
         A = np.stack([np.ones(len(m)), u, v, u * u, v * v, u * v], 1)
-        M = unit(A @ np.linalg.lstsq(A[k], N[m][k], rcond=None)[0]); N[m] = unit(N[m] * (1 - w[:, None]) + M * w[:, None])
+        M = unit(A @ np.linalg.lstsq(A[k], N[m][k], rcond=None)[0]); w = k_ * w[:, None]; N[m] = unit(N[m] * (1 - w) + M * w)
     return {**{k: G[k] for k in G}, 'N': N}
 
 
-def tint(M, mask, tone, flats=(), k=GROUND):
-    """Поправить карту тени, бронзы и рёбер под крупный узор. tone по точкам: 1 — тёмное поле под золотом, −1 — само золото. На золоте тени меньше, а стёртых
-    рёбер почти нет: издали узкий золотой валик иначе весь уходит в светлый камень и в грязь."""
-    d = M['d'].astype(np.float32); P = d[mask]; dark, gold = np.clip(tone, 0, 1), np.clip(-tone, 0, 1)
-    for w, _, _ in flats:                                            # тень складки под знаком тоже гаснет
-        k = k + .24 * w                                              # разглаженное поле светлее ткани вокруг: золоту нужен фон темнее
-        P[:, 0] += (np.maximum(P[:, 0], 255 - (255 - P[:, 0]) * .25) - P[:, 0]) * w; P[:, 2] += (np.clip(P[:, 2], 100, 150) - P[:, 2]) * w * (gold < .5)
-    P[:, 0] = np.where(gold > 0, P[:, 0] + (np.maximum(P[:, 0], 255 - (255 - P[:, 0]) * .45) - P[:, 0]) * gold, P[:, 0] * (1 - k * dark))
-    P[:, 1] = np.maximum(P[:, 1], gold * (.34 + .66 * P[:, 1] / 204) * 204 * smooth(P[:, 1], 20, 90))
-    P[:, 2] = P[:, 2] + (np.minimum(P[:, 2], 162) - P[:, 2]) * gold
+def tint(M, G, tone, flats=(), k=GROUND, keep=.65):
+    """Поправить карту тени, бронзы и рёбер под крупный узор, чтобы он был резьбой, а не наклейкой. tone по точкам: 1 — тёмное поле под золотом, −1 — само золото.
+    На выступах золото стёрто до камня — пятнами, в углублениях и по краям темнее и грязнее, тень складок проходит сквозь него. В тёмном поле есть капля
+    бронзы, невидимая вблизи (порог в js/stone.js — 0,16, заметно с 0,25): издали, где карта уменьшена, поле и мелкие детали сливаются в одно тёплое пятно и не рябят."""
+    # keep — сколько тени остаётся под крупным знаком: у складок ткани много, у кованой бляхи поверх лат мало
+    mask = G['mask']; d = M['d'].astype(np.float32); P = d[mask]; dark, gold = np.clip(tone, 0, 1), np.clip(-tone, 0, 1)
+
+    def soft(a, s):
+        A = np.zeros(mask.shape, np.float32); A[mask] = a
+        return blur_map(A, mask, s)[mask]
+    m = np.flatnonzero((dark > 0) | (gold > 0)); Q = G['P'][m].astype(np.float64); r, b, e = P[m].T / 255; dk, gd = dark[m], gold[m]
+    foot, rim = soft(gold, 1.6)[m] * (1 - gd), smooth(1 - soft(gold, 2.0)[m], .12, .55) * gd      # подножие знака и скат его края
+    wide = smooth(soft(gold, 6.0)[m], .35, .75)                      # узкий валик стёрт меньше: издали от него и так остаётся ниточка
+    big, small = fbm(Q, 15, 2, 91), fbm(Q, 70, 3, 92, .65)           # где тёрлось чаще и рваный край пятна
+    crest, pit = smooth(e, .55, .82), smooth(.50 - e, .02, .22)
+    worn = gd * smooth(.62 * crest + 1.3 * (big - .5) + 1.7 * (small - .5) - .3 * pit, .44, .88) * (.45 + .55 * wide)
+    soot = np.clip(.8 * pit + .5 * rim + .35 * smooth(big + .5 * (small - .5), .46, .26), 0, 1)
+    shine = gd * np.maximum(crest, .75 * smooth(soft(gold, 3.0)[m], .75, .98) * smooth(big + .35 * (small - .5), .22, .62)) * (1 - smooth(worn, .02, .25)) * (1 - soot) * (.4 + .6 * wide)      # где не стёрто и чисто — полировка: издали это тёплый блик
+    lift = np.zeros(len(m))
+    for w, _, _ in flats:
+        lift = np.maximum(lift, w[m])
+    r = 1 - (1 - r) * (1 - (1 - keep) * lift)                        # складка под знаком видна, но не чёрная
+    r = np.where(gd > 0, (r + (1 - (1 - r) * .55 - r) * gd) * (1 - .45 * soot * gd), r * (1 - k * dk)) * (1 - .75 * foot) * (1 - .10 * worn)
+    b = np.maximum(b, gd * (.60 + .40 * b / .8) * .84 * smooth(b * 255, 18, 60))
+    b = np.where(gd > .5, b * (1 - .70 * worn) + (.97 - b) * shine, np.maximum(b, .22 * smooth(dk, .45, .8)))
+    e = np.where(gd > 0, e + (np.minimum(e, .62 + .06 * crest) - e) * gd, e - np.maximum(e - .46, 0) * np.minimum(foot * 2.5, 1))
+    P[m] = np.stack([r, b, e], 1) * 255
     d[mask] = P
     return {'n': M['n'], 'd': np.round(spread(d, mask)).astype(np.uint8)}
 
