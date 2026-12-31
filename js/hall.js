@@ -538,8 +538,8 @@ export function buildHall(scene, tex, renderer) {
     const lay = (g, a, b, D, I) => { Gl.grp = g; const ta = (a[1] - FLOOR) / -D[1], tb = (b[1] - FLOOR) / -D[1]; beam([a, b, [b[0] + D[0] * tb, FLOOR, b[2] + D[2] * tb], [a[0] + D[0] * ta, FLOOR, a[2] + D[2] * ta]], I); };
     for (const s of [-1, 1]) {
       const g = s < 0 ? 0 : 1, D = [0, DN[0], -s * DN[1]], z = s * (ARM.end - .5);
-      for (const c of [-2, 0, 2]) lay(g, [c - .85, c ? 5.4 : 6, z], [c + .85, c ? 5.4 : 6, z], D, .07);
-      lay(g, [-1.1, 8.4, z], [1.1, 8.4, z], D, .08); for (const c of [-2, 0, 2]) lay(g, [c, c ? 6 : 8.6, z], [c, 2, z], D, .09);
+      for (const c of [-2, 0, 2]) lay(g, [c - .85, c ? 5.4 : 6, z], [c + .85, c ? 5.4 : 6, z], D, .05);
+      lay(g, [-1.1, 8.4, z], [1.1, 8.4, z], D, .055); for (const c of [-2, 0, 2]) lay(g, [c, c ? 6 : 8.6, z], [c, 2, z], D, .042);
       for (const q of [zw[0] + .35, zw[0] - .35, zw[1] + .35, zw[1] - .35]) lay(g, [-ARM.aisle + .2, 6.3, -s * q], [-ARM.aisle + .2, 2.1, -s * q], DW, .045);
     }
   });
@@ -550,7 +550,7 @@ export function buildHall(scene, tex, renderer) {
   });
   const gd = new Uint8Array(128 * 64 * 4);
   for (let j = 0; j < 64; j++) for (let i = 0; i < 128; i++) {
-    const u = (i % 64) / 63, v = j / 63, a = i < 64 ? Math.sin(u * Math.PI) ** 1.5 * (1 - v) ** 1.2 * sm(v, 0, .3) * 1.25 : Math.max(0, 1 - Math.hypot(u - .5, v - .5) * 2) ** 2;
+    const u = (i % 64) / 63, v = j / 63, a = i < 64 ? Math.sin(u * Math.PI) ** 1.5 * (1 - v) ** 1.2 * sm(v, 0, .42) * 1.4 : Math.max(0, 1 - Math.hypot(u - .5, v - .5) * 2) ** 2;
     gd.set([255 * a, 255 * a, 255 * a, 255], (j * 128 + i) * 4);
   }
   const gt = new T.DataTexture(gd, 128, 64); gt.magFilter = gt.minFilter = T.LinearFilter; gt.needsUpdate = true;
