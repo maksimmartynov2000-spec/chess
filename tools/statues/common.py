@@ -1215,6 +1215,18 @@ def emboss(d, w):
     return np.sqrt(np.clip(1 - (1 - t) ** 2, 0, 1))
 
 
+def horseshoe_sign(x, y, r):
+    """Знак рыцаря — подкова концами вверх, с дырками под гвозди. r — половина высоты, середина знака в начале."""
+    x, y = np.abs(x) / r, y / r + .10
+    a = np.arctan2(x, -y); end = 2.52                                # угол от нижней точки; дальше end подковы нет
+    R0 = .74 - .13 * smooth(a, 1.5, end); w = .255 - .06 * smooth(a, .4, end)
+    e = .61 * np.array([np.sin(end), -np.cos(end)])
+    d = np.where(a < end, np.abs(np.hypot(x, y) - R0) - w, np.hypot(x - e[0], y - e[1]) - .195)
+    for q in (.42, 1.10, 1.78):
+        d = np.maximum(d, .045 - np.hypot(x - .72 * np.sin(q), y + .72 * np.cos(q)))
+    return d * r
+
+
 def crown_sign(x, y, r):
     """Знак короля — корона о трёх зубцах с шариками. r — половина ширины, середина знака в начале."""
     x, y = np.abs(x) / r, y / r
@@ -1243,25 +1255,27 @@ def cross_sign(x, y, r):
     return np.maximum(b - (.13 + .30 * a ** 1.6), a - 1) * r
 
 
-def rose_sign(u, v, R, n=8):
-    """Роза: n лепестков с ямкой посередине каждого, малый венчик и сердцевина. Возвращает высоту 0…1."""
-    rho = np.hypot(u, v) / R; a = np.arctan2(u, v); sec = 2 * np.pi / n
-    out = 0
-    for k, r0, r1, w, turn in ((1., .36, 1., .92, 0.), (.95, .17, .52, .90, .5)):
-        da = (a / sec + turn) - np.round(a / sec + turn)
-        t = np.clip((rho - r0) / (r1 - r0), 0, 1)
-        half = w * np.clip(4 * t * (1 - t), 0, 1) ** .42 * .5 * (.55 + .45 * t)      # лепесток: книзу уже
-        q = np.clip(1 - np.abs(da) / np.maximum(half, 1e-3), 0, 1) * (rho > r0) * (rho < r1)
-        leaf = k * np.minimum(q * 3, 1) ** .6 * (1 - .42 * smooth(q, .45, 1) * smooth(t, .25, .6))
-        out = np.maximum(out, leaf)
-    return np.maximum(out, bump(rho, .16))
+def rose_sign(u, v, R):
+    """Знак королевы — роза: пять лепестков сердечком, между ними чашелистики, внутри малый венчик вразбежку и сердцевина. R — радиус. Высота 0…1; между частями — канавки."""
+    x, y = u / R, v / R; rho, a, sec = np.hypot(x, y), np.arctan2(x, y), 2 * np.pi / 5
+
+    def ray(turn):                                                   # место в своём лепестке: поперёк, вдоль и до соседнего
+        da = (a / sec + turn - np.round(a / sec + turn)) * sec
+        return rho * np.sin(da), rho * np.cos(da), rho * np.sin(sec / 2 - np.abs(da))
+    p, q, _ = ray(.5); out = .6 * emboss(seg2(p, q, (0, .5), (0, .96), .12, .012), .06)
+    p, q, s = ray(0); d = np.maximum(np.maximum(np.hypot(p / 1.14, q - .60) - .37, .11 - np.hypot(p, q - 1.04)), .030 - s)
+    out = np.where(d < 0, emboss(d, .11) * (.95 - .40 * smooth(-d, .10, .28)), out * (d > .035))
+    p, q, s = ray(.5); d = np.maximum(np.hypot(p / 1.12, q - .315) - .175, .024 - s)
+    out = np.where(d < 0, emboss(d, .07) * (1 - .35 * smooth(-d, .06, .14)), out * (d > .035))
+    d = rho - .135
+    return np.where(d < 0, emboss(d, .09), out * (d > .030))
 
 
 class Back:
     """Спина плаща по точкам карты. C — плащ из cape, P — точки в размерах сборки, on — какие из них на плаще.
     Место меряется по ровному цилиндру, а не по складкам: со спины знаки стоят прямо и не сплющены на стенках складок.
     q — поперёк (−1…1 между боковыми кромками, 0 — середина спины, плюс — вправо для того, кто смотрит на спину), z — высота, hem — высота над низом,
-    side — путь до ближней боковой кромки, x — вправо по прямой: большой круглый знак по нему и со спины круглый. Знаки кладут put, sink, stripe, border; clear — где прежнюю резьбу убрать."""
+    side — путь до ближней боковой кромки, v — z с поправкой на складки, для крупных знаков, x — вправо по прямой: большой круглый знак по нему и со спины круглый. Знаки кладут put, sink, stripe, border; clear — где прежнюю резьбу убрать."""
 
     def __init__(self, C, P, on, c0=(0, -.012)):
         self.on = on; Q = P[on]; cols = int(C['cols']); G = np.asarray(C['V'], float).reshape(-1, cols, 3)
@@ -1271,9 +1285,13 @@ class Back:
         edge = np.interp(zs, G[::-1, 0, 2], np.abs(a[::-1, 0]))
         mean = by(r[:, cols // 5:-(cols // 5)].mean(1))
         self.phi, rq = polar(Q); self.x = Q[:, 0]; self.z = Q[:, 2]; self.hem = self.z - TOP - .014
+        # v — высота для крупных знаков: гребень складки ближе к зрителю и сверху кажется ниже, впадина — выше; поправка небольшая: с большой знак ровнее с места игрока, но вблизи идёт волной
+        x_, z_ = self.x / .2, (self.z - 1) / .4; A = np.stack([np.ones(len(Q)), x_, z_, x_ * x_, z_ * z_, x_ * z_, z_ ** 3, x_ * x_ * z_, x_ ** 4], 1)
+        k = (np.abs(self.x) < .20) & (Q[:, 1] < c0[1]) & (self.hem > .06); out = -Q[:, 1]
+        self.v = self.z - .3 * np.clip(out - A @ np.linalg.lstsq(A[k], out[k], rcond=None)[0], -.03, .03) * (Q[:, 1] < c0[1])
         self.lim = np.interp(self.z, zs, edge); self.rm = np.interp(self.z, zs, mean)
         self.q = self.phi / self.lim; self.side = (self.lim - np.abs(self.phi)) * rq
-        self.h, self.gold, self.dark = np.zeros((3, len(Q))); self.clear = np.zeros(len(Q), bool)
+        self.h, self.gold, self.dark, self.flat = np.zeros((4, len(Q))); self.clear = np.zeros(len(Q), bool)
 
     def across(self, q0=0):
         """Путь поперёк от линии q0 (она идёт вниз вместе с тканью)."""
@@ -1286,6 +1304,11 @@ class Back:
     def sink(self, field, deep=.0022):
         """Утопить и затемнить поле (0…1) под знаком; кромка поля — ступенька."""
         self.h = self.h - deep * field; self.dark = np.maximum(self.dark, field)
+
+    def sign(self, d, high=.0050, round_=.0055, fold=.65):
+        """Золотой знак по расстоянию до края d: вокруг него тень, складка под ним разглажена на fold."""
+        self.put(emboss(d, round_), smooth(-d, 0, .0012), high)
+        self.dark = np.maximum(self.dark, .45 * smooth(.010 - d, 0, .010)); self.flat = np.maximum(self.flat, fold * smooth(.010 - d, 0, .010))
 
     def stripe(self, t, w, high=.0040, where=True):
         """Золотой валик: t — расстояние от его оси, w — полуширина."""
@@ -1305,14 +1328,30 @@ class Back:
         h[self.on] = np.where(self.clear, 0, h[self.on]) + self.h
         br[self.on] = np.maximum(np.where(self.clear, 0, br[self.on]), self.gold)
         tone[self.on] = self.dark * (1 - smooth(self.gold, .2, .6)) - self.gold
+        w, u, v = np.zeros((3, len(h))); w[self.on], u[self.on], v[self.on] = self.flat, self.x, self.z
+        return [(w, u, v)]
 
 
-def tint(M, mask, tone, k=GROUND):
+def iron(G, flats):
+    """Разгладить складки под крупным знаком: он лежит поверх ткани, и складка не режет его пополам. flats — список (вес 0…1, место поперёк, место вдоль):
+    нормали там тянутся к ровной поверхности. Сама форма прежняя."""
+    N = G['N'].astype(np.float64).copy()
+    for w, u, v in flats:
+        m = np.flatnonzero((w > 0) & G['hit']); u, v, w = u[m], v[m], w[m]; k = w > .4
+        A = np.stack([np.ones(len(m)), u, v, u * u, v * v, u * v], 1)
+        M = unit(A @ np.linalg.lstsq(A[k], N[m][k], rcond=None)[0]); N[m] = unit(N[m] * (1 - w[:, None]) + M * w[:, None])
+    return {**{k: G[k] for k in G}, 'N': N}
+
+
+def tint(M, mask, tone, flats=(), k=GROUND):
     """Поправить карту тени, бронзы и рёбер под крупный узор. tone по точкам: 1 — тёмное поле под золотом, −1 — само золото. На золоте тени меньше, а стёртых
     рёбер почти нет: издали узкий золотой валик иначе весь уходит в светлый камень и в грязь."""
     d = M['d'].astype(np.float32); P = d[mask]; dark, gold = np.clip(tone, 0, 1), np.clip(-tone, 0, 1)
+    for w, _, _ in flats:                                            # тень складки под знаком тоже гаснет
+        k = k + .24 * w                                              # разглаженное поле светлее ткани вокруг: золоту нужен фон темнее
+        P[:, 0] += (np.maximum(P[:, 0], 255 - (255 - P[:, 0]) * .25) - P[:, 0]) * w; P[:, 2] += (np.clip(P[:, 2], 100, 150) - P[:, 2]) * w * (gold < .5)
     P[:, 0] = np.where(gold > 0, P[:, 0] + (np.maximum(P[:, 0], 255 - (255 - P[:, 0]) * .45) - P[:, 0]) * gold, P[:, 0] * (1 - k * dark))
-    P[:, 1] = np.maximum(P[:, 1], gold * (.42 + .58 * P[:, 1] / 204) * 204 * smooth(P[:, 1], 20, 90))
+    P[:, 1] = np.maximum(P[:, 1], gold * (.34 + .66 * P[:, 1] / 204) * 204 * smooth(P[:, 1], 20, 90))
     P[:, 2] = P[:, 2] + (np.minimum(P[:, 2], 162) - P[:, 2]) * gold
     d[mask] = P
     return {'n': M['n'], 'd': np.round(spread(d, mask)).astype(np.uint8)}
