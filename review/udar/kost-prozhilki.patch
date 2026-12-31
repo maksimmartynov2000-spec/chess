@@ -1,0 +1,32 @@
+--- js/stone.js	2026-12-31 02:56:16.755088322 +0000
++++ /tmp/claude-0/s/859676468617/scratchpad/ivory/js/stone.js	2026-12-31 04:19:11.771792639 +0000
+@@ -123,7 +123,7 @@
+   const m = new T.MeshStandardMaterial({ color: 0xffffff, normalMap: normal, normalMapType: T.ObjectSpaceNormalMap, roughness: c.rough, metalness: c.metal, envMapIntensity: c.env });
+   const u = {
+     tData: { value: data }, cStone: { value: new T.Color(c.stone) }, cDeep: { value: new T.Color(c.deep) }, cDust: { value: new T.Color(c.dust) }, cEdge: { value: new T.Color(c.edge) },
+-    cGild: { value: new T.Color(c.gild) }, cRim: { value: new T.Color(c.rim) }, uRim: { value: c.rimK }, uFire: shared.fire, uFireDir: shared.fireDir, uGlow: { value: 0 }, tGrain: shared.grain,
++    cGild: { value: new T.Color(c.gild) }, cRim: { value: new T.Color(c.rim) }, uRim: { value: c.rimK }, uFire: shared.fire, uFireDir: shared.fireDir, uGlow: { value: 0 }, uVein: { value: 0 }, tGrain: shared.grain,
+     uLive: { value: 0 }, uAng: { value: Array(8).fill(0) }, uJoint: { value: Array.from({ length: 8 }, () => new T.Vector3()) }, uAxis: { value: new Float32Array(32) }, // подвижные части: углы, места и оси суставов
+     uEyes: { value: 0 }, uEye: { value: new Float32Array(16).fill(-9) }, uSlit: { value: [1, 1, 1, 1] }, cEye: { value: new T.Color(c.eye) }, // глаза: яркость, места и радиусы, во сколько раз сплющены, цвет
+   };
+@@ -141,7 +141,7 @@
+           vTurn = vec4(q.w * vTurn.xyz + vTurn.w * q.xyz + cross(q.xyz, vTurn.xyz), q.w * vTurn.w - dot(q.xyz, vTurn.xyz));
+         }`);
+     s.fragmentShader = s.fragmentShader
+-      .replace('#include <common>', `#include <common>\nvarying vec3 vObj; varying vec4 vTurn; uniform sampler2D tData, tGrain; uniform vec3 cStone, cDeep, cDust, cEdge, cGild, cRim, cEye, uFireDir; uniform vec4 uEye[4]; uniform float uRim, uFire, uGlow, uEyes, uSlit[4];\n${NOISE}`)
++      .replace('#include <common>', `#include <common>\nvarying vec3 vObj; varying vec4 vTurn; uniform sampler2D tData, tGrain; uniform vec3 cStone, cDeep, cDust, cEdge, cGild, cRim, cEye, uFireDir; uniform vec4 uEye[4]; uniform float uRim, uFire, uGlow, uEyes, uSlit[4], uVein;\n${NOISE}`)
+       .replace('#include <color_fragment>', `
+         vec3 dm = texture2D(tData, vNormalMapUv).rgb;
+         float cav = dm.r, bronze = smoothstep(.16, .7, dm.g), bright = smoothstep(.86, .97, dm.g), edge = smoothstep(.57, .88, dm.b), pit = 1. - smoothstep(.18, .46, dm.b);
+@@ -155,6 +155,11 @@
+         vec3 st = cStone * (.80 + .24 * n1 + .10 * n2) * (.88 + .24 * n3);
+         st = mix(cDeep, st, smoothstep(0., .78, cav));
+         st = mix(st, cDeep, pit * .35);
++        if (uVein > 0.) { // старая кость: редкие тонкие прожилки вдоль роста и пожелтевшие пятна
++          vec3 w = vObj * vec3(5.5, 1.7, 5.5) + 1.5 * vec3(vn(vObj * 4.), vn(vObj * 4. + 7.), vn(vObj * 4. + 13.));
++          float v1 = abs(vn(w) - .5), v2 = abs(vn(w * 2.3 + 5.) - .5), ln = (1. - smoothstep(.004, .03, v1)) * smoothstep(.3, .55, vn(vObj * 3. + 3.)) + .5 * (1. - smoothstep(0., .026, v2)) * smoothstep(.5, .75, vn(vObj * 3.7 + 21.));
++          st = mix(st, cDeep, (1. - smoothstep(.35, .95, cav)) * .5 * uVein); st = mix(st, cDeep * 1.3, saturate(ln) * uVein * (1. - bronze)); st *= mix(vec3(1.), vec3(.97, .88, .70), smoothstep(.45, .85, vn(vObj * 3.1 + 40.)) * uVein);
++        }
+         st *= 1. + gt * GRAIN_TONE;`)
+       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness - gt * .5 + (n3 - .5) * .14;')
+       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(metalness, .62, bronze);')
