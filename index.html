@@ -2,8 +2,8 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2026-12-31·2023b217">
-<meta name="app-version" content="20">
+<meta name="app-build" content="2026-12-31·f12db386">
+<meta name="app-version" content="21">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070d1c">
@@ -140,6 +140,10 @@
   .apart { margin-top: 18px; padding-top: 6px; border-top: 1px solid var(--line); } /* «Сдаться» — в стороне от остальных: случайно не нажать */
   #moves { font: 20px/1.3 var(--serif); color: var(--muted); } #moves span { display: grid; grid-template-columns: 2.6em 1fr 1fr; padding: 7px 4px; border-bottom: 1px solid rgba(201, 160, 90, .16); }
   #moves b { color: var(--text); font-weight: 400; } #moves b.now { color: var(--gold2); }
+  .line { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 54px; margin-top: 18px; padding: 0; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; } .line b { font: 600 19px/1.2 var(--serif); } .line span { color: var(--gold2); font-size: 17px; text-align: right; } .line span::after { content: "›"; margin-left: 8px; color: var(--muted); }
+  .line + details summary { margin-top: 0; } .bad, .line span.bad { color: var(--danger); } #cloudLine { color: var(--gold2); } #cloudLine.bad { color: var(--danger); }
+  dialog input { width: 100%; min-width: 0; min-height: 52px; padding: 10px 14px; border-radius: 13px; border: 1px solid var(--line); background: rgba(0, 0, 0, .3); color: var(--text); font: 20px/1.2 var(--sans); outline: none; -webkit-user-select: text; user-select: text; } dialog input:focus { border-color: var(--gold); } dialog input::placeholder { color: var(--muted); opacity: .7; }
+  #cloudCode { text-transform: uppercase; letter-spacing: .08em; } .shelves { display: grid; gap: 8px; } .shelf { display: flex; align-items: center; justify-content: space-between; min-height: 54px; padding: 8px 16px; border-radius: 13px; border: 1px solid var(--line); background: rgba(255, 255, 255, .04); font-size: 19px; text-align: left; } .shelf b { font-weight: 400; overflow: hidden; text-overflow: ellipsis; } .shelf span { color: var(--muted); font-size: 16px; white-space: nowrap; } .shelf[aria-pressed="true"] { background: var(--ribbon); border-color: var(--gold); color: var(--gold2); }
   summary { min-height: 54px; margin-top: 14px; display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); font: 600 19px/1.2 var(--serif); color: var(--gold2); cursor: pointer; list-style: none; } summary::-webkit-details-marker { display: none; }
   summary::after { content: ""; width: 9px; height: 9px; margin: 0 8px; border: solid var(--gold2); border-width: 0 2px 2px 0; transform: rotate(45deg); } [open] > summary::after { transform: rotate(-135deg); } details h3:first-of-type { margin-top: 6px; }
   .hint:empty { display: none; } .hint { font-size: 16px; color: var(--muted); margin: 8px 0 0; }
@@ -227,6 +231,7 @@
   <div class="seg" data-set="sound"><button type="button" data-v="on">Включены</button><button type="button" data-v="off">Выключены</button></div>
   <h3>Музыка</h3>
   <div class="seg" data-set="music"><button type="button" data-v="on">Включена</button><button type="button" data-v="off">Выключена</button></div>
+  <button type="button" class="line" id="openCloud"><b>Сохранение в облаке</b><span id="cloudVal">нет</span></button>
   <details id="more"><summary>Ещё</summary>
     <h3>Разрушение фигур</h3>
     <div class="seg" id="smash"><button type="button" data-v="on">Есть</button><button type="button" data-v="off">Нет</button></div>
@@ -239,6 +244,19 @@
     <button type="button" class="btn sec" id="openAbout">О приложении и лицензиях</button>
   </details>
   <p class="foot">Версия <span id="ver"></span> · <button type="button" id="checkupd">проверить обновление</button></p>
+</dialog>
+
+<dialog id="dlgCloud" aria-labelledby="hCloud">
+  <h2 id="hCloud" tabindex="-1" autofocus>Сохранение в облаке</h2>
+  <button type="button" class="icon x" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <div id="cloudBox"></div>
+</dialog>
+
+<dialog id="dlgWhich" aria-labelledby="hWhich">
+  <h2 id="hWhich" tabindex="-1" autofocus>Какую партию продолжить?</h2>
+  <p>Вы играли на двух устройствах, и партии разошлись.</p>
+  <button type="button" class="foe" data-g="here"></button>
+  <button type="button" class="foe" data-g="there"></button>
 </dialog>
 
 <dialog id="dlgPromo" aria-labelledby="hPromo">
@@ -258,7 +276,7 @@
   <h2 id="hAbout" tabindex="-1" autofocus>О приложении</h2>
   <button type="button" class="icon x" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   <div class="txt">
-    <p>Статуи, зал и звуки сделаны для этого приложения. Партии хранятся только на вашем устройстве.</p>
+    <p>Статуи, зал и звуки сделаны для этого приложения. Партии хранятся на вашем устройстве, а с личным кодом — ещё и в облаке, без имён.</p>
     <p><b>Соперник</b> — Stockfish 19, сборка Stockfish.js 19.0.2 (lite, один поток), без изменений. Лицензия GNU GPL версии 3: <a href="licenses/stockfish-GPL-3.0.txt" target="_blank" rel="noopener">текст</a>. Исходный код: <a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noopener">stockfish.js</a> и <a href="https://github.com/official-stockfish/Stockfish" target="_blank" rel="noopener">Stockfish</a>.</p>
     <p><b>Правила</b> — chess.js 1.4.0, лицензия BSD-2-Clause: <a href="licenses/chess.js-BSD-2.txt" target="_blank" rel="noopener">текст</a>.</p>
     <p><b>Трёхмерная графика</b> — three.js 0.188.0, лицензия MIT: <a href="licenses/three-MIT.txt" target="_blank" rel="noopener">текст</a>.</p>
@@ -289,7 +307,8 @@
   const APP_KEY = 'app-' + location.pathname.replace(/[^a-z0-9]+/gi, '-'); // у каждого приложения на github.io свой ключ
   const store = {
     get(k, def) { try { const v = localStorage.getItem(APP_KEY + ':' + k); return v === null ? def : JSON.parse(v); } catch (e) { return def; } },
-    set(k, v) { try { localStorage.setItem(APP_KEY + ':' + k, JSON.stringify(v)); } catch (e) { /* нет хранилища */ } }
+    set(k, v) { try { localStorage.setItem(APP_KEY + ':' + k, JSON.stringify(v)); return true; } catch (e) { return false; } }, // false — нет хранилища или места
+    del(k) { try { localStorage.removeItem(APP_KEY + ':' + k); } catch (e) { /* нет хранилища */ } }
   };
   const $ = (s) => document.querySelector(s);
   let toastTm = 0;
@@ -411,6 +430,7 @@
   window.__upd = { get build() { return BUILD; }, get on() { return UPD_ON; }, get found() { return updNew; }, check: updCheck, busy: isBusy };
 })();
 </script>
+<script src="js/cloud-common.js"></script>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

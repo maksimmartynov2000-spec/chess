@@ -7,6 +7,8 @@ import { svg, ICON } from './icons.js';
 import { LETTER } from './stone.js';
 import { Viewer, FIGURES } from './viewer.js';
 import { Intro } from './intro.js';
+import { Shelves, newId, score as scoreOf } from './progress.js';
+import { Cloud } from './cloud.js';
 
 const M = window.magic, { store, $, toast } = M;
 const NAME = { w: 'Белые', b: 'Чёрные' }, RU = { p: '', n: 'К', b: 'С', r: 'Л', q: 'Ф', k: 'Кр' }, VAL = { p: 1, n: 3, b: 3, r: 5, q: 9 };
@@ -15,7 +17,8 @@ const other = (c) => (c === 'w' ? 'b' : 'w');
 const calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---------- состояние ----------
-// Сохранение партии: { v: 1, mode: 'bot' | 'friend', bot, me, moves: ['e2e4', …], over: null | 'w' | 'b' (кто сдался) }
+// Сохранение партии: { v: 1, mode: 'bot' | 'friend', bot, me, moves: ['e2e4', …], over: null | 'w' | 'b' (кто сдался), id, n, t, b }. Лежит на полке человека: js/progress.js
+const shelves = new Shelves(store);
 // effects: 'full' — разрушение есть, 'off' — нет, 'calm' — есть, но спокойное: так при «Уменьшении движения»
 const set = { effects: calm ? 'calm' : 'full', sound: 'on', music: 'off', eco: 'off', spin: 'on', kino: 'hits', tempo: 'norm', ...store.get('settings', {}) };
 if (set.effects === 'fast') { // до версии 20 было «Быстрое» разрушение. Теперь быстроту задаёт скорость; при «Уменьшении движения» 'fast' стояло само — там всё остаётся как было
@@ -24,21 +27,31 @@ if (set.effects === 'fast') { // до версии 20 было «Быстрое�
 }
 if (set.effects === 'calm' && !calm) set.effects = 'full';
 const wreck = () => (set.effects === 'calm' ? 'fast' : set.effects); // как это называет сцена
+// свои настройки — у каждого человека (полки) свои, остальные — у устройства
+const mineSet = () => ({ kino: set.kino, tempo: set.tempo, spin: set.spin, wreck: set.effects === 'off' ? 'off' : 'on' });
+function readMine() {
+  const m = shelves.mine(shelves.on); if (!m) { shelves.set(shelves.on, 'mine', { t: store.get('settings', null) ? 1 : 0, ...mineSet() }); return; }
+  for (const k of ['kino', 'tempo', 'spin']) if (m[k]) set[k] = m[k];
+  if (m.wreck === 'off') set.effects = 'off'; else if (m.wreck && set.effects === 'off') set.effects = calm ? 'calm' : 'full';
+}
+function keepSet() { // человек поменял настройку
+  store.set('settings', set); const m = shelves.mine(shelves.on) || {}, n = mineSet();
+  if (Object.keys(n).some((k) => n[k] !== m[k])) { shelves.set(shelves.on, 'mine', { t: Date.now(), ...n }); cloud.touch(); }
+}
+readMine();
 const TEMPO = { slow: .7, norm: 1, fast: 1.8 }; // скорость ходов и боёв
 let game = null, chess = new Chess(), gen = 0, sel = null, thinking = false, playing = false, splash = !window.appUpdated, stage = null, pending = null;
 const sound = new Sound(), engine = new Engine();
 function hear() { sound.on = set.sound === 'on'; sound.music = set.music === 'on'; sound.calm = set.eco === 'on'; } // звуки и музыка — порознь; в экономном режиме факелы молчат
 hear();
 
-function load() {
-  const g = store.get('game', null);
-  if (!g || !Array.isArray(g.moves)) return null;
-  const c = new Chess(), ok = [];
-  for (const u of g.moves) { try { c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); ok.push(u); } catch (e) { break; } } // испорченный хвост отбрасываем, начало партии цело
-  chess = c;
-  return { v: 1, mode: g.mode === 'friend' ? 'friend' : 'bot', bot: botById(g.bot).id, me: g.me === 'b' ? 'b' : 'w', moves: ok, over: ok.length === g.moves.length && (g.over === 'w' || g.over === 'b') ? g.over : null, counted: !!g.counted };
+const blank = () => ({ v: 1, mode: 'bot', bot: 'fitil', me: 'w', moves: [], over: null, counted: false, id: '', n: {}, t: 0, b: 0 });
+let kept = ''; const mark = () => JSON.stringify([game.id, game.moves, game.over]);
+function load() { const r = shelves.game(shelves.on); chess = r ? r.chess : new Chess(); game = r ? r.game : blank(); kept = mark(); return !!r; }
+function save() { // партия поменялась: счётчик этого устройства — чтобы облако знало, чья запись новее
+  const k = mark(); if (k !== kept) { kept = k; const d = shelves.dev(); if (!game.id) game.id = newId(); game.n = { ...game.n, [d]: (game.n[d] || 0) + 1 }; game.t = Date.now(); if (!game.b) game.b = game.t; }
+  shelves.set(shelves.on, 'game', game); cloud.touch();
 }
-const save = () => store.set('game', game);
 const bot = () => botById(game.bot);
 const mine = () => (game.mode === 'friend' ? chess.turn() : game.me);
 const over = () => !!game.over || chess.isGameOver();
@@ -54,13 +67,13 @@ function taken(by) { // сколько фигур не хватает у соп�
 }
 function material() { let s = 0; for (const r of chess.board()) for (const p of r) if (p && p.type !== 'k') s += (p.color === 'w' ? 1 : -1) * VAL[p.type]; return s; }
 function result() {
-  if (game.over) return { win: other(game.over), why: game.mode === 'friend' ? `${NAME[game.over]} сдались.` : 'Вы сдались.' };
-  if (chess.isCheckmate()) return { win: other(chess.turn()), why: 'Мат: король под ударом, и спасения нет.' };
-  if (chess.isStalemate()) return { win: null, why: 'Пат: шаха нет, но ходить нечем.' };
-  if (chess.isInsufficientMaterial()) return { win: null, why: 'Мата уже не поставить: не хватает фигур.' };
-  if (chess.isThreefoldRepetition()) return { win: null, why: 'Одна и та же позиция повторилась трижды.' };
-  if (chess.isDrawByFiftyMoves()) return { win: null, why: 'Пятьдесят ходов без взятий и ходов пешками.' };
-  return { win: null, why: 'Ничья.' };
+  if (game.over) return { win: other(game.over), key: 'resign', why: game.mode === 'friend' ? `${NAME[game.over]} сдались.` : 'Вы сдались.' };
+  if (chess.isCheckmate()) return { win: other(chess.turn()), key: 'mate', why: 'Мат: король под ударом, и спасения нет.' };
+  if (chess.isStalemate()) return { win: null, key: 'stale', why: 'Пат: шаха нет, но ходить нечем.' };
+  if (chess.isInsufficientMaterial()) return { win: null, key: 'few', why: 'Мата уже не поставить: не хватает фигур.' };
+  if (chess.isThreefoldRepetition()) return { win: null, key: 'three', why: 'Одна и та же позиция повторилась трижды.' };
+  if (chess.isDrawByFiftyMoves()) return { win: null, key: 'fifty', why: 'Пятьдесят ходов без взятий и ходов пешками.' };
+  return { win: null, key: 'draw', why: 'Ничья.' };
 }
 const won = (r) => (r.win === null ? 'Ничья' : game.mode === 'friend' ? `Победили ${NAME[r.win].toLowerCase()}` : r.win === game.me ? 'Вы победили!' : `${bot().name} побеждает`);
 
@@ -204,18 +217,22 @@ function undo() {
 function newGame(mode, id, side) {
   reset();
   const me = side === 'r' ? (Math.random() < .5 ? 'w' : 'b') : side;
-  chess = new Chess(); game = { v: 1, mode, bot: id, me: mode === 'friend' ? 'w' : me, moves: [], over: null, counted: false }; save();
+  chess = new Chess(); game = { v: 1, mode, bot: id, me: mode === 'friend' ? 'w' : me, moves: [], over: null, counted: false, id: newId(), n: game.n, t: 0, b: 0 }; save(); // счётчики общие с прежней партией: новая её сменяет
   store.set('pick', { mode, bot: id, side });
   if (stage) { stage.setPosition(boardMap(), set.effects === 'off'); stage.look({ az: seat(game.me === 'w'), zoom: eye ? eye.zoom : 1, sec: 1.1 }); }
   render(); say('start');
   wakeBot();
 }
 
+// Законченная партия: i — номер, b и e — начало и конец, m — с кем, f — соперник и l — его сила [глубина, разброс, доля зевков, мс на ход], a — версия приложения,
+// c — сторона человека, r — кто победил ('' — ничья), y — почему закончилась (key в result), h — ходы. Начальная позиция обычная; будет другая — поле z
+function rec(r) {
+  const o = { i: game.id, b: game.b, e: Date.now(), m: game.mode, f: game.bot, c: game.me, r: r.win || '', y: r.key, h: game.moves.join(' '), a: +document.querySelector('meta[name="app-version"]').content };
+  if (game.mode === 'bot') o.l = [bot().depth, bot().noise, bot().miss, bot().ms || 0]; return o;
+}
 async function finish() {
   const r = result(), g = gen;
-  if (game.mode === 'bot' && !game.counted) { // счёт с каждым ботом: победы, ничьи, поражения
-    const s = store.get('score', {}), k = s[game.bot] || [0, 0, 0]; k[r.win === null ? 1 : r.win === game.me ? 0 : 2]++; s[game.bot] = k; store.set('score', s); game.counted = true; save();
-  }
+  if (!game.counted) { shelves.record(shelves.on, rec(r)); game.counted = true; save(); }
   let told = false; const say = () => { if (!told && g === gen) { told = true; call(chess.isCheckmate() ? 'Мат' : r.win ? 'Партия окончена' : 'Ничья', 1900); sound.play(chess.isCheckmate() ? 'mate' : 'end'); } };
   render(); if (stage && r.win) { const k = chess.board().flat().find((p) => p && p.type === 'k' && p.color !== r.win); if (k) await stage.fall(k.square, chess.isCheckmate() ? danger().by : null, say); say(); } else { say(); await new Promise((q) => setTimeout(q, 900)); }
   await figs.shut; if (g === gen) showEnd();
@@ -238,7 +255,7 @@ let pick = { mode: 'bot', bot: 'fitil', side: 'w', ...store.get('pick', {}) };
 let asked = false; // окно новой партии уже показывали
 function openNew() {
   asked = true;
-  const score = store.get('score', {});
+  const score = scoreOf(shelves.past(shelves.on));
   const row = (id, face, name, title, about) => `<button type="button" class="foe" data-id="${id}" aria-pressed="${id === (pick.mode === 'friend' ? 'friend' : pick.bot)}"><span class="face b">${svg(face)}</span><span><b>${name} <em>· ${title}</em></b><small>${about}</small></span></button>`;
   $('#foes').innerHTML = BOTS.map((b) => row(b.id, FACE[b.id], b.name, b.level, b.about + (score[b.id] ? ` Счёт: ${score[b.id][0]} побед, ${score[b.id][1]} ничьих, ${score[b.id][2]} поражений.` : ''))).join('') + row('friend', 'queen', 'Вдвоём', 'одно устройство', 'По очереди, доска поворачивается.');
   $('#foes').onclick = (e) => { const b = e.target.closest('.foe'); if (!b) return; pick = b.dataset.id === 'friend' ? { ...pick, mode: 'friend' } : { ...pick, mode: 'bot', bot: b.dataset.id }; $('#foes').querySelectorAll('.foe').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); $('#sideBox').classList.toggle('hid', pick.mode === 'friend'); };
@@ -276,8 +293,11 @@ $('#openSet').onclick = () => {
 };
 $('#more').ontoggle = () => { if ($('#more').open) $('#more').scrollIntoView({ block: 'start' }); };
 $('#openAbout').onclick = () => { $('#dlgSet').close(); open_('#dlgAbout'); };
-document.querySelectorAll('[data-set]').forEach((b) => seg(b, set[b.dataset.set], (v) => { set[b.dataset.set] = v; store.set('settings', set); apply(); }));
-seg($('#smash'), set.effects === 'off' ? 'off' : 'on', (v) => { set.effects = v === 'off' ? 'off' : calm ? 'calm' : 'full'; store.set('settings', set); apply(); });
+function drawSet() {
+  document.querySelectorAll('[data-set]').forEach((b) => seg(b, set[b.dataset.set], (v) => { set[b.dataset.set] = v; keepSet(); apply(); }));
+  seg($('#smash'), set.effects === 'off' ? 'off' : 'on', (v) => { set.effects = v === 'off' ? 'off' : calm ? 'calm' : 'full'; keepSet(); apply(); });
+}
+drawSet();
 function kinoHint() { $('#kinoHint').textContent = calm ? 'На устройстве включено «Уменьшение движения» — кино не показывается.' : set.effects === 'off' ? 'Без разрушения кино не показывается.' : ''; }
 kinoHint();
 function apply() {
@@ -287,6 +307,38 @@ function apply() {
 }
 for (const e of ['pointerup', 'click', 'keydown']) document.addEventListener(e, () => { if (!sound.ctx || sound.ctx.state !== 'running') sound.unlock(); }, true); // любое первое касание, не только доски
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sound.sleep(); else { if (sound.ctx) sound.unlock(); if (stage) { stage.last = 0; stage.wake(); } } });
+
+// ---------- облако и полки ----------
+let other_ = null, asking = '', passed = '', whichTm = 0, stale = false; // other_ — партия с другого устройства, которая разошлась с этой: выбирает человек; passed — закрыл вопрос, не ответив: до следующего запуска о той же не спрашиваем
+const viewing = () => !!(figs.v && figs.v.on), free = () => !splash && !playing && !thinking && !viewing() && !(stage && stage.moving), keyOf = (g) => JSON.stringify([g.id, g.n]);
+// stale — партия поменялась, пока на сцене заставка или просмотр фигур: доску расставим после них
+const settleBoard = () => { if (stale && stage) { stale = false; place(); stage.az = home_(); stage.wake(); } };
+const home_ = () => seat(game.me === 'w' && (game.mode !== 'friend' || chess.turn() === 'w' || set.spin !== 'on'));
+function reload() { // партия и настройки с открытой полки — на экран
+  const was = JSON.stringify([game.moves, game.over, game.mode, game.bot, game.me]); reset(); load(); readMine(); store.set('settings', set); drawSet(); apply();
+  const same = was === JSON.stringify([game.moves, game.over, game.mode, game.bot, game.me]);
+  if (!same) { stale = true; if (!splash && !viewing()) settleBoard(); }
+  render(); return !same;
+}
+const cloud = new Cloud(shelves, {
+  busy: () => !free(),
+  fresh: (id) => { if (id === shelves.on && reload()) { if ($('#dlgEnd').open) $('#dlgEnd').close(); if (!splash) toast('Партия с другого устройства', 2600); } if (id === shelves.on && !splash && !over()) wakeBot(); },
+  ask: (id, g) => { if (id !== shelves.on) return; other_ = g && keyOf(g) !== passed ? g : null; if ($('#dlgWhich').open && (!other_ || keyOf(g) !== asking)) $('#dlgWhich').close(); }, // пока вопрос висел, партия там поменялась — спросим заново
+  open: (id, first) => { reset(); if (first) first(); other_ = null; shelves.open(id); reload(); if (!over()) wakeBot(); },
+  changed: () => which()
+});
+$('#openCloud').onclick = () => { $('#dlgSet').close(); cloud.window(); open_('#dlgCloud'); };
+const when = (t) => (t ? new Date(t).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '');
+function which() { // спросить, когда человеку не мешаем: доска стоит, окон нет; занято — заглянем позже
+  clearTimeout(whichTm); if (!other_) return;
+  if (!free() || document.hidden || document.querySelector('dialog[open]')) { whichTm = setTimeout(which, 700); return; }
+  const there = other_, here = game, card = (g, t) => `<div class="face ${other(g.me)}">${svg(g.mode === 'friend' ? 'king' : FACE[g.bot])}</div><div><b>${t}</b><small>${g.mode === 'friend' ? 'Партия вдвоём' : botById(g.bot).name}. Ходов: ${Math.ceil(g.moves.length / 2)}.${g.t ? ` ${when(g.t)}` : ''}</small></div>`;
+  const pickG = (g, o) => { other_ = null; $('#dlgWhich').close(); shelves.settle(shelves.on, g, o); reload(); cloud.touch(); if (!over()) wakeBot(); };
+  for (const [k, g, o, t] of [['here', here, there, 'Которая открыта здесь'], ['there', there, here, 'С другого устройства']]) { const b = $(`#dlgWhich [data-g=${k}]`); b.innerHTML = card(g, t); b.onclick = () => pickG(g, o); }
+  asking = keyOf(there); open_('#dlgWhich');
+}
+$('#dlgWhich').addEventListener('close', () => { if (other_ && keyOf(other_) === asking) { passed = asking; other_ = null; } }); // закрыли, не выбрав: здесь остаётся своя, в облаке — та
+cloud.row();
 
 // ---------- просмотр фигур ----------
 // Партия под ним стоит как была: начатый ход доигрывается до открытия, соперник ходит после закрытия (figs.shut)
@@ -314,7 +366,7 @@ async function openFigs(v) {
 }
 function closeFigs() {
   if (!figs.v || !figs.v.on) return;
-  figs.v.close(); document.body.classList.remove('figs'); layout(); render(); const r = figs.done; figs.done = null; r();
+  figs.v.close(); document.body.classList.remove('figs'); settleBoard(); layout(); render(); const r = figs.done; figs.done = null; r();
 }
 $('#figRow').onclick = (e) => { const b = e.target.closest('[data-k]'); if (b) { sound.play('tap'); figShow(b.dataset.k, figs.side); } };
 $('#figClose').onclick = closeFigs;
@@ -329,8 +381,7 @@ M.restore = (s) => {
   if (s && s.view) { if (stage) { stage.setView(s.view); render(); } else pending = s.view; } };
 
 // ---------- запуск ----------
-const first = !store.get('game', null);
-game = load() || { v: 1, mode: 'bot', bot: 'fitil', me: 'w', moves: [], over: null, counted: false };
+const first = !load();
 render(); M.opened();
 
 async function opening(intro) {
@@ -347,7 +398,12 @@ async function replay(name, hold) {
   await opening(intro); splash = false;
 }
 
+function place() { // расставить фигуры сразу, без движения; после мата побеждённого короля на доске нет
+  stage.setPosition(boardMap(), true);
+  if (over() && result().win && chess.isCheckmate()) { const k = chess.board().flat().find((p) => p && p.type === 'k' && p.color === chess.turn()); if (k) stage.remove(k.square); }
+}
 async function begin() {
+  const synced = cloud.start(); // с кодом — сверяемся с облаком, пока открывается зал
   if (window.__noHall) { splash = false; $('#splash').remove(); return; } // проверкам обновления зал не нужен
   let s, intro = null;
   try {
@@ -362,8 +418,7 @@ async function begin() {
   }
   if (sound.wanted) sound.load();
   stage = s; window.addEventListener('resize', () => { s.resize(); layout(); figRoom(); });
-  s.setPosition(boardMap(), true); s.az = seat(game.me === 'w' && (game.mode !== 'friend' || chess.turn() === 'w' || set.spin !== 'on')); s.onView = keepView;
-  if (over() && result().win && chess.isCheckmate()) { const k = chess.board().flat().find((p) => p && p.type === 'k' && p.color === chess.turn()); if (k) s.remove(k.square); }
+  stale = false; place(); s.az = home_(); s.onView = keepView;
   render(); layout(); s.pol = store.get('top', false) ? .02 : s.home; if (eye) s.setView({ az: s.az, pol: eye.pol, zoom: eye.zoom });
   if (pending) s.setView(pending);
   s.step(0); s.touch();
@@ -372,11 +427,12 @@ async function begin() {
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     $('#splash').classList.add('go'); setTimeout(() => $('#splash').remove(), 800);
   }
-  splash = false; render(); if (figs.wait) { openFigs(figs.wait); figs.wait = null; }
+  splash = false; settleBoard(); render(); if (figs.wait) { openFigs(figs.wait); figs.wait = null; }
   if (first && !game.moves.length) { // первый запуск: предложить партию, но не поверх того, что человек успел открыть сам
     for (;;) { await figs.shut; const d = document.querySelector('dialog[open]'); if (!d) break; await new Promise((r) => d.addEventListener('close', r, { once: true })); }
     if (!asked && !game.moves.length) openNew();
-  } else if (!over()) wakeBot();
+  } else if (!over()) { if (cloud.now.on()) await Promise.race([synced, new Promise((r) => setTimeout(r, 2500))]); if (free() && !over()) wakeBot(); } // соперник ответит после сверки: вдруг партию уже продолжили на другом устройстве
+  which();
 }
-window.__app = { figs, openFigs, closeFigs, get stage() { return stage; }, get game() { return game; }, get chess() { return chess; }, get idle() { return !!stage && !splash && !playing && !thinking && !stage.moving; }, go, onPick, engine, sound, newGame, undo, replay };
+window.__app = { shelves, cloud, score: () => scoreOf(shelves.past(shelves.on)), get set() { return set; }, figs, openFigs, closeFigs, get stage() { return stage; }, get game() { return game; }, get chess() { return chess; }, get idle() { return !!stage && !splash && !playing && !thinking && !stage.moving; }, go, onPick, engine, sound, newGame, undo, replay };
 begin();
