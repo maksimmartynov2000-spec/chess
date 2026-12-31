@@ -237,7 +237,7 @@ function stone2(side, normal, data) {
 
 // Излом — тот же камень внутри, колотый: крупные вогнутые сколы, каждый со своим наклоном и чуть своим тоном, между ними острые рёбра; на них — сколы помельче и едва видное зерно.
 // Наклон считается от середины ближайшего скола, поэтому свет переливается по нему плавно. У кромки (rim) камень побит и светлее. crumb — крошка: рисунок тот же, цвет у каждой крупинки свой
-const BREAK = { w: 0xcfbd9b, b: 0x5a636f };
+const BREAK = { w: 0xcfbd9b, b: 0x535c68 };
 export function raw(side, crumb) {
   const m = new T.MeshStandardMaterial({ color: crumb ? 0xffffff : BREAK[side], roughness: .92, metalness: 0, flatShading: !crumb, envMapIntensity: .5 }), k = crumb ? '3.2' : '1.';
   m.onBeforeCompile = (s) => {
@@ -251,13 +251,13 @@ export function raw(side, crumb) {
       vec3 fell(vec3 n, vec3 g){ g = normalMatrix * g; return normalize(n - (g - n * dot(g, n))); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 w3 = abs(cross(dFdx(vObj), dFdy(vObj))) + 1e-12; w3 /= max(w3.x, max(w3.y, w3.z)); w3 *= w3; w3 *= w3; w3 /= w3.x + w3.y + w3.z;   // карта ложится с трёх сторон: на косой грани не тянется
-        vec3 gx = texture2D(tGrain, vObj.zy * 3.4).rgb - .5, gy = texture2D(tGrain, vObj.xz * 3.4).rgb - .5, gz = texture2D(tGrain, vObj.xy * 3.4).rgb - .5;
+        vec3 gx = texture2D(tGrain, vObj.zy * 5.6).rgb - .5, gy = texture2D(tGrain, vObj.xz * 5.6).rgb - .5, gz = texture2D(tGrain, vObj.xy * 5.6).rgb - .5;
         float gt = dot(w3, vec3(gx.b, gy.b, gz.b)), px = length(fwidth(vObj)) * ${k}, near = uFine * (1. - smoothstep(.012, .035, px)); vec3 gn = w3.x * vec3(0., gx.g, gx.r) + w3.y * vec3(gy.r, 0., gy.g) + w3.z * vec3(gz.rg, 0.);
-        vec3 op = vObj * ${k}; op += .010 * sin(op.yzx * 43.) + .005 * sin(op.zxy * 101.); vec4 A = scallop(op * 8., 34.), B = near > 0. ? scallop(op * 21. + 5., 16.) : vec4(0., 0., 0., .5);
-        float edge = min(vRim.x, min(vRim.y, vRim.z)), rimK = (1. - smoothstep(.003, .012 + .014 * B.w + .02 * gt, edge)) * smoothstep(.0, .012, .03 - px);
-        diffuseColor.rgb *= (.80 + .34 * A.w + .12 * (B.w - .5) * near) * (1. + .30 * gt);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.7 + .04, rimK * .75);`)
-      .replace('#include <normal_fragment_maps>', 'normal = fell(normal, A.xyz * .70 + B.xyz * .30 * near + gn * .42); normal = normalize(mix(normal, normalize(normal + vec3(0., .25, .25)), rimK * .5));');
+        vec3 op = vObj * ${k}; op += .010 * sin(op.yzx * 43.) + .005 * sin(op.zxy * 101.); vec4 A = scallop(op * 7., 26.), B = near > 0. ? scallop(op * 27. + 5., 11.) : vec4(0., 0., 0., .5);
+        float edge = min(vRim.x, min(vRim.y, vRim.z)), rimK = (1. - smoothstep(.004, .012 + .022 * B.w + .03 * gt, edge)) * smoothstep(.0, .012, .03 - px);
+        diffuseColor.rgb *= (.76 + .36 * A.w + .34 * (B.w - .5) * near) * (1. + 1.35 * gt);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.8 + .05, rimK * .85);`)
+      .replace('#include <normal_fragment_maps>', 'normal = fell(normal, A.xyz * .62 + B.xyz * .62 * near + gn * 1.9); normal = normalize(mix(normal, normalize(normal + vec3(0., .25, .25)), rimK * .5));');
   };
   m.customProgramCacheKey = () => crumb ? 'crumb' : 'raw';
   return m;

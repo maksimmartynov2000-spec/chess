@@ -283,7 +283,7 @@ export function buildHall(scene, tex, renderer) {
   const beam = (pts, I) => Gl.loft([[pts[0], pts[1]], [pts[3], pts[2]]], { raw: 1, tint: COOL.map((c) => c * I), uv: (p, i, j) => [.02 + .46 * j, .02 + .96 * i] });
 
   // большое окно в торце рукава: три стрельчатых проёма и роза
-  const WIN = { a: 3, y0: 1.6, ys: 5.6, h: 3.8 }, MOON_AT = [1.80, 7.42, .56], STARS = [[-2.15, 5.15, .05], [-1.45, 3.7, .034], [.42, 4.35, .042], [2.3, 5.2, .036], [-1.75, 7.75, .040], [1.5, 3.1, .030]];
+  const WIN = { a: 3, y0: 1.6, ys: 5.6, h: 3.8 }, MOON_AT = [1.94, 7.20, .43], STARS = [[-2.2, 5.05, .070], [-1.5, 3.6, .045], [.45, 4.5, .062], [2.35, 4.6, .050], [-1.72, 7.62, .058], [1.45, 3.2, .040]];
   const grand = (map, I) => {
     const { a, y0, ys, h } = WIN, to = map(0, 5, 30), D = -.42;
     sweep(S, map, path(a, ys, h, 10, [[y0, 0], [3.6, 0]]), [[0, 0, .9, 0, 0], [-.3, -.7, .5, 0, 0]], { to, raw: 1, tint: COOL.map((c) => c * .13 * I), ao: [.12, 1], mat: 1 });   // откосы светятся у стекла
@@ -297,8 +297,8 @@ export function buildHall(scene, tex, renderer) {
     // луна справа от розы: тот же лист стекла, поэтому свинцовая сетка видна и на ней; кольца от середины к краю
     { const [x, y, r] = MOON_AT, seas = (t, k) => 1 - .50 * Math.max(0, Math.sin(t * 2 + 1.1)) * (1 - k) - .34 * Math.max(0, Math.cos(t * 3 - .6)) * k;
       Pt.loft([.001, .45, .8, .96, 1.06].map((k) => Array.from({ length: 24 }, (_, i) => { const t = i * Math.PI / 12; return map(x + r * k * Math.cos(t), y + r * k * Math.sin(t), -.69); })),
-        { closed: true, raw: 1, tint: [.60, .62, .78], to: map(x, y, 30), ao: (i, j) => [1, .96, .92, .72, .12][i] * seas(j * Math.PI / 12, [0, .45, .8, 1, 1][i]), uv: (p, i, j) => { const k = [.001, .45, .8, .96, 1.06][i], t = j * Math.PI / 12, q = (y + r * k * Math.sin(t)) / 1.6; return [(x + r * k * Math.cos(t)) / 3.2, .52 + .46 * Math.abs(((q % 2) + 2) % 2 - 1)]; } });
-      halo(map, x, y, r * 5.6, r * 5.6, -.38, .17);
+        { closed: true, raw: 1, tint: [1.35, 1.44, 1.62], to: map(x, y, 30), ao: (i, j) => [1, .96, .92, .72, .12][i] * seas(j * Math.PI / 12, [0, .45, .8, 1, 1][i]), uv: (p, i, j) => { const k = [.001, .45, .8, .96, 1.06][i], t = j * Math.PI / 12, q = (y + r * k * Math.sin(t)) / 1.6; return [(x + r * k * Math.cos(t)) / 3.2, .52 + .46 * Math.abs(((q % 2) + 2) % 2 - 1)]; } });
+      halo(map, x, y, r * 6.4, r * 6.4, -.38, .24);
       for (const [u, v, q] of STARS) Pt.loft([.001, 1].map((k) => Array.from({ length: 5 }, (_, i) => map(u + q * k * Math.cos(i * 1.2566), v + q * k * Math.sin(i * 1.2566), -.69))), { closed: true, raw: 1, tint: [2.2, 2.4, 2.9], to: map(u, v, 30), ao: (i) => i ? .1 : 1, uv: () => [.40, .70] }); }
     halo(map, 0, 5.8, 7.5, 7, .5, .05 * I);
   };
