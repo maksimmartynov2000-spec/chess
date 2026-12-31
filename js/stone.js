@@ -73,17 +73,18 @@ float vn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
 
 // Лунный свет на доске — сквозь высокие окна: два стрельчатых пятна с тенью переплёта посередине. pool — сколько света в точке доски, 0…1.
 // Для статуи точка — та, куда упал бы на доску тот же луч (POOL_AT). KEY — откуда светит луна; тот же вектор стоит у key в js/hall.js
-export const KEY = [-8, 11, 2];
+export const KEY = [-8, 11, .6];
 export const POOL = `
 #define POOL_AT(p) (p.xz + vec2(${(-KEY[0] / KEY[1]).toFixed(4)}, ${(-KEY[2] / KEY[1]).toFixed(4)}) * p.y)
-float pool(vec2 q){ float z = abs(q.y + q.x * ${(-KEY[2] / KEY[0]).toFixed(3)} * -1.), d = abs(z - 2.45), tip = 5.1 - d * d * .62 - q.x;
+float pool(vec2 q){ float z = abs(q.y - q.x * (${(KEY[2] / KEY[0]).toFixed(3)})), d = abs(z - 2.45), tip = 5.1 - d * d * .62 - q.x;
   return smoothstep(-.35, .55, min(2.25 - d, tip)) * mix(.62, 1., smoothstep(.02, .30, d)); }`;
 const KEY3 = `vec3(${new T.Vector3(...KEY).normalize().toArray().map((x) => x.toFixed(4)).join(', ')})`;
 // Каждая статуя чуть своя: рост отличается на доли процента, по нему же шейдер узнаёт, какая она, — отсюда свои прожилки, сколы и оттенок.
 // Отдельных материалов и лишних вызовов это не требует
 const OWN = .008; export const own = (k) => 1 + ((k * .618034 + .13) % 1 - .5) * OWN;
 
-export const shared = { pool: { value: 1 }, fire: { value: 1 }, fireDir: { value: new T.Vector3(.85, .25, -.45).normalize() }, grain: { value: null } };
+// fine — тонкая отделка камня (прожилки, сколы, поры); на слабом устройстве и в экономном режиме выключена
+export const shared = { pool: { value: 1 }, fine: { value: 1 }, fire: { value: 1 }, fireDir: { value: new T.Vector3(.85, .25, -.45).normalize() }, grain: { value: null } };
 
 function stone(side, normal, data) {
   const c = SIDES[side];
@@ -127,8 +128,8 @@ function stone(side, normal, data) {
 // насквозь, а не наклеены; на рёбрах сколы, в углублениях пыль, на выпуклом — потёртая полировка; бронза приглушённая, на рёбрах стёрта до камня.
 // vein — цвет прожилок, vk — их сила, thin — насколько камень просвечивает (белый — чуть-чуть, теплом в полутени)
 const SIDES2 = {
-  w: { stone: 0xc8ab7a, deep: 0x49311a, dust: 0xb9a680, edge: 0xffeccb, gild: 0xb27a30, vein: 0x6e4a28, vk: .62, thin: .30, metal: 0, rough: .70, rim: 0xff9a45, rimK: .24, env: .5, eye: 0xff8a26 },
-  b: { stone: 0x4e5d74, deep: 0x080c15, dust: 0x66717f, edge: 0xc8d6e8, gild: 0x9a652c, vein: 0xa9bcd4, vk: .34, thin: 0, metal: .05, rough: .56, rim: 0xff7a2c, rimK: .5, env: .9, eye: 0x3fa4ff },
+  w: { stone: 0xd0b88e, deep: 0x4a3520, dust: 0xbfae8c, edge: 0xffefd4, gild: 0xb27a30, vein: 0x665040, vk: .60, thin: .30, metal: 0, rough: .70, rim: 0xff9a45, rimK: .24, env: .5, eye: 0xff8a26 },
+  b: { stone: 0x525d6d, deep: 0x090c13, dust: 0x687079, edge: 0xc6d1de, gild: 0x9a652c, vein: 0xabb8c8, vk: .34, thin: 0, metal: .05, rough: .56, rim: 0xff7a2c, rimK: .5, env: .9, eye: 0x3fa4ff },
 };
 
 function stone2(side, normal, data) {
@@ -136,7 +137,7 @@ function stone2(side, normal, data) {
   const m = new T.MeshStandardMaterial({ color: 0xffffff, normalMap: normal, normalMapType: T.ObjectSpaceNormalMap, roughness: c.rough, metalness: c.metal, envMapIntensity: c.env });
   const u = {
     tData: { value: data }, cStone: { value: new T.Color(c.stone) }, cDeep: { value: new T.Color(c.deep) }, cDust: { value: new T.Color(c.dust) }, cEdge: { value: new T.Color(c.edge) }, cVein: { value: new T.Color(c.vein) }, uVein: { value: c.vk }, uThin: { value: c.thin },
-    cGild: { value: new T.Color(c.gild) }, cRim: { value: new T.Color(c.rim) }, uRim: { value: c.rimK }, uFire: shared.fire, uFireDir: shared.fireDir, uGlow: { value: 0 }, tGrain: shared.grain, uPool: shared.pool,
+    cGild: { value: new T.Color(c.gild) }, cRim: { value: new T.Color(c.rim) }, uRim: { value: c.rimK }, uFire: shared.fire, uFireDir: shared.fireDir, uGlow: { value: 0 }, tGrain: shared.grain, uPool: shared.pool, uFine: shared.fine,
     uLive: { value: 0 }, uAng: { value: Array(8).fill(0) }, uJoint: { value: Array.from({ length: 8 }, () => new T.Vector3()) }, uAxis: { value: new Float32Array(32) }, // подвижные части: углы, места и оси суставов
     uEyes: { value: 0 }, uEye: { value: new Float32Array(16).fill(-9) }, uSlit: { value: [1, 1, 1, 1] }, cEye: { value: new T.Color(c.eye) }, // глаза: яркость, места и радиусы, во сколько раз сплющены, цвет
   };
@@ -157,7 +158,7 @@ function stone2(side, normal, data) {
         float own = length(modelMatrix[0].xyz); vOwn.x = abs(own - 1.) > ${(OWN * .6).toFixed(4)} ? .5 : (own - 1.) / ${OWN.toFixed(4)} + .5; // обломок, исчезая, уменьшается — его это не касается
         vec3 wp = (modelMatrix * vec4(transformed, 1.)).xyz; vOwn.y = mix(1., mix(.52, 1.14, pool(POOL_AT(wp))), uPool);`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vObj; varying vec4 vTurn; varying vec2 vOwn; uniform sampler2D tData, tGrain; uniform vec3 cStone, cDeep, cDust, cEdge, cGild, cRim, cEye, cVein, uFireDir; uniform vec4 uEye[4]; uniform float uRim, uFire, uGlow, uEyes, uSlit[4], uVein, uThin;\n${NOISE}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vObj; varying vec4 vTurn; varying vec2 vOwn; uniform sampler2D tData, tGrain; uniform vec3 cStone, cDeep, cDust, cEdge, cGild, cRim, cEye, cVein, uFireDir; uniform vec4 uEye[4]; uniform float uRim, uFire, uGlow, uEyes, uSlit[4], uVein, uThin, uFine;\n${NOISE}`)
       .replace('#include <color_fragment>', `
         vec3 dm = texture2D(tData, vNormalMapUv).rgb;
         float cav = dm.r, bronze = smoothstep(.16, .7, dm.g), bright = smoothstep(.86, .97, dm.g), edge = smoothstep(.57, .88, dm.b), pit = 1. - smoothstep(.18, .46, dm.b);
@@ -169,10 +170,13 @@ function stone2(side, normal, data) {
         vec3 gn = (gw.x * vec3(0., gx.g, gx.r) + gw.y * vec3(gy.r, 0., gy.g) + gw.z * vec3(gz.r, gz.g, 0.)) * ga;
         vec3 op = vObj + vOwn.x * vec3(17.3, 9.1, 13.7);   // у каждой статуи свой кусок породы
         float n1 = vn(op * 9.), n2 = saturate(.5 + gt), n3 = vn(op * 2.3);
-        // прожилки: крупная и мелкая сетка; на коже слабее, а местами пропадают вовсе
-        float v0 = dot(op, vec3(1.15, 1.75, .85)) + n3 * 1.5 + n1 * .22, v1 = dot(op, vec3(-2.1, 1.3, 2.6)) + n3 * 1.1 + n1 * .30;
-        float vein = max(1. - smoothstep(.0, .035 + .05 * n1, abs(fract(v0) - .5)), (.65 - .65 * smoothstep(.0, .04, abs(fract(v1) - .5))) * smoothstep(.45, .7, n3)) * (1. - .7 * skin);
-        float pore = smoothstep(.13, .30, -gt) * (1. - skin), chip = smoothstep(.12, .6, edge) * smoothstep(.56, .70, n1 + gt * .8) * (1. - skin), worn = edge * smoothstep(.40, .62, n1);
+        // прожилки: крупная и мелкая сетка; на коже слабее, а местами пропадают вовсе. Поры, сколы на рёбрах, стёртая бронза — из того же шума и зерна
+        float vein = 0., pore = 0., chip = 0., worn = 0.;
+        if (uFine > 0.) {
+          float v0 = dot(op, vec3(1.15, 1.75, .85)) + n3 * 1.5 + n1 * .22, v1 = dot(op, vec3(-2.1, 1.3, 2.6)) + n3 * 1.1 + n1 * .30, bare = 1. - skin;
+          vein = max(1. - smoothstep(.0, .035 + .05 * n1, abs(fract(v0) - .5)), (.65 - .65 * smoothstep(.0, .04, abs(fract(v1) - .5))) * smoothstep(.45, .7, n3)) * (.3 + .7 * bare);
+          pore = smoothstep(.13, .30, -gt) * bare; chip = smoothstep(.12, .6, edge) * smoothstep(.56, .70, n1 + gt * .8) * bare; worn = edge * smoothstep(.40, .62, n1);
+        }
         vec3 st = cStone * (.78 + .22 * n1 + .10 * n2) * (.80 + .36 * n3) * (.93 + .14 * vOwn.x);
         st = mix(st, cVein * (.8 + .4 * n2), vein * uVein);
         st = mix(cDeep, st, smoothstep(0., .78, cav));

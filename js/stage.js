@@ -102,7 +102,7 @@ export class Stage {
     r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap; r.shadowMap.autoUpdate = false;
     r.info.autoReset = false;
     this.scene = new T.Scene();
-    this.fogColor = new T.Color(0x070d1c);
+    this.fogColor = new T.Color(0x0a1326);
     this.scene.background = this.fogColor;
     this.scene.fog = new T.FogExp2(this.fogColor, .010);
     this.camera = new T.PerspectiveCamera(FOV_HALL, 1, .5, 140);
@@ -146,8 +146,8 @@ export class Stage {
       check: mk((x, n) => { const g = x.createRadialGradient(n / 2, n / 2, n * .1, n / 2, n / 2, n * .5); g.addColorStop(0, 'rgba(255,60,30,.95)'); g.addColorStop(.6, 'rgba(230,40,20,.6)'); g.addColorStop(1, 'rgba(200,20,10,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); }, 1),
     };
     this.marks = new T.Group(); this.scene.add(this.marks);
-    // тёмное пятно под каждым постаментом
-    this.blobs = new T.InstancedMesh(new T.PlaneGeometry(1.16, 1.16).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: canvasTex(64, (x, n) => { const g = x.createRadialGradient(n / 2, n / 2, n * .22, n / 2, n / 2, n * .5); g.addColorStop(0, 'rgba(0,2,8,.85)'); g.addColorStop(.4, 'rgba(0,2,8,.45)'); g.addColorStop(1, 'rgba(0,2,8,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); }), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 120);
+    // тень в месте касания: у самого края постамента плита почти чёрная, дальше быстро светлеет
+    this.blobs = new T.InstancedMesh(new T.PlaneGeometry(1.36, 1.36).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: canvasTex(128, (x, n) => { const g = x.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n * .5); for (const [o, a] of [[0, .92], [.50, .92], [.57, .74], [.65, .44], [.75, .22], [.87, .07], [1, 0]]) g.addColorStop(o, `rgba(2,3,8,${a})`); x.fillStyle = g; x.fillRect(0, 0, n, n); }), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 120);
     this.blobs.frustumCulled = false; this.blobs.renderOrder = -1; this.scene.add(this.blobs);
   }
 
@@ -818,10 +818,11 @@ export class Stage {
 
   setEco(on) {
     this.eco = !!on; this.lean = false; this.pacing = []; this.shadowSize();
-    this.hall.shafts.visible = !on; this.scale = 1; this.resize();
+    this.scale = 1; this.resize();
   }
 
   shadowSize() {
+    const plain = this.eco || this.lean; this.hall.shafts.visible = this.hall.dust.visible = !plain; shared.fine.value = plain ? 0 : 1; // слабое устройство и экономный режим: без лучей, пыли и мелкой отделки камня
     const s = this.hall.key.shadow, n = !this.show && (this.eco || this.lean) ? 1024 : 2048;
     if (s.mapSize.x !== n) { s.mapSize.set(n, n); if (s.map) { s.map.dispose(); s.map = null; } this.shadows = this.odd = true; } // odd: первый же кадр — с тенью, иначе она моргнёт
   }
