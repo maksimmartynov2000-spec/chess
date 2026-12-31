@@ -16,7 +16,14 @@ const calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)')
 
 // ---------- состояние ----------
 // Сохранение партии: { v: 1, mode: 'bot' | 'friend', bot, me, moves: ['e2e4', …], over: null | 'w' | 'b' (кто сдался) }
-const set = { effects: calm ? 'fast' : 'full', sound: 'on', music: 'off', eco: 'off', spin: 'on', kino: 'hits', tempo: 'norm', ...store.get('settings', {}) };
+// effects: 'full' — разрушение есть, 'off' — нет, 'calm' — есть, но спокойное: так при «Уменьшении движения»
+const set = { effects: calm ? 'calm' : 'full', sound: 'on', music: 'off', eco: 'off', spin: 'on', kino: 'hits', tempo: 'norm', ...store.get('settings', {}) };
+if (set.effects === 'fast') { // до версии 20 было «Быстрое» разрушение. Теперь быстроту задаёт скорость; при «Уменьшении движения» 'fast' стояло само — там всё остаётся как было
+  if (calm) set.effects = 'calm'; else { set.effects = 'full'; if (set.tempo === 'norm') set.tempo = 'fast'; }
+  store.set('settings', set);
+}
+if (set.effects === 'calm' && !calm) set.effects = 'full';
+const wreck = () => (set.effects === 'calm' ? 'fast' : set.effects); // как это называет сцена
 const TEMPO = { slow: .7, norm: 1, fast: 1.8 }; // скорость ходов и боёв
 let game = null, chess = new Chess(), gen = 0, sel = null, thinking = false, playing = false, splash = !window.appUpdated, stage = null, pending = null;
 const sound = new Sound(), engine = new Engine();
@@ -60,17 +67,16 @@ const won = (r) => (r.win === null ? 'Ничья' : game.mode === 'friend' ? `П
 function render() {
   const friend = game.mode === 'friend', me = friend ? 'w' : game.me, foe = other(me), turn = chess.turn(), end = over();
   $('#foeFace').className = 'face ' + foe; $('#foeFace').innerHTML = svg(friend ? 'king' : FACE[game.bot]);
-  $('#myFace').className = 'face ' + me; $('#myFace').innerHTML = svg('king');
   $('#foeName').textContent = friend ? NAME[foe] : bot().name;
   $('#foeInfo').textContent = !friend && thinking && !end ? 'думает…' : friend ? (turn === foe && !end ? 'сейчас их ход' : 'ждут') : bot().title;
   const check = !end && chess.isCheck();
   $('#status').textContent = end ? won(result()) : friend ? `Ход: ${NAME[turn].toLowerCase()}` + (check ? ' — шах!' : '') : turn === game.me ? (check ? 'Вам шах! Ваш ход' : 'Ваш ход') : `Ходит ${bot().name}`;
-  $('#myInfo').textContent = friend ? 'Партия вдвоём' : `Вы играете за ${me === 'w' ? 'белых' : 'чёрных'}`;
   const sum = material();
   for (const [id, c] of [['#foeWon', foe], ['#myWon', me]]) { const t = taken(c), adv = (c === 'w' ? 1 : -1) * sum; $(id).className = 'won ' + t.foe; $(id).innerHTML = t.got.map((k, i) => `<s${k === t.got[i - 1] ? '' : ' class="g"'}>${svg(LETTER[k])}</s>`).join('') + (adv > 0 ? `<i>+${adv}</i>` : ''); }
   const h = chess.history({ verbose: true }); let s = '';
   for (let i = 0; i < h.length; i += 2) s += `<span>${i / 2 + 1}.&nbsp;<b${i === h.length - 1 ? ' class="now"' : ''}>${ruSan(h[i])}</b>${h[i + 1] ? ` <b${i + 1 === h.length - 1 ? ' class="now"' : ''}>${ruSan(h[i + 1])}</b>` : ''}</span> `;
-  $('#moves').innerHTML = s.trim(); $('#moves').scrollLeft = 1e6;
+  $('#moves').innerHTML = s.trim();
+  const n = h.length - 1 >> 1; $('#myInfo').textContent = h.length ? `${n + 1}. ` + h.slice(n * 2).map(ruSan).join(' ') : friend ? 'Партия вдвоём' : `Вы играете за ${me === 'w' ? 'белых' : 'чёрных'}`;
   $('#undo').disabled = !canUndo();
   if (stage) { viewName(stage.isHome); layout(); }
   marks();
@@ -78,7 +84,7 @@ function render() {
 // Вид на доску: свой человек настраивает пальцами, игра его помнит (eye — поворот от своего места, наклон, приближение); кнопка возвращает обычный
 let eye = store.get('view', null); if (!eye || ![eye.az, eye.pol, eye.zoom].every(Number.isFinite)) eye = null;
 const seat = (white) => (white ? 0 : Math.PI) + (eye ? eye.az : 0);
-const viewName = (home) => { $('#viewTxt').textContent = home ? 'Сверху' : 'Обычный'; };
+const viewName = (home) => { $('#viewTxt').textContent = home ? 'Вид сверху' : 'Обычный вид'; };
 function keepView() {
   const v = stage.view(); eye = stage.isHome ? null : { az: v.az - Math.round(v.az / Math.PI) * Math.PI, pol: v.pol, zoom: v.zoom };
   store.set('view', eye); store.set('top', false); viewName(stage.isHome);
@@ -95,9 +101,10 @@ let callTm = 0;
 function call(t, ms = 1300) { const e = $('#call'); e.textContent = t; e.classList.add('on'); clearTimeout(callTm); callTm = setTimeout(() => e.classList.remove('on'), ms); }
 const say = (k, p = 1) => { if (game.mode === 'bot' && Math.random() < p) toast(`${bot().name}: «${bot().say[k]}»`, 2800); };
 
-function layout() {
-  const t = $('#top').getBoundingClientRect().bottom + 6, b = innerHeight - $('#bottom').getBoundingClientRect().top + 4, i = stage.inset;
-  if (Math.abs(i.top - t) > 1 || Math.abs(i.bottom - b) > 1) { stage.inset = { top: t, bottom: b, left: 0, right: 0 }; stage.wake(); }
+function layout() { // сколько места занято: сверху и снизу, а на широком экране — по бокам
+  const t = $('#top').getBoundingClientRect(), b = $('#bottom').getBoundingClientRect(), side = t.right < innerWidth / 2, i = stage.inset;
+  const n = side ? { top: 4, bottom: 4, left: t.right + 2, right: innerWidth - b.left + 2 } : { top: $('#foeFace').getBoundingClientRect().bottom + 8, bottom: innerHeight - b.top + 4, left: 0, right: 0 };
+  if (Object.keys(n).some((k) => Math.abs(i[k] - n[k]) > 1)) { stage.inset = n; stage.wake(); }
 }
 
 // ---------- ходы ----------
@@ -239,37 +246,44 @@ function openNew() {
   seg($('#side'), pick.side, (v) => { pick.side = v; }); open_('#dlgNew');
 }
 $('#start').onclick = () => { sound.unlock(); $('#dlgNew').close(); newGame(pick.mode, botById(pick.bot).id, pick.side); };
-$('#game').onclick = () => {
+$('#menu').onclick = () => {
+  $('#resign').parentNode.classList.toggle('hid', over() || !game.moves.length); $('#openMoves').disabled = !game.moves.length; open_('#dlgMenu');
+};
+const leave = () => $('#dlgMenu').close(); // выбрали в меню — оно закрывается
+$('#openMoves').onclick = () => {
   const n = Math.ceil(game.moves.length / 2);
   $('#gameInfo').textContent = (game.mode === 'friend' ? 'Партия вдвоём' : `${bot().name}, ${bot().level}`) + (n ? `. Ходов: ${n}.` : '. Ещё не начата.');
-  $('#resign').classList.toggle('hid', over() || !game.moves.length); open_('#dlgGame');
+  leave(); open_('#dlgMoves'); $('#dlgMoves').scrollTop = 1e6; // последние ходы — сразу перед глазами
 };
-$('#toNew').onclick = () => { $('#dlgGame').close(); openNew(); };
+$('#toNew').onclick = () => { leave(); openNew(); };
 $('#resign').onclick = () => {
-  $('#dlgGame').close(); if (over()) return;
+  leave(); if (over()) return;
   const who = mine(); reset(); if (stage) stage.setPosition(boardMap(), true); game.over = who; save(); finish();
 };
 $('#again').onclick = () => { $('#dlgEnd').close(); newGame(game.mode, game.bot, pick.side === 'r' ? 'r' : other(game.me)); };
 $('#other').onclick = () => { $('#dlgEnd').close(); openNew(); };
 $('#undo').onclick = () => { sound.unlock(); undo(); };
 $('#view').onclick = () => {
-  if (!stage) return; const top = stage.isHome; eye = null; store.set('view', null); store.set('top', top); viewName(!top);
+  leave(); if (!stage) return; const top = stage.isHome; eye = null; store.set('view', null); store.set('top', top); viewName(!top);
   stage.look({ top, az: Math.round(stage.az / Math.PI) * Math.PI, zoom: 1, sec: .9 }).then(render);
 };
-$('#turn').onclick = () => { if (stage) stage.look({ az: Math.round(stage.az / Math.PI) * Math.PI + Math.PI + (eye ? eye.az : 0), sec: 1.0 }); };
+$('#turn').onclick = () => { leave(); if (stage) stage.look({ az: Math.round(stage.az / Math.PI) * Math.PI + Math.PI + (eye ? eye.az : 0), sec: 1.0 }); };
 $('#openSet').onclick = () => {
+  leave(); $('#more').open = false;
   const p = stage && stage.pace(); // чтобы можно было назвать число: как быстро идёт движение на этом устройстве
   $('#pace').textContent = p ? `Плавность: ${p.fps} кадров в секунду, в тяжёлые моменты ${p.low}` + (p.lean ? '. Чёткость и тени снижены' : p.scale < 1 ? '. Чёткость в движении снижена' : '') : 'Плавность: сделайте ход, и здесь будет число';
   open_('#dlgSet');
 };
+$('#more').ontoggle = () => { if ($('#more').open) $('#more').scrollIntoView({ block: 'start' }); };
 $('#openAbout').onclick = () => { $('#dlgSet').close(); open_('#dlgAbout'); };
 document.querySelectorAll('[data-set]').forEach((b) => seg(b, set[b.dataset.set], (v) => { set[b.dataset.set] = v; store.set('settings', set); apply(); }));
-function kinoHint() { $('#kinoHint').textContent = calm ? 'На устройстве включено «Уменьшение движения» — кино не показывается.' : set.effects === 'off' ? 'Без разрушения кино не показывается.' : 'Камера опускается к доске и показывает ход вблизи. «Главное» — взятия, шах, превращение и мат. Коснитесь экрана, чтобы пропустить.'; }
+seg($('#smash'), set.effects === 'off' ? 'off' : 'on', (v) => { set.effects = v === 'off' ? 'off' : calm ? 'calm' : 'full'; store.set('settings', set); apply(); });
+function kinoHint() { $('#kinoHint').textContent = calm ? 'На устройстве включено «Уменьшение движения» — кино не показывается.' : set.effects === 'off' ? 'Без разрушения кино не показывается.' : ''; }
 kinoHint();
 function apply() {
   hear(); sound.set(); sound.unlock();
   kinoHint();
-  if (!stage) return; stage.effects = set.effects; stage.kino = set.kino; stage.tempo = TEMPO[set.tempo] || 1; if (stage.eco !== (set.eco === 'on')) stage.setEco(set.eco === 'on');
+  if (!stage) return; stage.effects = wreck(); stage.kino = set.kino; stage.tempo = TEMPO[set.tempo] || 1; if (stage.eco !== (set.eco === 'on')) stage.setEco(set.eco === 'on');
 }
 for (const e of ['pointerup', 'click', 'keydown']) document.addEventListener(e, () => { if (!sound.ctx || sound.ctx.state !== 'running') sound.unlock(); }, true); // любое первое касание, не только доски
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sound.sleep(); else { if (sound.ctx) sound.unlock(); if (stage) { stage.last = 0; stage.wake(); } } });
@@ -337,7 +351,7 @@ async function begin() {
   if (window.__noHall) { splash = false; $('#splash').remove(); return; } // проверкам обновления зал не нужен
   let s, intro = null;
   try {
-    s = new Stage($('#hall')); s.effects = set.effects; s.kino = set.kino; s.tempo = TEMPO[set.tempo] || 1; s.eco = set.eco === 'on';
+    s = new Stage($('#hall')); s.effects = wreck(); s.kino = set.kino; s.tempo = TEMPO[set.tempo] || 1; s.eco = set.eco === 'on';
     s.sound = (...a) => sound.play(...a); s.onPick = onPick; s.still = calm;
     s.onFilm = (k) => { const b = document.body.classList, on = k > .02; if (on !== b.contains('kino')) { b.toggle('kino', on); $('#call').classList.remove('on'); } for (const q of ['#top', '#bottom', '#shade']) { const e = $(q).style, o = Math.max(0, 1 - 1.8 * k); e.opacity = o; e.visibility = o ? '' : 'hidden'; } }; // на время показа экран чистый
     if (splash && !calm) intro = new Intro(s, M.intro, $('#splash'));
