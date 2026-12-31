@@ -399,7 +399,7 @@ $('#turn').onclick = () => { leave(); if (stage) stage.look({ az: Math.round(sta
 $('#openSet').onclick = () => {
   leave(); $('#more').open = false;
   const p = stage && stage.pace(); // чтобы можно было назвать число: как быстро идёт движение на этом устройстве
-  $('#pace').textContent = p ? `Плавность: ${p.fps} кадров в секунду, в тяжёлые моменты ${p.low}` + (p.lean ? '. Чёткость и тени снижены' : p.scale < 1 ? '. Чёткость в движении снижена' : '') : 'Плавность: сделайте ход, и здесь будет число';
+  $('#pace').textContent = p ? `Плавность: ${p.fps} кадров в секунду, в тяжёлые моменты ${p.low}` + (p.lean ? '. Чёткость и тени снижены' : p.scale < 1 ? '. Чёткость в движении снижена' : '') : 'Плавность: сделайте ход, и здесь будет число.';
   open_('#dlgSet');
 };
 $('#more').ontoggle = () => { if ($('#more').open) $('#more').scrollIntoView({ block: 'start' }); };
@@ -435,7 +435,7 @@ function reload() { // партия и настройки с открытой п
 const rouse = () => { if (!splash && !over() && !thinking && !playing) wakeBot(); };
 const cloud = new Cloud(shelves, {
   busy: () => !free(),
-  fresh: (id) => { if (id === shelves.on && reload()) { if ($('#dlgEnd').open) $('#dlgEnd').close(); if (!splash) { toast('Партия с другого устройства', 2600); rouse(); } } },
+  fresh: (id) => { if (id === shelves.on && reload()) { if ($('#dlgEnd').open) $('#dlgEnd').close(); if (!splash) { toast('Партия с другого устройства.', 2600); rouse(); } } },
   ask: (id, g) => { if (id !== shelves.on) return; other_ = g && keyOf(g) !== passed ? g : null; if ($('#dlgWhich').open && (!other_ || keyOf(g) !== asking)) $('#dlgWhich').close(); }, // пока вопрос висел, партия там поменялась — спросим заново
   open: (id, first) => { reset(); if (first) first(); other_ = null; shelves.open(id); reload(); rouse(); },
   changed: () => which()

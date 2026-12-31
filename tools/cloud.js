@@ -68,7 +68,7 @@ const A = 'TEST-2222', B = 'TEST-3333', OFF = 'TEST-4444', PAPA = 'Щукарь'
   });
   part('3. Продолжили на другом устройстве', async ({ ok, srv, dev, login, sync, start, play, st, rec, load }) => {
     const S = srv(), a = await dev(S), b = await dev(S); await login(a, A); await login(b, A); await start(a); await play(a, 'e2e4 e7e5 g1f3'); await sync(a, false); ok(rec(S).g.moves.length === 3, 'партия ушла в облако'); await sync(b);
-    let r = await st(b); ok(r.moves === 'e2e4 e7e5 g1f3' && !r.which && r.say === 'Партия с другого устройства', 'на втором — та же партия, без вопросов'); await play(b, 'b8c6 f1b5'); await sync(b, false); await load(a); await sync(a); r = await st(a); ok(r.moves.endsWith('f1b5') && !r.which, 'вернулись к первому — продолжение на месте');
+    let r = await st(b); ok(r.moves === 'e2e4 e7e5 g1f3' && !r.which && r.say === 'Партия с другого устройства.', 'на втором — та же партия, без вопросов'); await play(b, 'b8c6 f1b5'); await sync(b, false); await load(a); await sync(a); r = await st(a); ok(r.moves.endsWith('f1b5') && !r.which, 'вернулись к первому — продолжение на месте');
     await a.evaluate(() => { __app.undo(); }); await sync(a, false); await sync(b); r = await st(b); ok(r.moves.endsWith('b8c6') && !r.which, 'отменили ход — отмена тоже дошла'); await start(b); await sync(b, false); await sync(a); r = await st(a); ok(r.moves === '' && !r.which, 'начали новую — прежняя не возвращается');
     const n = S.writes().length; await sync(a); await sync(b); await sync(a); ok(S.writes().length === n, 'ничего не поменялось — ничего и не пишем');
   });
