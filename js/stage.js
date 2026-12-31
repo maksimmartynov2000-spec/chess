@@ -969,7 +969,8 @@ export class Stage {
         if (own) { pts.set(e.pointerId, [e.clientX, e.clientY]); this.carry(...xy(e)); return; }
         moved = true; this.lookId = null; this.moved = true;
         const k = 4.2 / Math.max(320, Math.min(this.w, this.h));
-        this.az -= dx * k; this.pol = clamp(this.pol - dy * k, POL_MIN, POL_MAX); this.vAz = lerp(this.vAz, -dx * k * 60, .4); this.vPol = lerp(this.vPol, -dy * k * 60, .4); this.moveAt = this.turned = performance.now();
+        const kp = k * (this.pol > 1.1 && dy < 0 ? .3 : .6); // наклон спокойнее поворота, а у самого пола упирается: доску не теряют нечаянно
+        this.az -= dx * k; this.pol = clamp(this.pol - dy * kp, POL_MIN, POL_MAX); this.vAz = lerp(this.vAz, -dx * k * 60, .4); this.vPol = lerp(this.vPol, -dy * kp * 30, .4); this.moveAt = this.turned = performance.now();
       }
       pts.set(e.pointerId, [e.clientX, e.clientY]);
       if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch > 0) { this.lookId = null; this.moved = true; this.turned = performance.now(); this.zoom = clamp(this.zoom * d / pinch, .75, 3); } pinch = d; }

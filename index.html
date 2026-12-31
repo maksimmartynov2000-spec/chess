@@ -231,7 +231,7 @@
   </div>
   <div id="sideBox"><h3>За кого играете</h3>
     <div class="seg" id="side"><button type="button" data-v="w">Белые</button><button type="button" data-v="r">Жребий</button><button type="button" data-v="b">Чёрные</button></div></div>
-  <div class="stick"><button type="button" class="btn" id="start">Начать партию</button></div>
+  <div class="stick"><p class="hint" id="oldNote"></p><button type="button" class="btn" id="start">Начать партию</button></div>
 </dialog>
 
 <dialog id="dlgMenu" aria-labelledby="hMenu">
@@ -246,6 +246,7 @@
     <button type="button" id="openSet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg><span>Настройки</span></button>
     <button type="button" id="openMoves"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.500 6h.01M4.500 12h.01M4.500 18h.01"/></svg><span>Все ходы</span></button>
   </div>
+  <p class="hint" id="rateNote">С подсказкой или отменой хода партия не идёт в рейтинг.</p>
   <div class="apart pair"><button type="button" class="btn sec" id="draw">Предложить ничью</button><button type="button" class="btn sec" id="resign">Сдаться</button></div>
 </dialog>
 
