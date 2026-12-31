@@ -752,6 +752,36 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       const P = await play('h2h4 g7g5 h4g5 h7h6 g5h6 g8f6 h6h7 h8g8 a2a3 g8g6', 'h7h8q'), mg = P.find((x) => x[1] === 'magic'); h.ok(mg && near(mg[0] + mg[3], one(P, 'break')) && one(P, 'rise') >= one(P, 'break') && one(P, 'land') > one(P, 'rise'), 'превращение: свет копится до раскола, потом поднимается фигура');
       const M = await play('f2f3 e7e5 g2g4', 'd8h4'); h.ok(['mate', 'dim', 'tip', 'doom'].every((w, i, a) => one(M, w) !== undefined && (!i || one(M, w) > one(M, a[i - 1]))) && near(one(M, 'tip') + 1.35, one(M, 'doom')) && !M.some((x) => x[1] === 'end'), 'мат: колокол, глаза гаснут, король падает, последний аккорд');
     }],
+    ['вес хода, миг удара и соседи', { moves: ['e2e4', 'd7d5'], set: { spin: 'off', kino: 'hits' } }, async (h) => {
+      const r = await h.p.evaluate(async () => {
+        const s = __app.stage, tick = () => new Promise((q) => setTimeout(q)), o = {}, K = { p: 'пешка', r: 'ладья', b: 'слон', q: 'ферзь', k: 'король', n: 'рыцарь' };
+        // всё в покое: модели ровно внутри своих мест, плиты вровень, трещины и поз нет
+        const rest = () => { const bad = []; for (const x of s.all) { const q = x.mesh.quaternion, g = x.mesh.position; if (g.length() || q.x || q.y || q.z || q.w !== 1) bad.push(x.id + x.sq + ' качается'); if (x.ang || x.gape || x.mesh.geometry !== x.K.body || x.mesh.material !== x.K.mat[x.side]) bad.push(x.id + x.sq + ' поза'); }
+          const y = s.hall.board.geometry.attributes.position; let top = 0; for (let i = 0; i < y.count; i++) if (y.getY(i) > 0) top = 1; else if (i % 20 < 4 && y.getY(i) < 0) top = 1; if (top) bad.push('плиты'); if (s.heft.busy) bad.push('дрожь'); if (s.limbs.size || s.freeze > 0) bad.push('не замерло'); return bad.join(', '); };
+        const run = async (map, m, skip) => {
+          s.setPosition(map, true); for (let i = 0; i < 6; i++) s.step(1 / 20); s.still = o.still || false; s.shown = -1e9; const p = s.pieces.get(m.from), a = p.g.position.clone(), b = s.spot(m.to), len = a.distanceTo(b), R = { free: 0, busy: 0, rock: 0, start: 0, jump: 0, stop: 0, look: 0, same: false, pol: 0, crack: 0, fast: 0 }; let done = false, was = 0, t = 0, D = null, T = 0, n = 0;
+          s.play(m).then(() => { done = true; }); await tick();
+          for (; t < 15 && !(done && !s.moving && !s.heft.busy); t += 1 / 60) {
+            s.step(1 / 60); await tick(); if (!done) R.free = t + 1 / 60; if (s.heft.waves.length) R.busy++; const k = p.g.position.clone().sub(a).setY(0).length() / len; if (!m.capture) R.jump = Math.max(R.jump, Math.abs(k - was) * len * 60); was = k; if (!R.start && k > .02) R.start = t;
+            if (done && !R.end) R.end = (p.g.position.distanceTo(b) > 1e-6 ? 'не на клетке ' : '') + (Math.abs(p.g.quaternion.x) + Math.abs(p.g.quaternion.z) > 1e-6 ? 'наклонена ' : '') || 'ровно'; if (done) R.rock = Math.max(R.rock, Math.hypot(p.mesh.quaternion.x, p.mesh.quaternion.z) * 2);
+            if (s.film && s.film.shot) R.pol = s.film.shot.pol; const g = [...s.all].filter((x) => x.gape && x.gape.look > .5); if (g.length > R.look) R.look = g.length; if (new Set(g.map((x) => x.id)).size < g.length) R.same = true;
+            if (!D && (D = [...s.debris][0])) { const d = D.list.map((x) => [x.late, x.vel.length() / Math.max(.6, Math.min(1.7, .018 / (x.c.vol + .006)))]).sort((x, y) => x[0] - y[0]), c = Math.ceil(d.length / 3), mid = (l) => l.reduce((x, y) => x + y[1], 0) / l.length; R.fast = mid(d.slice(0, c)) / mid(d.slice(-c)); T = D.t; } else if (D && !n) { if (D.t - T < 1e-9) R.stop++; else n = 1; } if (s.heft.crack.visible) R.crack++;
+            if (skip && D && ++skip > 6) { s.skip(); skip = 0; }
+          }
+          R.rest = rest(); s.still = true; return R;
+        };
+        o.go = {}; for (const [k, a, b] of [['p', 'e2', 'e4'], ['r', 'd3', 'd5'], ['b', 'c3', 'e5'], ['q', 'd3', 'd5'], ['k', 'e2', 'e3'], ['n', 'g1', 'f3']]) o.go[K[k]] = await run({ [a]: 'w' + k, h8: 'bk' }, { from: a, to: b });
+        const map = { e4: 'wp', d5: 'bp', c6: 'bn', e6: 'bb', c4: 'wb', f3: 'wn', e8: 'bk', e1: 'wk' }, hit = { from: 'e4', to: 'd5', capture: 'd5', weight: 2 };
+        o.hit = await run(map, hit); o.short = await run(map, { ...hit, weight: 0 }); o.skip = await run(map, hit, 1);
+        o.off = {}; for (const [name, set] of [['«Кино: нет»', { kino: 'off' }], ['«Уменьшение движения»', { still: true }], ['«Без разрушения»', { effects: 'off' }]]) { const was = [s.kino, s.effects]; if (set.kino) s.kino = set.kino; if (set.effects) s.effects = set.effects; o.still = set.still; const x = await run(map, hit), y = await run({ d3: 'wr', h8: 'bk' }, { from: 'd3', to: 'd5' }); o.off[name] = x.busy + y.busy + x.look + x.crack + x.stop + y.rock; [s.kino, s.effects] = was; o.still = false; }
+        __app.put(__app.game); return o;
+      });
+      const G = r.go, L = Object.entries(G); h.ok(L.every(([, x]) => x.end === 'ровно' && !x.rest), 'встаёт ровно на клетку, после качки всё в покое ' + L.filter(([, x]) => x.end !== 'ровно' || x.rest).map(([n, x]) => n + ': ' + x.end + x.rest).join('; '));
+      h.ok(L.every(([n, x]) => x.free <= (n === 'рыцарь' ? 1 : n === 'король' ? .75 : .95) && x.jump < 6), 'ждать не дольше прежнего, без рывков: ' + L.map(([n, x]) => `${n} ${x.free.toFixed(2)} с`).join(', '));
+      h.ok(L.every(([, x]) => x.rock > .02 && x.busy > 5), 'встала — качнулась, и плиты дрогнули'); h.ok(G['ладья'].start > G['пешка'].start + .04 && L.every(([, x]) => !x.look), `ладья трогается тяжелее пешки (${G['ладья'].start.toFixed(2)} и ${G['пешка'].start.toFixed(2)} с), соседи в тихом ходе стоят`);
+      for (const [n, x] of [['целиком', r.hit], ['коротко', r.short]]) h.ok(x.stop >= 2 && x.stop <= 4 && x.crack > 3 && x.fast > 1.3 && x.look >= 1 && x.look <= 3 && !x.same && !x.rest, `удар ${n}: замер на ${x.stop} кадра, трещина видна ${x.crack}, у места удара летят быстрее в ${x.fast.toFixed(1)} раза, оглянулись ${x.look} ${x.rest}`);
+      h.ok(!r.skip.rest && r.skip.end === 'ровно', 'коснулись сразу после удара — всё в покое ' + r.skip.rest); h.ok(Object.values(r.off).every((x) => !x), 'движение прежнее: ' + Object.keys(r.off).join(', ') + ' ' + Object.values(r.off).join());
+    }],
     ['скорость ходов и боёв', { moves: ['e2e4', 'd7d5'], set: { spin: 'off', kino: 'hits' } }, async (h) => { // в сохранении нет настройки скорости: так у всех, кто обновился
       const state = () => h.p.evaluate(() => ({ on: document.querySelector('[data-set=tempo] [aria-pressed=true]').textContent, k: __app.stage.tempo, saved: (JSON.parse(localStorage.getItem('app--:settings')) || {}).tempo }));
       let r = await state(); h.ok(r.on === 'Обычно' && r.k === 1, 'после обновления скорость обычная');
