@@ -140,8 +140,8 @@ function stone(side, normal, data) {
 // насквозь, а не наклеены; на рёбрах сколы, в углублениях пыль, на выпуклом — потёртая полировка; бронза приглушённая, на рёбрах стёрта до камня.
 // vein — цвет прожилок, vk — их сила, thin — насколько камень просвечивает (белый — чуть-чуть, теплом в полутени)
 const SIDES2 = {
-  w: { stone: 0xd2bf9e, deep: 0x473626, dust: 0xbfae8c, edge: 0xffefd4, gild: 0xa56a20, vein: 0x8d7a66, vk: .27, thin: .26, metal: 0, rough: .70, rim: 0xff9a45, rimK: .18, env: .5, moon: .10, lift: 1.41, face: 0, wear: .52, eye: 0xff8a26 },
-  b: { stone: 0x525d6d, deep: 0x090c13, dust: 0x656e72, edge: 0xc6d1de, gild: 0xb8803c, vein: 0xa2afc0, vk: .28, thin: 0, metal: .05, rough: .56, rim: 0xff9238, rimK: .42, moon: .62, lift: 1.42, face: 1, wear: .40, env: .9, eye: 0x3fa4ff },
+  w: { stone: 0xd2bf9e, deep: 0x473626, dust: 0xbfae8c, edge: 0xffefd4, gild: 0xa56a20, vein: 0x8d7a66, vk: .27, thin: .26, metal: 0, rough: .70, rim: 0xff9a45, rimK: .18, env: .5, moon: .10, lift: 1.46, face: 0, wear: .52, eye: 0xff8a26 },
+  b: { stone: 0x525d6d, deep: 0x090c13, dust: 0x656e72, edge: 0xc6d1de, gild: 0xb8803c, vein: 0xa2afc0, vk: .28, thin: 0, metal: .05, rough: .56, rim: 0xff9238, rimK: .42, moon: .62, lift: 1.24, face: 1, wear: .40, env: .9, eye: 0x3fa4ff },
 };
 
 function stone2(side, normal, data) {
@@ -176,17 +176,21 @@ function stone2(side, normal, data) {
         vec3 dm = texture2D(tData, vNormalMapUv).rgb;
         float cav = dm.r, bronze = smoothstep(.16, .7, dm.g), bright = smoothstep(.86, .97, dm.g), edge = smoothstep(.57, .88, dm.b), ridge = smoothstep(.66, .98, dm.b), pit = 1. - smoothstep(.18, .46, dm.b);
         // зерно: одна мелкая карта, наложенная с трёх сторон, — вблизи камень резкий при любой развёртке; на коже (метка .10 в зелёном) вдвое слабее
-        vec3 on = texture2D(normalMap, vNormalMapUv).xyz * 2. - 1., gw = pow(abs(on), vec3(4.)) + 1e-4; gw /= gw.x + gw.y + gw.z;
+        vec3 on = texture2D(normalMap, vNormalMapUv).xyz * 2. - 1., gw = on * on; gw = max(gw * gw - .10 * dot(gw * gw, vec3(1.)), 0.); gw /= gw.x + gw.y + gw.z + 1e-5;
         float plinth = step(vObj.y, .204), gs = GRAIN * (1. - .55 * plinth), nigh = 1. - smoothstep(.0045, .0075, length(fwidth(vObj)));   // постамент — гладкая плита: зерно крупнее и слабее
-        vec3 gx = vec3(0.), gy = gx, gz = gx; if (nigh > 0.) { gx = texture2D(tGrain, vObj.zy * gs).rgb - .5; gy = texture2D(tGrain, vObj.xz * gs).rgb - .5; gz = texture2D(tGrain, vObj.xy * gs).rgb - .5; }   // с места игрока зерно мельче точки экрана, а стоит трети всей статуи: читаем его только вблизи
-        float skin = smoothstep(.03, .07, dm.g) * (1. - smoothstep(.12, .15, dm.g)), ga = nigh * (1. - .5 * skin) * (1. - .7 * bronze) * (1. - .75 * plinth);
-        float gt = (gw.x * gx.b + gw.y * gy.b + gw.z * gz.b) * ga;
-        vec3 gn = (gw.x * vec3(0., gx.g, gx.r) + gw.y * vec3(gy.r, 0., gy.g) + gw.z * vec3(gz.r, gz.g, 0.)) * ga;
-        vec3 op = vObj + vOwn.x * vec3(17.3, 9.1, 13.7);   // у каждой статуи свой кусок породы
+        float skin = smoothstep(.03, .07, dm.g) * (1. - smoothstep(.12, .15, dm.g)), ga = nigh * (1. - .5 * skin) * (1. - .7 * bronze) * (1. - .75 * plinth), gt = 0., ht = 0.;
+        vec3 gn = vec3(0.), hew = gn, op = vObj + vOwn.x * vec3(17.3, 9.1, 13.7);   // у каждой статуи свой кусок породы
+        // С места игрока зерно мельче точки экрана, а стоит трети всей статуи: читаем его только вблизи и только с тех сторон, что видны.
+        // hew, ht — то же зерно ещё раз, вдвое крупнее и наискось: вблизи гладкое (нагрудник, рукав, щит) тоже камень — следы резца, раковины, мелкие сколы. На моделях этого рельефа нет
+        const mat2 TW = mat2(.834, .552, -.552, .834);
+        #define SIDE(w, q, put) if (w > 0.) { vec3 g = texture2D(tGrain, vObj.q * gs).rgb - .5; gt += w * g.b; gn += w * put; if (uFine > 0.) { g = texture2D(tGrain, TW * op.q * (GRAIN * .47)).rgb - .5; g.xy = g.xy * TW; ht += w * g.b; hew += w * put; } }
+        if (nigh > 0.) { SIDE(gw.x, zy, vec3(0., g.g, g.r)) SIDE(gw.y, xz, vec3(g.r, 0., g.g)) SIDE(gw.z, xy, vec3(g.r, g.g, 0.)) gt *= ga; gn *= ga; }
         float n1 = vn(op * 9.), n2 = saturate(.5 + gt), n3 = vn(op * 2.3);
         // Глыба: слои и редкие тонкие прожилки идут одним наклоном сквозь всю статую, у каждой со своего места; через лицо и руки не проходят.
         // Поры, сколы на рёбрах, стёртая бронза — из того же шума и зерна. hurt — место, где именно эту статую когда-то задели: рёбра там отбиты
-        float vein = 0., pore = 0., chip = 0., worn = 0., bed = dot(vObj, vec3(.66, 1.02, .42)) + vOwn.x * 5.3 + n3 * .30;
+        float dent = 0., mott = 1., vein = 0., pore = 0., chip = 0., worn = 0., bed = dot(vObj, vec3(.66, 1.02, .42)) + vOwn.x * 5.3 + n3 * .30;
+        if (uFine > 0. && nigh > 0.) { float q = nigh * (1. - .85 * skin) * (1. - .8 * bronze) * (1. - .8 * plinth), sp = smoothstep(.36, .70, n1); dent = q * smoothstep(.12, .26, -ht) * sp; mott = 1. + q * ht * 1.3;
+          hew *= q * (1.5 + 1.8 * sp * smoothstep(.03, .09, length(hew))); }   // пологое — почти ровно, крутое — резко: сколы с краем, а не рябь
         if (uFine > 0.) {
           float bare = 1. - skin, at = vOwn.x * 23., hurt = 1. - smoothstep(.10, .20, length(vObj - vec3(.20 * sin(at), .34 + .5 * fract(at * .37), .20 * cos(at))));
           vein = (1. - smoothstep(.004, .010 + .016 * n1, abs(fract(bed * 1.35) - .5))) * smoothstep(.62, .36, n3) * bare;
@@ -196,13 +200,13 @@ function stone2(side, normal, data) {
         st = mix(st, cVein * (.8 + .4 * n2), vein * uVein);
         st = mix(cDeep, st, smoothstep(0., .86, cav));
         st = mix(st, cDeep, pit * .45);
-        st *= (1. + gt * GRAIN_TONE) * (1. - .45 * pore);
+        st *= (1. + gt * GRAIN_TONE) * (1. - .45 * pore) * (1. - .30 * dent) * mott;
         bronze *= 1. - .75 * worn * (1. - bright);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness - gt * .5 - .26 * smoothstep(.42, .75, n3) * cav + .12 * pore;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(metalness, .62, bronze);')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         if (plinth > 0.) normal = normalize(mix(normal, normalMatrix[1], .7 * smoothstep(.70, .92, on.y)));   // верх постамента ровный: рябь карты вдвое слабее
-        normal = normalize(normal + normalMatrix * gn * GRAIN_BUMP * (1. + 2.2 * chip));
+        normal = normalize(normal + normalMatrix * (gn * GRAIN_BUMP * (1. + 2.2 * chip) + hew * smoothstep(.80, .985, dot(normal, normalize(vNormal)))));   // где резьба и так глубокая, крупного рельефа почти нет: волосы и складки остаются чёткими
         if (dot(vTurn.xyz, vTurn.xyz) > 1e-8) { vec4 q = normalize(vTurn); q.xyz = normalize(normalMatrix * q.xyz) * length(q.xyz); normal += 2. * cross(q.xyz, cross(q.xyz, normal) + q.w * normal); } // рисунок повёрнут вместе с рукой
         vec3 wn = inverseTransformDirection(normal, viewMatrix);
         float dust = saturate(pit * .8 + saturate(wn.y) * .42 * (1. - edge) + (1. - cav) * .3) * (.45 + .55 * n2) * (.7 + .6 * n3);

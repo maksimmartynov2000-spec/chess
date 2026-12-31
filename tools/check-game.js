@@ -27,7 +27,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
     p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
     try {
       const data = { settings: { effects: 'full', sound: 'on', eco: 'off', spin: 'on', ...o.set }, ...o.store };
-      if (o.moves) data.game = { v: 1, mode: o.mode || 'friend', bot: o.bot || 'fitil', me: o.me || 'w', moves: o.moves, over: null };
+      if (o.moves && !o.raw) data.game = { v: 1, mode: o.mode || 'friend', bot: o.bot || 'fitil', me: o.me || 'w', moves: o.moves, over: null };
       await p.addInitScript((d) => { if (sessionStorage.getItem('был')) return; sessionStorage.setItem('был', '1'); for (const k in d) localStorage.setItem('app--:' + k, JSON.stringify(d[k])); }, data);
       const boot = async () => {
         await p.waitForFunction(() => window.__app && __app.stage);
@@ -312,6 +312,13 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       await h.p.click('#undo'); h.ok(await h.p.evaluate(() => !__app.game.over && __app.game.u && __app.game.moves.slice(0, 3).join(' ') === 'e2e4 e7e5 g1f3'), 'отменили сдачу — все ходы целы, партия идёт'); h.ok(await h.until('__app.game.moves.length === 4 && __app.idle'), 'соперник додумал свой ход'); await h.pump(); await h.same('доска верная');
       h.ok((await h.p.evaluate(() => __app.score())).garda.join() === '0,0,1', 'итог в счёте прежний и не удвоился');
     }],
+    // Закончили и открыли заново: позиция целиком, король на месте, новая партия — одной кнопкой внизу
+    ...[['мат', 'e2e4 e7e5 d1h5 b8c6 f1c4 g8f6 h5f7', null, 'Вы победили!', 'moh', 393, 852], ['сдача', 'e2e4 e7e5 g1f3', 'w', 'Гарда побеждает', 'garda', 852, 393], ['ничья', 'e2e4 e7e5 g1f3 b8c6', 'd', 'Ничья', 'obsidian', 390, 664]].map(([name, moves, over, text, bot, w, H]) => [`открыли заново после конца: ${name}`, { moves: ['e2e4'], w, h: H, set: { spin: 'off' }, store: { game: { v: 1, mode: 'bot', bot, rate: 1000, me: 'w', moves: moves.split(' '), over, counted: true, id: 'finished01', n: {}, t: 1, b: 1 }, tips: ['home', 'skip', 'top', 'undo'] }, raw: true }, async (h) => {
+      await h.same('все статуи на местах, и король тоже'); await h.shot('ended-' + name);
+      const v = await h.p.evaluate(() => { const b = document.querySelector('#anew').getBoundingClientRect(), u = document.querySelector('#undo').getBoundingClientRect(), s = __app.stage; return { text: document.querySelector('#anew span').textContent, go: document.querySelector('#anew b').textContent, h: b.height, x: b.x + b.width / 2, y: b.y + b.height / 2, free: b.right <= innerWidth && b.bottom <= innerHeight && (b.x >= u.right || b.bottom <= u.y || b.y >= u.bottom), fit: [...document.querySelectorAll('#anew *')].every((e) => e.scrollWidth <= e.clientWidth + 1), marks: s.marked.filter((m) => m[0] === 'check' && !s.pieces.has(m[1])).length }; });
+      h.ok(v.text === text && v.go === 'Сыграть ещё чёрными' && v.h >= 44 && v.free && v.fit && !v.marks, `внизу «${v.text} ${v.go}», красной метки без короля нет ${JSON.stringify(v)}`);
+      await h.p.touchscreen.tap(v.x, v.y); await h.until('__app.game.moves.length === 1 && __app.idle'); h.ok(await h.p.evaluate(() => __app.game.me === 'b' && !document.body.classList.contains('end') && !document.querySelector('dialog[open]')), 'коснулись — новая партия, играем чёрными'); await h.same('доска новая');
+    }]),
     ['Своя сторона всегда снизу', { moves: 'e2e4 e7e5 g1f3 b8c6'.split(' '), mode: 'bot', bot: 'garda' }, async (h) => { // закрутили доску — «Обычный вид» возвращает к своим
       const down = () => h.p.evaluate(() => Math.cos(__app.stage.az) > .99);
       for (const az of [1.9, 3.1, -2.2]) { await h.p.evaluate((az) => { const s = __app.stage; s.setView({ az, pol: s.pol, zoom: 1 }); s.onView && s.onView(); s.step(1 / 30); }, az); await h.menu('#view'); h.ok(await h.until('__app.stage.isHome && !__app.stage.moving') && await down(), `повернули на ${az} — свои снова внизу`); }
