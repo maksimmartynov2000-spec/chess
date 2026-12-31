@@ -108,7 +108,7 @@ function tricks(c, pv, base = 0, wait = 4, other_ = [], sole = false, hint = fal
       if (man.by.includes(a.to)) list.push({ kind: 'trap', hit: G, prey: [P(man)], stuck: man.t !== 'p' && all(c).filter((x) => x.from === man.sq).every((x) => play(c, x, () => swap(c, x.to) - worth(x)) >= 80) });
     }
     for (const x of list) { // названное правда берут в варианте, и при другом ходе этого бы не было
-      const men_ = (x.only ? x.prey.slice(0, 1) : x.prey).filter((p) => p.t !== 'k'), src = { line: a.from, open: x.hit.sq }[x.kind], real = men_.filter((p) => won(p) > 0); if (src && !(paid && x.way) && !real.some((p) => won(p, src) > 0)) continue; if ((!real.length && !(paid && x.way)) || (real.length ? real : men_).every(same) || men_.some((p) => !real.includes(p) && loot(q, p.sq) < 80)) continue; // бьёт тот, кто назван (src); вторую спасут — но не потому, что взять её себе дороже
+      const men_ = (x.only ? x.prey.slice(0, 1) : x.prey).filter((p) => p.t !== 'k'), src = { line: a.from, open: x.hit.sq }[x.kind], real = men_.filter((p) => won(p) > 0); if (src && !(paid && x.way) && !real.some((p) => won(p, src) > 0)) continue; if ((!real.length && !(paid && x.way)) || (real.length ? real.filter((p) => real.length < 2 || chain(R.s, won(p)) >= 80) : men_).every(same) || men_.some((p) => !real.includes(p) && loot(q, p.sq) < 80)) continue; // бьёт тот, кто назван (src); вторую спасут — но не потому, что взять её себе дороже
       const got = Math.max(0, ...real.map((p) => Math.min(chain(R.s, won(p)), COST[p.t]))); if (real.length && got < 80) continue; // в варианте это размен поровну
       const w = Math.min(sure(c, men_.map((p) => p.sq), 1, x.way), Math.max(...x.prey.map((p) => COST[p.t]))); if (w >= 80 && (hint || net >= w * .35)) { out.push({ ...x, v: hint ? w : Math.min(net, w), all: w, at: 2, real: got }); }
     }
@@ -311,7 +311,7 @@ function trade(x) {
 function tale(fen, Q, line, best, till = 9) { // till — потерю ищем раньше этого полухода: дальше движок её не подтвердил
   const u = line.pv[1], x = u && find(Q, u); if (!x) return null; const first = `Соперник ответит ${called(Q, x)}`;
   const calm = walk(fen, line.pv, 12).filter((w) => w.calm && w.k > 1), last = calm.filter((w) => w.k < till).pop(), end = last && calm.find((w) => w.k < till && Math.abs(w.net - last.net) <= 50 && calm.every((x) => x.k < w.k || x.net <= w.net + 50)), B = walk(fen, best.pv, 8), b = B.filter((w) => w.calm).pop() || B[B.length - 1];
-  const said = end && end.net <= -80 && b && b.net >= end.net + Math.max(80, .25 * (cut(best.cp) - cut(line.cp))) && trade(end), /* пешка там, где пропала партия, — не о главном */ n = end ? end.k >> 1 : 0, text = said ? `${first}, и ${n > 1 ? `через ${['два', 'три', 'четыре'][n - 2]} хода ` : ''}${said}` : first;
+  const top = end && 'qrbnp'.split('').find((t) => end.d[t] < 0), big = Math.max(80, .25 * (cut(best.cp) - cut(line.cp))), said = end && end.net <= -big && b && b.net >= end.net + big && b.d[top] > end.d[top] && trade(end), /* пешка там, где пропала партия, — не о главном; ферзь, который пропал бы и при лучшем ходе, — тоже */ n = end ? end.k >> 1 : 0, text = said ? `${first}, и ${n > 1 ? `через ${['два', 'три', 'четыре'][n - 2]} хода ` : ''}${said}` : first;
   const told = said && text.length <= MAX; return { x, text: told ? text : first, k: told ? end.k : 0, cost: told ? Math.max(0, ...'pnbrq'.split('').filter((t) => end.d[t] < 0).map((t) => COST[t])) : 0 }; // cost — самая дорогая из названных фигур
 }
 const MAX = 84; // длиннее фраза не помещается в три строки на телефоне
