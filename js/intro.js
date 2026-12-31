@@ -63,7 +63,7 @@ class Title {
   }
   // Держится перед камерой: at — где середина (доля полэкрана вверх), d — расстояние
   hold(c, d, at) {
-    const H = Math.tan(c.fov * Math.PI / 360) * d, W = H * c.aspect, k = Math.min(W * 2 * .88 / this.w, H * 2 * .30 / this.h);
+    const H = Math.tan(c.fov * Math.PI / 360) * d, W = H * c.aspect, k = Math.min(W * 2 * .88 / this.w, H * 2 * .30 / this.h); at = Math.min(at, .9 - this.h * k / 2 / H);
     this.g.quaternion.copy(c.quaternion); this.g.scale.setScalar(k); this.g.position.set(0, H * at + this.h * k / 2, -d).applyQuaternion(c.quaternion).add(c.position); this.g.updateMatrixWorld();
     this.veil.position.set(0, -(H * at + this.h * k / 2) / k, -.5); this.veil.scale.set(W * 2.6 / k, H * 2.6 / k, 1);
   }
@@ -107,7 +107,7 @@ const SCENES = {
       const d = I.b.clone().sub(I.a).setY(0).normalize(); p.face += s.toward(p, d); p.g.rotation.y = p.face; // лицом к камере и после удара
       p.life = { eyes: 1, look: 1, share: 0, at: new V3(-.3, 1.2, 3) }; s.arm(p); v.life = { eyes: 0, look: 0, share: .35, up: .3, at: new V3(.1, .9, 3) }; s.arm(v);
       I.rise = 0; I.fov = 38; I.to = new V3(); // камера провожает прыжок: опускается и смотрит вверх, рыцарь летит прямо на неё
-      I.from = (t) => { const y = p.g.position.y, k = I.rise = I.rise + (clamp(y / 1.2) - I.rise) * .22; I.to.set(.03, lerp(.9, 1.22, k), -.6); return new V3(.06, lerp(.76, .5, k), lerp(2.75, 2.95, ease((t - .5) / 1))); };
+      I.from = (t) => { const y = p.g.position.y, k = I.rise = I.rise + (clamp(y / 1.2) - I.rise) * .22; I.to.set(.03, lerp(.9, s.w > s.h ? 1.5 : 1.22, k), -.6); return new V3(.06, lerp(.76, .5, k), lerp(2.75, 2.95, ease((t - .5) / 1))); };
     },
     at(t, I) {
       const s = I.s, { p, v } = I; if (v.life) { v.life.eyes = clamp((t - .15) / .2); v.life.look = ease((t - .15) / .5); }
@@ -152,10 +152,11 @@ export class Intro {
 
   // Доска открывается: снимок последнего кадра тает поверх неё, без темноты между ними
   async reveal(quick) {
-    const s = this.s, live = !!this.scene.map && !this.done, slide = this.scene.out && !quick; let shot = null;
+    const s = this.s, open = this.done, live = !!this.scene.map && !open, slide = this.scene.out && !quick; let shot = null;
     if (live) { s.step(0); shot = document.createElement('canvas'); shot.width = s.canvas.width; shot.height = s.canvas.height; shot.className = 'shot'; shot.getContext('2d').drawImage(s.canvas, 0, 0); this.root.append(shot); }
     this.end(); const v = this.home, top = v.pol < .3, jobs = [];
-    if (quick) { s.lookId = null; s.setView(v); } else if (!top) { s.setView({ az: v.az + .5, pol: 1.36, zoom: v.zoom * 1.5 }); jobs.push(s.fly(v, 1.7)); }
+    if (quick && open) jobs.push(s.fly(v, .3)); // доска уже видна — не прыгаем, а долетаем
+    else if (quick) { s.lookId = null; s.setView(v); } else if (!top) { s.setView({ az: v.az + .5, pol: 1.36, zoom: v.zoom * 1.5 }); jobs.push(s.fly(v, 1.7)); }
     const wait = (sec) => s.tween(sec, () => {}, true); wait(quick || top ? 0 : 1.15).then(() => { const b = document.body.classList; b.add('opened'); b.remove('opening'); setTimeout(() => b.remove('opened'), 700); });
     if (slide) jobs.push(this.scene.out(this).then(() => this.root.classList.add('gone')));
     else { const old = [...this.root.children]; jobs.push(s.tween(quick ? .25 : .45, (t) => { for (const e of old) if (e !== shot || t) e.style.opacity = Math.min(e.style.opacity === '' ? 1 : +e.style.opacity, 1 - ease(t)); }, true).then(() => this.root.classList.add('gone'))); }
