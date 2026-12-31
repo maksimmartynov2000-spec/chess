@@ -229,7 +229,7 @@ function tale(fen, Q, line, best) {
   const said = end && end.net <= -80 && b && b.net >= end.net + 80 && trade(end), n = end ? end.k >> 1 : 0, text = said ? `${first}, и ${n > 1 ? `через ${['два', 'три', 'четыре'][n - 2]} хода ` : ''}${said}` : first;
   return { x, text: text.length > 90 ? first : text, k: said && text.length <= 90 ? end.k : 0 };
 }
-const SHOW = 5; // столько полуходов варианта вместе с самим ходом показываем статуями, не больше
+const SHOW = 5, FAR = 7; // столько полуходов варианта вместе с самим ходом показываем статуями, не больше; FAR — когда причина не доказана: «через три хода» досматриваем до потери
 // Сколько полуходов варианта проиграть: до спокойной доски, где видна выгода (up — своя, иначе соперника); варианта нет — 0
 export function reel(fen, pv, up = false) {
   const w = walk(fen, pv, 8); if (w.length < 2) return 0; const l = w.filter((x) => x.k > 1 && x.k <= SHOW), end = w.filter((x) => x.calm).pop(), seen = (x) => (up ? x.net >= 80 : x.net <= -80), last = (f) => l.filter(f).pop(), x = l.find((y) => y.mate) || l.find((y) => y.calm && seen(y) && Math.abs(y.net - end.net) <= 50) || l.find((y) => y.calm && seen(y)) || last(seen) || last((y) => y.calm) || l[l.length - 1]; return x.k;
@@ -246,7 +246,7 @@ export function why(fen, line, { best = null, prev = null, plain = false, wait =
   if (!best) { const own = line.cp > 9000 && saidMyMate(P, line, true); if (own) return own; const t = trick(P, line.pv, 0, 0); return t ? saidHint(t, prev) : saidCalm(P, m); }
   best = line_(best); const Q = new Chess(fen); Q._makeMove(m.m);
   const edge = () => {
-    const t = tale(fen, Q, line, best), a = chance(best.cp), z = chance(line.cp); if (t) return { kind: 'edge', text: t.text, from: t.x.got ? t.x.to : t.x.from, by: t.x.from, squares: [t.x.from, t.x.to], on: 'after', ...(t.k ? { show: Math.min(t.k, SHOW) } : {}) };
+    const t = tale(fen, Q, line, best), a = chance(best.cp), z = chance(line.cp); if (t) return { kind: 'edge', text: t.text, from: t.x.got ? t.x.to : t.x.from, by: t.x.from, squares: [t.x.from, t.x.to], on: 'after', ...(t.k ? { show: Math.min(t.k, FAR) } : {}) };
     return { kind: 'edge', text: a <= 42 ? 'Соперник и так стоял лучше, а после этого хода — намного лучше' : z <= 42 ? 'После этого хода у соперника перевес' : a >= 60 && z <= 58 ? 'После этого хода перевес пропал: силы равны' : a >= 60 ? 'После этого хода перевес стал меньше' : 'После этого хода играть стало труднее', from: m.to, by: m.to, squares: [m.from, m.to], on: 'after' }; // ответа в варианте нет
   };
   if (Q.isStalemate()) return { kind: 'stale', text: 'Это пат: шаха нет, а ходить сопернику нечем. Вместо победы — ничья', from: kingOf(Q, Q.turn()), by: m.to, squares: [kingOf(Q, Q.turn()), m.to], on: 'after' };
