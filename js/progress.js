@@ -118,7 +118,7 @@ export class Shelves {
     const T = this, local = () => { const g = T.game(id), p = T.past(id); return { g: g ? g.game : null, p: p.p, o: p.o, s: T.mine(id) }; };
     const mix = (d) => { const L = local(), R = d || {}, q = pickGame(L.g, R.g || null); return { L, q, p: joinRecs(L.p, R.p || []), o: joinOld(L.o, R.o || {}), s: joinMine(L.s, R.s || null) }; };
     return {
-      app: 'chess', busy: hook.busy, empty: () => T.empty(id), fresh: () => hook.fresh(id),
+      app: 'chess', max: 100000, busy: hook.busy, empty: () => T.empty(id), fresh: () => hook.fresh(id),
       get: (k, d) => (k === 'dev' ? T.store.get('cldev', d) : T.get(id, k, d)), set: (k, v) => (k === 'dev' ? T.store.set('cldev', v) : T.set(id, k, v)), del: (k) => T.store.del(T.key(id, k)),
       parse(text) {
         const d = JSON.parse(text); if (!isObj(d) || !(d.v >= 1)) return null; if (d.v > DOC) return 'new';
