@@ -245,6 +245,30 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       await h.p.evaluate(() => { __app.stage.kino = 'off'; }); r = await play('h8h7'); h.ok(r.a === 0 && r.b === 0 && r.back, 'кино выключено — никто не оживает');
       await h.p.evaluate(() => { __app.stage.kino = 'hits'; }); await h.same('статуи на местах');
     }],
+    ...[['pnb', 'пешка, рыцарь, слон'], ['rqk', 'ладья, королева, король']].map(([who, names]) => ['оживают все: бьют ' + names, { moves: [], set: { spin: 'off', kino: 'hits' } }, async (h) => {
+      // каждая бьёт каждую (рядом и издалека, за обе стороны): у обеих загораются глаза, лицо жертвы полсекунды крупно, оружие достаёт, весь показ не дольше 6 секунд
+      const shows = (opt = {}) => h.p.evaluate(async ([who, opt]) => {
+        const s = __app.stage, home = Object.fromEntries([...s.pieces].map(([q, p]) => [q, p.id])), out = [], eyes = (x) => (x.mesh.geometry !== x.K.body && x.mesh.material.userData.u.uEyes.value) || 0; s.still = !!opt.still;
+        const near = { p: ['e4', 'd5'], n: ['c3', 'd5'], b: ['e4', 'd5'], r: ['d4', 'd5'], q: ['d4', 'd5'], k: ['e4', 'd5'] }, far = { p: ['d5', 'e4'], n: ['d5', 'e3'], b: ['h8', 'a1'], r: ['h4', 'a4'], q: ['a1', 'h8'], k: ['d5', 'd4'] };
+        for (const A of who) for (const [i, V] of [...'pnbrq'].entries()) for (const [from, to] of opt.one ? [near[A]] : [near[A], far[A]]) {
+          if (opt.one && i) continue; const side = (i + (from === near[A][0] ? 0 : 1)) % 2 ? 'b' : 'w', o = side === 'w' ? 'b' : 'w', re = s.reach; s.setPosition({ [from]: side + A, [to]: o + V }, true); if (!opt.short) s.shown = -1e9; else s.shown = performance.now();
+          const p = s.pieces.get(from), v = s.pieces.get(to), r = { id: `${A}${V} ${from}${to}`, a: 0, b: 0, face: 0, t: 0, hit: null }; let done = false, cut = false;
+          s.reach = function (...a) { const w = re.apply(this, a); r.hit = w.hit; r.d = w.d; return w; }; s.play({ from, to, capture: to }).then(() => { done = true; }); await new Promise((q) => setTimeout(q));
+          for (; r.t < 12 && !(done && !s.film); r.t += 1 / 30) {
+            s.step(1 / 30); const L = s.film && s.film.look, big = !!L && !L.wake; r.a = Math.max(r.a, eyes(p)); if (!v.gone) r.b = Math.max(r.b, eyes(v)); if (big) { r.face += 1 / 30; const m = s.film.look.tgt, g = v.g.position; r.on = Math.hypot(m.x - g.x, m.z - g.z) < .5 && m.y > v.K.height * .6; r.lit = eyes(v); r.clear = !s.film.p.g.visible || r.clear; }
+            if (big && opt.stop && !cut && r.face > .2) { cut = true; if (opt.stop === 'skip') s.skip(); else { s.finish(); done = true; } } // finish бросает ход, его обещание не исполнится await new Promise((q) => setTimeout(q));
+          }
+          s.reach = re; s.hurry = false; r.back = [...s.all].every((x) => x.mesh.geometry === x.K.body && x.g.visible && !x.life && !x.ang) && !s.limbs.size; for (let k = 0; k < 60; k++) s.step(1 / 20); out.push(r);
+        }
+        s.still = false; s.setPosition(home, true); return out;
+      }, [who, opt]);
+      const all = await shows(), no = (f) => all.filter((r) => !f(r)).map((r) => r.id).join(', '), say = (t, f) => { const x = no(f); h.ok(!x, t + (x ? ' — кроме ' + x : '')); };
+      say(`${all.length} взятий: проснулись обе`, (r) => r.a === 1 && r.b === 1); say('лицо жертвы крупно полсекунды, глаза горят', (r) => r.face > .4 && r.face < .65 && r.on && r.lit === 1); say('оружие достаёт до камня', (r) => r.hit || r.d < .11);
+      const long = all.reduce((x, r) => (r.t > x.t ? r : x)); h.ok(long.t <= 6, `самый долгий показ ${long.t.toFixed(2)} с (${long.id})`); say('после показа все застыли', (r) => r.back);
+      for (const [stop, t] of [['skip', 'коснулись на крупном плане — показ сразу закончился'], ['off', 'прервали на крупном плане — нападающий снова виден']]) { const x = await shows({ one: true, stop }); h.ok(x.every((r) => r.back && r.t < 3.2 && r.face < .4), `${t}: ${x.map((r) => r.t.toFixed(1)).join(', ')} с`); }
+      const q = await shows({ one: true, short: true }); h.ok(q.every((r) => r.face === 0 && r.a === 1 && r.t < 3.5 && r.back), `ответный показ короткий и без крупного плана: ${q.map((r) => r.t.toFixed(1)).join(', ')} с`);
+      const w = await shows({ one: true, still: true }); h.ok(w.every((r) => r.a === 0 && r.b === 0 && r.face === 0 && r.back), '«Уменьшение движения» — никто не оживает'); await h.same('статуи на местах');
+    }]),
     ['удар у каждой фигуры свой', { moves: ['e2e4', 'd7d5'], set: { spin: 'off', kino: 'off' } }, async (h) => {
       // все шесть фигур бьют по очереди: рука поднялась, оружие дошло до камня (так и летят обломки), потом всё вернулось на место
       const hit = (mv) => h.p.evaluate(async (mv) => {

@@ -99,6 +99,7 @@ export class Film {
   // Лицо жертвы крупно: склейка на полсекунды. at — середина глаз, half — полширины кадра, head — куда смотрит лицо (угол), body — куда стоит сама статуя, from — где стоит нападающий.
   // Камера чуть сбоку от взгляда и с той же стороны от пары, что и в общем кадре; кто оказался перед ней — на это время исчезает
   face({ at, half, head, body, from }) {
+    if (!this.goal) return; // показ уже пропустили касанием
     const size = Math.max(.27, half / this.asp), d = size / Math.tan(FACE * Math.PI / 360), main = this.shot.az, line = Math.atan2(from.x - at.x, from.z - at.z), side = Math.sign(Math.sin(main - line)), armed = this.v.kind === 'n' ? 1.2 : 0; let best = null; // рыцарь держит меч перед собой: смотрим со стороны щита
     for (const m of [.45, .65, .85, .25]) for (const e of [side, -side]) {
       const az = head + Math.PI + m * e, C = new V3(Math.sin(az), 0, Math.cos(az)).multiplyScalar(d).add(at), t = Math.max(0, (from.x - at.x) * Math.sin(az) + (from.z - at.z) * Math.cos(az)), off = Math.hypot(from.x - at.x - Math.sin(az) * t, from.z - at.z - Math.cos(az) * t);
