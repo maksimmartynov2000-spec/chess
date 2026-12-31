@@ -171,5 +171,65 @@
       "[data-set=sound] [aria-pressed=true]": "Выключены",
       "[data-set=music] [aria-pressed=true]": "Выключена"
     }
+  },
+  {
+    "что": "версия 18: настройки без скорости — она обычная, остальное как было",
+    "данные": {
+      "game": {
+        "v": 1,
+        "mode": "friend",
+        "bot": "fitil",
+        "me": "w",
+        "moves": [
+          "e2e4",
+          "e7e5"
+        ],
+        "over": null,
+        "counted": false
+      },
+      "settings": {
+        "effects": "full",
+        "sound": "on",
+        "music": "on",
+        "eco": "off",
+        "spin": "on",
+        "kino": "all"
+      }
+    },
+    "видно": {
+      "#moves": "1. e4 e5",
+      "[data-set=tempo] [aria-pressed=true]": "Обычно",
+      "[data-set=kino] [aria-pressed=true]": "Всегда",
+      "[data-set=music] [aria-pressed=true]": "Включена"
+    }
+  },
+  {
+    "что": "версия 19: скорость ходов и боёв — «Быстро»",
+    "данные": {
+      "game": {
+        "v": 1,
+        "mode": "friend",
+        "bot": "fitil",
+        "me": "w",
+        "moves": [
+          "d2d4"
+        ],
+        "over": null,
+        "counted": false
+      },
+      "settings": {
+        "effects": "full",
+        "sound": "on",
+        "music": "off",
+        "eco": "off",
+        "spin": "on",
+        "kino": "hits",
+        "tempo": "fast"
+      }
+    },
+    "видно": {
+      "#moves": "1. d4",
+      "[data-set=tempo] [aria-pressed=true]": "Быстро"
+    }
   }
 ]

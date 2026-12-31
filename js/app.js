@@ -16,7 +16,8 @@ const calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)')
 
 // ---------- состояние ----------
 // Сохранение партии: { v: 1, mode: 'bot' | 'friend', bot, me, moves: ['e2e4', …], over: null | 'w' | 'b' (кто сдался) }
-const set = { effects: calm ? 'fast' : 'full', sound: 'on', music: 'off', eco: 'off', spin: 'on', kino: 'hits', ...store.get('settings', {}) };
+const set = { effects: calm ? 'fast' : 'full', sound: 'on', music: 'off', eco: 'off', spin: 'on', kino: 'hits', tempo: 'norm', ...store.get('settings', {}) };
+const TEMPO = { slow: .7, norm: 1, fast: 1.8 }; // скорость ходов и боёв
 let game = null, chess = new Chess(), gen = 0, sel = null, thinking = false, playing = false, splash = !window.appUpdated, stage = null, pending = null;
 const sound = new Sound(), engine = new Engine();
 function hear() { sound.on = set.sound === 'on'; sound.music = set.music === 'on'; sound.calm = set.eco === 'on'; } // звуки и музыка — порознь; в экономном режиме факелы молчат
@@ -268,7 +269,7 @@ kinoHint();
 function apply() {
   hear(); sound.set(); sound.unlock();
   kinoHint();
-  if (!stage) return; stage.effects = set.effects; stage.kino = set.kino; if (stage.eco !== (set.eco === 'on')) stage.setEco(set.eco === 'on');
+  if (!stage) return; stage.effects = set.effects; stage.kino = set.kino; stage.tempo = TEMPO[set.tempo] || 1; if (stage.eco !== (set.eco === 'on')) stage.setEco(set.eco === 'on');
 }
 for (const e of ['pointerup', 'click', 'keydown']) document.addEventListener(e, () => { if (!sound.ctx || sound.ctx.state !== 'running') sound.unlock(); }, true); // любое первое касание, не только доски
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sound.sleep(); else { if (sound.ctx) sound.unlock(); if (stage) { stage.last = 0; stage.wake(); } } });
@@ -336,7 +337,7 @@ async function begin() {
   if (window.__noHall) { splash = false; $('#splash').remove(); return; } // проверкам обновления зал не нужен
   let s, intro = null;
   try {
-    s = new Stage($('#hall')); s.effects = set.effects; s.kino = set.kino; s.eco = set.eco === 'on';
+    s = new Stage($('#hall')); s.effects = set.effects; s.kino = set.kino; s.tempo = TEMPO[set.tempo] || 1; s.eco = set.eco === 'on';
     s.sound = (...a) => sound.play(...a); s.onPick = onPick; s.still = calm;
     s.onFilm = (k) => { const b = document.body.classList, on = k > .02; if (on !== b.contains('kino')) { b.toggle('kino', on); $('#call').classList.remove('on'); } for (const q of ['#top', '#bottom', '#shade']) { const e = $(q).style, o = Math.max(0, 1 - 1.8 * k); e.opacity = o; e.visibility = o ? '' : 'hidden'; } }; // на время показа экран чистый
     if (splash && !calm) intro = new Intro(s, M.intro, $('#splash'));

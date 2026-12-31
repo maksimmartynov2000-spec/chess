@@ -56,6 +56,8 @@ export class Rubble {
     Object.assign(this, { s: stage, list, rate, from, height, side, kind }); this.g = { position: from }; this.t = 0; this.heard = false; this.free = new Set(); this.axis = new Map();
     list.forEach((x, i) => { const h = hull(x.c); Object.assign(x, { i, h, P: new Float32Array(h.length), r: x.c.r, k: x.c.k, on: [], sup: [], props: [], swept: 0, sc: 1, rest: false, down: false, still: 0, gone: false, knock: -1, home: x.m.position.clone(), bend: Math.random() < .5 ? -1 : 1 }); this.place(x); });
   }
+  // Устройство не успевает: мелкая половина кусков рассыпается, едва коснётся пола, остальные считаются реже. Сквозь статуи и пол по-прежнему никто не проходит
+  ease() { this.easy = true; [...this.list].sort((a, b) => b.c.vol - a.c.vol).slice(Math.ceil(this.list.length * .55)).forEach((x) => { x.spare = true; }); }
   kill() { this.list.forEach((x) => this.s.scene.remove(x.m)); this.s.debris.delete(this); this.s.shadows = true; }
 
   // Крайние точки на своих местах
@@ -87,8 +89,8 @@ export class Rubble {
   }
 
   step(dt) {
-    const s = this.s; dt = Math.min(dt, .04) * this.rate; if (!(dt > 0)) return; this.t += dt; s.shadows = true;
-    const obs = []; let fast = 0; for (const x of this.list) if (!x.gone && !x.rest) fast = Math.max(fast, x.vel.length()); const n = Math.min(14, Math.max(1, Math.ceil(dt / .011), Math.ceil(fast * dt / STEP))), h = dt / n, skip = fast < 1.5 ? 1 : Math.ceil(n / 3); // путь быстрого куска проверяем чаще: статую он не проскочит
+    const s = this.s; dt = Math.min(dt, .04 * Math.max(1, s.beat)) * this.rate; if (!(dt > 0)) return; this.t += dt; s.shadows = true;
+    const obs = []; let fast = 0; for (const x of this.list) if (!x.gone && !x.rest) fast = Math.max(fast, x.vel.length()); const n = Math.min(14, Math.max(1, Math.ceil(dt / (this.easy ? .017 : .011)), Math.ceil(fast * dt / STEP))), h = dt / n, skip = this.easy ? n : fast < 1.5 ? 1 : Math.ceil(n / 3); // путь быстрого куска проверяем чаще: статую он не проскочит
     for (const p of s.all) { const g = p.g.position, w = p.was || g, d = [g.x - w.x, g.y - w.y, g.z - w.z], sp = Math.hypot(d[0], d[2]) / dt; obs.push({ p, K: p.K, x: w.x, y: w.y, z: w.z, d, sp, fx: sp ? d[0] / dt / sp : 0, fz: sp ? d[2] / dt / sp : 0, max: (outline(p.K), p.K.widest), ...lean(p.g.quaternion) }); }
     if (this.t < HOLD) { // трещины: куски чуть расходятся на месте. Кого задел чужой постамент (в замахе фигура подаётся вперёд), того он сразу отодвигает
       const k = this.t / HOLD * .03, m = new V3(); for (const x of this.list) { x.m.position.copy(x.home).addScaledVector(m.copy(x.home).sub(this.from).setY((x.home.y - this.height / 2) * .6), k); this.place(x); for (const o of obs) { const q = this.out({ ...o, x: o.x + o.d[0], y: o.y + o.d[1], z: o.z + o.d[2] }, x); if (q) { const d = Math.min(q.pen, .09); x.home.x += q.nx * d; x.home.z += q.nz * d; this.shift(x, q.nx * d, 0, q.nz * d); } } } return;
@@ -108,7 +110,7 @@ export class Rubble {
       x.on = x.on.filter((y) => !y.gone && !y.dust); x.sup = x.sup.filter((q) => !q.y || x.on.includes(q.y)); if (this.firm(x) < .1) { x.rest = false; x.still = 0; }
     }
     for (const x of this.list) { // под конец обломок рассыпается в пыль там, где лежит
-      if (x.gone || this.t < x.f) continue; if (!x.dust && this.t < LAST && (!x.rest || this.t < x.since + .2 || this.list.some((y) => !y.gone && !y.dust && y.sup.some((q) => q.y === x)))) { x.f = this.t; continue; } // ещё катится или на нём лежат: куча рассыпается сверху вниз
+      if (x.spare && !x.gone && !x.dust && x.down) x.f = Math.min(x.f, this.t); else if (x.gone || this.t < x.f) continue; else if (!x.dust && this.t < LAST && (!x.rest || this.t < x.since + .2 || this.list.some((y) => !y.gone && !y.dust && y.sup.some((q) => q.y === x)))) { x.f = this.t; continue; } // ещё катится или на нём лежат: куча рассыпается сверху вниз
       const k = clamp((this.t - x.f) / FADE, 0, 1); if (!x.dust) { x.dust = 1; s.puff(x.m.position.clone().setY(x.lo), x.r * .5, .2 + x.r, 2, .55); this.grit(x, 3 + Math.round(x.r * 14)); }
       const lo = x.lo; x.sc = 1 - k * k * .98; x.m.scale.setScalar(x.sc); this.place(x); if (x.rest && x.low) for (let i = 0; i < 3; i++) this.shift(x, 0, this.base(x).up, 0); else this.shift(x, 0, lo - x.lo, 0); // низ остаётся на полу, у края доски — на краю
       if (k === 1) this.lose(x);
@@ -135,10 +137,10 @@ export class Rubble {
     const p = x.m.position, P = x.P, A = []; if (x.floor === this.t || (x.rest && x.low)) { const { up } = this.base(x); for (let i = 0; i < P.length; i += 3) if (this.D[i / 3] > up - .012) A.push(P[i] - p.x, P[i + 2] - p.z); for (let i = 0; i < this.rim.length; i += 3) if (this.rim[i] > up - .012) A.push(this.rim[i + 1] - p.x, this.rim[i + 2] - p.z); } for (const q of x.sup) A.push(q.x - p.x, q.z - p.z);
     if (!A.length) return -1; let m = 1e9; for (let k = 0; k < 16; k++) { const c = Math.cos(k * TURN / 16), z = Math.sin(k * TURN / 16); let e = -1e9; for (let i = 0; i < A.length; i += 2) e = Math.max(e, A[i] * c + A[i + 1] * z); if (e < m) { m = e; this.dx = c; this.dz = z; } } return m / Math.max(.02, p.y - x.lo);
   }
-  // Кусок на опоре гасит скорость. Стоит на ребре или на углу — заваливается дальше, лёг гранью — замирает
+  // Кусок на опоре: стоит на ребре или на углу — заваливается дальше, лёг гранью — замирает. Скорость гасят удары и трение о пол. tired — под конец ждём покоя меньше
   settle(x, h) {
     const v = x.vel, w = x.spin, on = x.floor === this.t || x.sup.length; if (!on) return;
-    const f = this.firm(x), sp = w.length(), tired = clamp(this.t - 1.8, 0, 1), q = Math.exp(-h * (f >= FIRM ? 12 : 1.5 + (f > 0 && x.swept >= .8 ? 4.5 : 0) + 4 * tired)); // tired — под конец куча вязнет w.multiplyScalar(q); v.x *= Math.exp(-h * 3); v.z *= Math.exp(-h * 3);
+    const f = this.firm(x), tired = clamp(this.t - 1.8, 0, 1);
     const more = x.swept < (x.sup.length ? .8 : 1.6); if (f < FIRM && more) { x.swept += h; const a = w.x * this.dz - w.z * this.dx; if (a < 2.4) { const g = Math.min(2.4 - a, 34 * h); w.x += this.dz * g; w.z -= this.dx * g; } } // подталкиваем туда, куда ближе упасть
     const p = x.m.position, o = x.m.quaternion; if (!x.mark || x.mark.distanceToSquared(p) > 1.5e-4 || Math.abs(x.turn.dot(o)) < .9992) { (x.mark || (x.mark = new V3())).copy(p); (x.turn || (x.turn = new Q4())).copy(o); x.still = 0; return; } // сдвинулся или повернулся — ещё не лежит
     x.still += h; if (f < FIRM && more) return; if (x.still < (f > .06 ? .1 : .25 - .1 * tired)) return; // стоит на ребре — ждём, пока завалится; зажат соседями и не падает — тоже лежит
@@ -159,7 +161,7 @@ export class Rubble {
   pairs(l, h) {
     const C = []; for (const x of l) if (!x.rest) x.sup.length = 0;
     for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) {
-      const a = l[i], b = l[j]; if (a.gone || b.gone || (a.rest && b.rest) || a.dust || b.dust) continue;
+      const a = l[i], b = l[j]; if (a.gone || b.gone || (a.rest && b.rest) || a.dust || b.dust || a.spare || b.spare) continue;
       const p = a.m.position, q = b.m.position, dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z, L = Math.hypot(dx, dy, dz), key = a.i * 64 + b.i; if (L > a.r + b.r) { this.free.add(key); this.axis.delete(key); continue; } if (L < .01) continue; if (!this.free.has(key) && this.t > .7) this.free.add(key);
       let d = this.axis.get(key), n = 3; if (!d) { this.axis.set(key, d = { x: dx / L, y: dy / L, z: dz / L }); n = 7; } let pen = this.gap(a, b, d, n) + SLOP; if (pen > .010) { // залезли заметно: направление могло устареть, ищем заново с разных сторон
         const H = Math.hypot(dx, dz) || 1; for (const o of [{ x: dx / L, y: dy / L, z: dz / L }, { x: dx / H * .1, y: dy < 0 ? -.995 : .995, z: dz / H * .1 }, { x: dx / H * .995, y: dy < 0 ? -.1 : .1, z: dz / H * .995 }]) { const q = this.gap(a, b, o, 8) + SLOP; if (q < pen) { pen = q; d.x = o.x; d.y = o.y; d.z = o.z; } }
@@ -170,7 +172,7 @@ export class Rubble {
       this.meet(a, b, nx, ny, nz, F.x - p.x, F.y - p.y, F.z - p.z, F.x - q.x, F.y - q.y, F.z - q.z, 1, BOUNCE);
       const every = Math.max(1, F.at.length / 12); for (let e = 0; e < F.at.length / 3; e += every) { const o = Math.floor(e) * 3, X = F.at[o], Y = F.at[o + 1], Z = F.at[o + 2]; C.push([a, b, nx, ny, nz, X - p.x, Y - p.y, Z - p.z, X - q.x, Y - q.y, Z - q.z]); if (ny > -.35 && !b.rest) b.sup.push({ x: X, z: Z, y: a }); if (ny < .35 && !a.rest) a.sup.push({ x: X, z: Z, y: b }); } // лежит сверху или прислонился сбоку
     }
-    if (C.length) for (let k = 0; k < 4; k++) { for (const c of C) this.meet(...c, 1, 0); for (const x of l) if (!x.rest) { this.prop(x); if (x.floor === this.t && x.legs) for (let i = 0; i < x.legs.length; i += 3) this.strike(x, x.legs[i], x.legs[i + 1], x.legs[i + 2], 0, 1, 0, 0); } } // стопка: давление расходится по всем касаниям
+    if (C.length) for (let k = this.easy ? 2 : 0; k < 4; k++) { for (const c of C) this.meet(...c, 1, 0); for (const x of l) if (!x.rest) { this.prop(x); if (x.floor === this.t && x.legs) for (let i = 0; i < x.legs.length; i += 3) this.strike(x, x.legs[i], x.legs[i + 1], x.legs[i + 2], 0, 1, 0, 0); } } // стопка: давление расходится по всем касаниям
   }
   // Встреча двух кусков в точке: (ax…) — от середины первого, (ox…) — от середины второго. Возвращает скорость сближения, go — обменяться импульсом
   meet(a, b, nx, ny, nz, ax, ay, az, ox, oy, oz, go, e) {
