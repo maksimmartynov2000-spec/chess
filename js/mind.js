@@ -131,9 +131,9 @@ export function decide(hero, skill, fen, lines, again = () => 0, rnd = Math.rand
     else if (won && r.mate > 0) v = ref + 900 - r.mate * 25; // мат в уме не досчитал, но чувствует, что король прижат
     else if (won && Math.abs(l.cp) < 20 && !r.sum && top > 400) v = ref - 700; // пат или потеря всей победы
     else v = ref + (r.mate ? 0 : (Math.max(-900, Math.min(900, l.cp - r.sum - ref))) * feel) + sum;
-    if (won && !r.mate) v += press(desk, l.uci, foeKing) * 14; else
-    v += taste(love, desk, l.uci, foeKing, opening) * taste_ + gauss() * dim; const n = again(l.uci);
-    if (love.trick && l.cp > top - 80) { const d = desk.copy(); d.move(l.uci); if (settle(d).v >= 100) v += love.trick * taste_ * 1.3; } // приманка: взять можно, но это ничего не даёт if (n) v += (v > 50 ? -90 : v < -150 ? 60 : -15) * n;
+    v += (won && !r.mate ? press(desk, l.uci, foeKing) * 14 : taste(love, desk, l.uci, foeKing, opening) * taste_) + gauss() * dim;
+    const n = again(l.uci); if (n) v += (v > 50 ? -90 : v < -150 ? 60 : -15) * n; // по кругу не ходит, если стоит лучше; проигрывая — не прочь повторить
+    if (love.trick && l.cp > top - 80) { const d = desk.copy(); d.move(l.uci); if (settle(d).v >= 100) v += love.trick * taste_ * 1.3; } // приманка: взять можно, но это ничего не даёт
     view.push(v); if (!best || v > best.v) best = { v, uci: l.uci, r, saw };
   }
   const near = view.filter((v) => best.v - v < 60).length, first = desk.b[at(best.uci.slice(2))]; // трудно: много похожих ходов или тонкий приём; просто: взять в ответ или ход один

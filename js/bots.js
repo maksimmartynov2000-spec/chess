@@ -6,7 +6,7 @@
 import { decide, fromBook, plan } from './mind.js';
 
 export const BOTS = [
-  { id: 'fitil', name: 'Фитиль', title: 'юный оруженосец', rate: 400, skill: 380, pace: .8, love: { attack: 1, queen: .7 }, blind: { d: 120, k: 120 },
+  { id: 'fitil', name: 'Фитиль', title: 'юный оруженосец', rate: 400, skill: 380, pace: .8, love: { attack: 1, queen: 1.1 }, blind: { d: 120, k: 120 },
     about: 'Рвётся в бой и рано выводит ферзя. Дальних слонов не видит.',
     say: { start: 'Ой, моя очередь? Я готов!', take: 'Получилось! Вы видели?', lose: 'Ай! Эта мне нравилась.', check: 'Шах! Я правильно говорю?', win: 'Я выиграл? Правда?', end: 'Ух, здорово вы! Ещё раз?', draw: 'Ничья! Это почти победа.' },
     book: { w: ['e2e4 e7e5 d1h5', 'e2e4 e7e5 f1c4 b8c6 d1f3', 'e2e4 c7c5 f1c4', 'e2e4 e7e6 f1c4', 'e2e4 d7d5 e4d5'],
