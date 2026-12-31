@@ -10,6 +10,11 @@ export const LETTER = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'quee
 // bend в заголовке (может не быть) — подвижные части: веса вершин по суставам (до восьми, от корня к концам), места и оси суставов, точки оружия tips.
 // Имена суставов: a0, a1, a2 — рука с оружием (плечо, локоть, кисть); у фигуры, которая оживает, ещё rise, yaw, pitch — торс, hy, hp — голова, l0, l1 — другая рука;
 // move — сустав не поворачивает, а сдвигает вдоль оси; tipw — какие суставы несут оружие; eyes — глаза; shed — точки, откуда сыплется пыль; w у обломка — его веса
+// Тень на показах взятия дают только крупные обломки: от мелкой крошки её не видно, а треугольников она прибавляет столько же, сколько сама статуя
+const CASTS = 13000;
+function solid(parts) {
+  let n = 0; for (const c of [...parts].sort((a, b) => b.vol - a.vol)) { const g = c.geo, k = (g.groups.length ? g.groups[0].count : g.index.count) / 3; c.cast = n + k <= CASTS || !n; if (c.cast) n += k; } return parts;
+}
 function parse(buf) {
   const n = new DataView(buf).getUint32(0, true);
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
@@ -46,7 +51,7 @@ function parse(buf) {
   }
   return {
     height: head.height, radius: head.radius, look: head.look || 1, body, shadow, bend,
-    parts: head.parts.map((p) => ({ geo: geo(p), c: new T.Vector3(...p.c), r: p.r, h: p.h, vol: p.vol, w: p.w })),
+    parts: solid(head.parts.map((p) => ({ geo: geo(p), c: new T.Vector3(...p.c), r: p.r, h: p.h, vol: p.vol, w: p.w }))),
   };
 }
 

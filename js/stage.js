@@ -51,6 +51,8 @@ function make(K, side) {
 
 // Точка после поворота суставов: от концов к корню, сначала кисть, потом локоть, плечо, торс. ang — углы, w — веса точки, turn — сюда сложить общий поворот
 const BQ = new T.Quaternion();
+// Сколы (вторая часть обломка) в тень не рисуем. Без них обломок полый, поэтому оставшееся рисуется в тень с обеих сторон: иначе тень пропадает, когда он повёрнут к свету камнем
+const outer = (r, o, c, sc, geo, mat, group) => { mat.side = T.DoubleSide; if (group && group.materialIndex) geo.setDrawRange(0, 0); }, whole = (r, o, c, sc, geo) => geo.setDrawRange(0, Infinity);
 function bent({ J, A, move }, v, ang, w, turn) {
   for (let i = J.length - 1; i >= 0; i--) {
     const a = ang[i] * w[i]; if (!a) continue;
@@ -66,7 +68,7 @@ const wrap = (x) => Math.atan2(Math.sin(x), Math.cos(x));
 const BLOW = {
   r: { up: [2.45, 1.45, 0], low: [.55, .1, 0], lag: [1, 1.7, 1], twist: -.28, lean: [-.07, .15], push: [-.10, .06], sec: [.46, .1, .17, .16, .42] },
   n: { up: [.8, .35, .3], low: [.35, -.3, -2.0], lag: [1, 1.2, 1.25] }, // рубит в прыжке, см. charge
-  b: { up: [1.25, .35, -1.45], low: [.5, 0, -2.3], lag: [1, 1.5, 1.1], even: true, twist: .1, aim: .25, lean: [-.06, .14], push: [-.08, .13], sec: [.5, .1, .2, .16, .46] }, // третий угол — посох: верхом вперёд
+  b: { up: [1.25, .35, -1.45], low: [.5, 0, -2.3], lag: [1, 1.5, 1.1], even: true, twist: .1, aim: .12, lean: [-.06, .14], push: [-.08, .13], sec: [.5, .1, .2, .16, .46] }, // третий угол — посох: верхом вперёд
   k: { up: [1.55, .1, 1.75], low: [.6, 0, 0], lag: [1, 1, 1.5], twist: 0, round: -.65, lean: [-.08, .15], push: [-.10, .06], sec: [.75, .2, .26, .2, .6] }, // двумя руками, медленно и тяжело
   q: { up: [.45, 1.0, .45], low: [-.55, .35, -1.6], lag: [1.1, 1.5, 1.2], twist: .4, aim: 0, lean: [-.05, .22], push: [-.04, .18], sec: [.42, .1, .2, .14, .45] }, // наотмашь: плечо вокруг вертикали, подъём, локоть
   p: { up: [2.5, 1.2, 0], low: [.55, .15, 0], lag: [1, 1.7, 1], twist: -.3, round: -.55, lean: [-.08, .16], push: [-.08, .08], sec: [.42, .08, .16, .15, .4] },
@@ -615,7 +617,7 @@ export class Stage {
     const eye = this.film && !this.film.quiet ? this.film.toEye() : null, side = eye && new V3(eye.z, 0, -eye.x); // в кино обломки летят к зрителю и в стороны, а не за край кадра
     const hat = eye && K.parts.reduce((a, c) => (c.c.y > a.c.y ? c : a)); // верхушка (шляпа, корона, митра) — прямо на зрителя, чуть мимо
     for (const c of K.parts) {
-      const m = new T.Mesh(c.geo, mats); m.castShadow = m.receiveShadow = true;
+      const m = new T.Mesh(c.geo, mats); m.castShadow = c.cast; m.receiveShadow = true; m.onBeforeShadow = outer; m.onAfterShadow = whole;
       const own = new Q4(); m.position.copy(c.w && v.ang ? bent(K.bend, c.c.clone(), v.ang, c.w, own) : c.c).applyMatrix4(g.matrixWorld); m.quaternion.copy(g.quaternion).multiply(own); this.scene.add(m); // из той позы, в которой застал удар
       const o = m.position.clone().sub(point), dist = o.length(), k = power * clamp(1.65 - dist * .95, .35, 1.5), small = clamp(.018 / (c.vol + .006), .6, 1.7);
       const vel = o.normalize().multiplyScalar((down ? 1.5 : 1.1) * k * small).addScaledVector(dir, (down ? .5 : 1.7) * k * small);

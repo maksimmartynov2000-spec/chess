@@ -294,6 +294,21 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
         s.setPosition(home, true); return out;
       }, who); h.ok(!bad.length, 'ни оружие, ни постамент не проходят сквозь соседние статуи' + (bad.length ? ' — ' + bad.join('; ') : '')); await h.same('статуи на местах');
     }]),
+    ['треугольники на показах взятия', { moves: [], set: { spin: 'off', kino: 'hits' } }, async (h) => {
+      // вся расстановка на доске, пара посередине; тяжелее всего — сразу после удара и когда камера уже вернулась к доске, а обломки ещё лежат. Последняя пара: взяли и тут же взяли в ответ
+      const r = await h.p.evaluate(async () => {
+        const s = __app.stage, R = s.renderer, dens = s.density, pr = R.getPixelRatio(), home = Object.fromEntries([...s.pieces].map(([q, p]) => [q, p.id])), out = [];
+        s.still = false; s.density = () => {}; R.setPixelRatio(.1); R.setSize(s.w, s.h, false);
+        for (const [A, V, back] of ['rp', 'bn', 'nb', 'qr', 'pq', 'bk', 'nbr']) {
+          const map = { ...home }, take = (id) => { const q = Object.keys(map).find((k) => map[k] === id); delete map[q]; }; take('w' + A); take('b' + V); const a = A === 'n' ? 'c3' : 'e4', v = 'd5'; if (back) { take('b' + back); map.d6 = 'b' + back; } map[a] = 'w' + A; map[v] = 'b' + V; s.setPosition(map, true); s.shown = -1e9;
+          let top = 0, hits = 0; const sh = s.shatter; s.shatter = function (...x) { hits++; return sh.apply(this, x); };
+          for (const m of [{ from: a, to: v, capture: v }, back && { from: 'd6', to: v, capture: v }]) { if (!m) continue; let done = false; s.play(m).then(() => { done = true; }); await new Promise((q) => setTimeout(q)); for (let i = 0; i < 300 && !(done && !s.film); i++) { s.step(1 / 30); if (hits && i % 5 === 0) { s.shadows = true; shot(); top = Math.max(top, R.info.render.triangles); } await new Promise((q) => setTimeout(q)); } }
+          s.shatter = sh; for (let i = 0; i < 60; i++) s.step(1 / 20); out.push([A + '×' + V + (back ? ', ' + back + '×' + A : ''), Math.round(top / 1000), hits]);
+        }
+        s.still = true; s.density = dens; R.setPixelRatio(pr); R.setSize(s.w, s.h, false); s.setPosition(home, true); return out;
+      });
+      h.ok(r.every((x) => x[2] === (x[0].includes(',') ? 2 : 1) && x[1] > 100 && x[1] <= 520), 'не больше 520 тысяч вместе с тенями: ' + r.map((x) => `${x[0]} — ${x[1]}`).join(', ')); await h.same('статуи на местах');
+    }],
     ['белые и чёрные', { moves: ['e2e4'], set: { spin: 'off' } }, async (h) => {
       const names = await h.p.evaluate(() => [document.querySelector('#side [data-v="w"]'), document.querySelector('#side [data-v="b"]'), document.querySelector('#figSide [data-v="w"]'), document.querySelector('#figSide [data-v="b"]'), document.querySelector('#status')].map((x) => x.textContent.trim()).join(' / '));
       h.ok(names === 'Белые / Чёрные / Белые / Чёрные / Ход: чёрные', 'выбор стороны, просмотр, чей ход: ' + names);
