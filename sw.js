@@ -12,7 +12,7 @@ const FILES = [
   'lib/three.js',
   'lib/chess.js',
   'js/app.js', 'js/progress.js', 'js/cloud.js', 'js/cloud-common.js',
-  'js/film.js', 'js/stage.js', 'js/rubble.js', 'js/viewer.js', 'js/intro.js',
+  'js/film.js', 'js/stage.js', 'js/rubble.js', 'js/viewer.js', 'js/judge.js', 'js/review.js', 'js/intro.js',
   'js/hall.js',
   'js/stone.js',
   'js/bots.js',
