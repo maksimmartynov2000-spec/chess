@@ -112,7 +112,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
     ['Мат', { moves: 'e2e4 e7e5 d1h5 b8c6 f1c4 g8f6'.split(' '), mode: 'bot', bot: 'moh' }, async (h) => {
       await h.p.evaluate(() => { __app.go('h5f7'); }); h.ok(await h.until("document.querySelector('#dlgEnd').open"), 'мат замечен, окно открылось'); h.ok(/Вы победили/.test(await h.text('#hEnd')) && /Мат/.test(await h.text('#endText')), await h.text('#hEnd') + ' ' + await h.text('#endText'));
       h.ok(await h.p.evaluate(() => !__app.stage.pieces.has('e8')), 'король чёрных рухнул'); await h.pump(); await h.shot('mate');
-      h.ok(await h.p.evaluate(() => JSON.parse(localStorage.getItem('app--:score')).moh[0]) === 1, 'победа записана в счёт');
+      h.ok(await h.p.evaluate(() => __app.score().moh[0]) === 1, 'победа записана в счёт');
       await h.p.click('#dlgEnd [data-close].sec'); await h.p.click('#undo'); await h.pump(); h.ok((await h.moves()).split(' ').length === 6, 'после мата можно отменить ход'); await h.same('король снова стоит');
     }],
     ['Пат', { moves: 'e2e3 a7a5 d1h5 a8a6 h5a5 h7h5 h2h4 a6h6 a5c7 f7f6 c7d7 e8f7 d7b7 d8d3 b7b8 d3h7 b8c8 f7g6'.split(' '), set: { effects: 'fast' } }, async (h) => {
@@ -175,6 +175,9 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       await h.p.setViewportSize({ width: 393, height: 852 }); await h.p.waitForTimeout(60); await h.menu('#openSet');
       const v = await h.p.evaluate(() => [...document.querySelectorAll('#dlgSet h3, #dlgSet summary')].filter((e) => e.checkVisibility()).map((e) => e.textContent)); h.ok(v.join() === 'Кино во время хода,Скорость ходов и боёв,Звуки,Музыка,Ещё', 'в настройках сверху только частое: ' + v.join(', '));
       await h.p.click('#more summary'); h.ok(await h.p.evaluate(() => ['#smash', '[data-set=eco]', '[data-set=spin]', '#openAbout'].every((q) => document.querySelector(q).checkVisibility())), 'остальное — в «Ещё»'); await h.shot('more'); await h.p.click('#dlgSet [data-close]');
+      await h.p.setViewportSize({ width: 852, height: 393 }); await h.p.waitForTimeout(60); await h.menu('#openSet'); await h.p.click('#more summary'); await h.p.waitForTimeout(200);
+      h.ok(await h.p.evaluate(() => document.querySelector('#more summary').getBoundingClientRect().top >= document.querySelector('#dlgSet .head').getBoundingClientRect().bottom - 1), 'открыли «Ещё» — его строка не под заголовком');
+      h.ok(await h.p.evaluate(() => { const d = document.querySelector('#dlgSet'), x = d.querySelector('.x'); d.scrollTop = 1e5; const b = x.getBoundingClientRect(), w = d.getBoundingClientRect(); return d.scrollTop > 100 && b.top >= w.top && b.bottom < w.top + 80 && x.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); }), 'лёжа, настройки прокрутили до конца — крестик на месте'); await h.shot('settings-low'); await h.p.click('#dlgSet [data-close]'); await h.p.setViewportSize({ width: 393, height: 852 }); await h.p.waitForTimeout(60);
       await h.menu('#openMoves'); h.ok(/^1\.\s*e4/.test(await h.text('#moves')) && /мастер/.test(await h.text('#gameInfo')), 'запись партии — в меню'); await h.p.click('#dlgMoves [data-close]');
     }],
     ['прежнее «Быстрое» разрушение', { moves: ['e2e4'], set: { effects: 'fast' } }, async (h) => { // эта вкладка — с «Уменьшением движения»: скорость не меняется, показ спокойный, как был; без него — в tools/saves.json
