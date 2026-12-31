@@ -192,7 +192,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
         }
         for (const k of ['t', 'show', 'low', 'far']) r[k] = +r[k].toFixed(2); return r;
       }, [mv, o]);
-      const was = await view(); let r = await play('d1d4'); h.ok(r.film && r.cut && r.hid && r.low < 2 && r.t > 2.5 && r.t < 6, `взятие от себя: смена кадра, камера на высоте ${r.low}, панели ушли, ${r.t} с`);
+      const was = await view(); let r = await play('d1d4'); h.ok(r.film && r.hid && r.low < 2 && r.t > 2.5 && r.t < 6, `взятие от себя: камера на высоте ${r.low}, панели ушли, ${r.t} с`);
       let now = await view(); h.ok(now === was, 'после показа — тот же вид, всё на экране, затемнения нет' + (now === was ? '' : ` — ${was} → ${now}`)); await h.same('статуи на местах');
       r = await play('b8c6'); h.ok(!r.film && r.far < .3, 'тихий ход при «Взятия» — без кино');
       r = await play('d4f6'); h.ok(r.film && r.t < 6, `взятие наискосок, ${r.t} с`);
@@ -233,14 +233,14 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
         };
         __app.go(mv).then(() => { done = true; }); await new Promise((q) => setTimeout(q));
         for (; r.t < 20 && !(done && __app.idle); r.t += 1 / 30) {
-          s.step(1 / 30); r.a = Math.max(r.a, eyes(p)); r.look = Math.max(r.look, bone(p, 'hy')); r.rise = Math.max(r.rise, bone(p, 'rise')); if (!v.gone) { r.b = Math.max(r.b, eyes(v)); r.shield = Math.max(r.shield, bone(v, 'l0')); }
+          s.step(1 / 30); r.cut = r.cut || !!(s.film && s.film.cut); r.a = Math.max(r.a, eyes(p)); r.look = Math.max(r.look, bone(p, 'hy')); r.rise = Math.max(r.rise, bone(p, 'rise')); if (!v.gone) { r.b = Math.max(r.b, eyes(v)); r.shield = Math.max(r.shield, bone(v, 'l0')); }
           if (stop && r.t > stop) { document.querySelector('#undo').click(); for (let k = 0; k < 200 && !(__app.idle && !s.moving); k++) { s.step(1 / 30); await new Promise((q) => setTimeout(q)); } break; }
           await new Promise((q) => setTimeout(q));
         }
         s.shatter = sh; s.flush = fl; r.back = [...s.all].every((x) => x.mesh.geometry === x.K.body && !x.life && !x.ang) && !s.limbs.size; r.t = +r.t.toFixed(2); r.ms = +(r.cost / Math.max(1, r.n)).toFixed(2); return r;
       }, [mv, stop]);
       for (const [name, at] of [['пробуждении', .8], ['замахе', 2.3]]) { const r = await play('h1h7', at); h.ok(r.a > .5 && r.back, `отменили ход на ${name}: глаза погасли, все застыли`); await h.same('статуи на местах'); }
-      let r = await play('h1h7'); h.ok(r.a === 1 && r.b === 1 && r.look > .2 && r.rise > .03, `ладья проснулась: глаза, взгляд ${r.look.toFixed(2)}, плечи`); h.ok(r.shield > .7, 'пешка вскинула щит');
+      let r = await play('h1h7'); h.ok(r.a === 1 && r.b === 1 && r.look > .2 && r.rise > .03, `ладья проснулась: глаза, взгляд ${r.look.toFixed(2)}, плечи`); h.ok(r.shield > .7, 'пешка вскинула щит'); h.ok(r.cut, 'бьёт от себя — камера сменила кадр, а не полетела вокруг');
       h.ok(r.gap !== null && r.gap < .03 && r.out > .05, `раскололась из той же позы: щит вынесен на ${r.out && r.out.toFixed(2)}, расхождение ${r.gap && r.gap.toFixed(3)}`); h.ok(r.back, 'ладья снова застыла'); h.ok(r.t < 6, `весь показ ${r.t} с`); h.ok(r.ms < 3, `поза за кадр считается ${r.ms} мс`); await h.same('статуи на местах');
       await h.p.evaluate(() => { __app.stage.kino = 'off'; }); r = await play('h8h7'); h.ok(r.a === 0 && r.b === 0 && r.back, 'кино выключено — никто не оживает');
       await h.p.evaluate(() => { __app.stage.kino = 'hits'; }); await h.same('статуи на местах');
