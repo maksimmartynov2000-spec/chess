@@ -152,6 +152,8 @@ export const LIST = {
   hitK: [3, () => { const o = buf(2.6); thud(o, .001, 1.9, 42, .6); warm(o, 1.9); const m = peak(o); steel(o, .001, m * .62, near(228, .03), 2.0); steel(o, .001, m * .30, near(341, .03), 1.5); burst(o, .001, .09, m * .75, 350, 3600); stone(o, .002, m * .8, .7); stone(o, .018, m * .55, .55); return done(o); }], // двуручный меч: тяжело, гудит дольше всех
   // статуя раскололась: треск сразу, осыпь — отдельно, её держим до конца замедления
   crackS: [2, () => crack(.30, .55)], crackM: [3, () => crack(.55, .7)], crackL: [3, () => crack(.85, .95)],
+  // пол гудит от удара: низ, его обертоны (их и слышно на телефоне) и плиты, которые стукнули по постели
+  boom: [2, () => { const o = buf(1.3); thud(o, .001, 1.7, 39, .75); const r = low(hiss(1.3), 210, 2); add(o, shape(r, (t) => Math.exp(-t * 4.2) * (.7 + .3 * Math.sin(t * 84)) * ease(clamp(t / .015))), 1.1 / peak(r)); warm(o, 2.2); const m = peak(o); for (const [t, a] of [[.004, .5], [.075, .32], [.150, .2], [.225, .1]]) stone(o, near(t, .1), m * a, .62 + .2 * R()); sand(o, .02, .7, m * .5); return done(o, .9, .2); }],
   fallS: [2, () => rubble(.30)], fallM: [2, () => rubble(.55)], fallL: [2, () => rubble(.9)],
   // шах: два тяжёлых удара и тёмный колокол с малой секундой
   check: [1, () => { const o = buf(3.2); thud(o, .001, 1.0, 58, .30); thud(o, .19, 1.7, 49, .6); warm(o, 1.8); const m = peak(o); bell(o, .19, m * .40, 146.8, 2.8); bell(o, .19, m * .46, 293.7, 2.4); bell(o, .19, m * .30, 311.1, 2.0); add(o, choir(2.2, [73.4, 110, 116.5], AH, (t) => ease(clamp(t / .28)) * Math.exp(-Math.max(0, t - .35) * 2.2)), m * .16, .1); return done(o, .9, .3); }],

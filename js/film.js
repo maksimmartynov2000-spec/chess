@@ -9,8 +9,8 @@ const ray = (pol, az, to) => to.set(-Math.sin(pol) * Math.sin(az), -Math.cos(pol
 
 // Ракурс взятия — сбоку: статуи стоят лицом друг к другу, и видны и замах нападающего, и лицо жертвы.
 // off — поворот от направления удара (0 — из-за спины нападающего, 1,57 — ровно сбоку), внутри этих пределов камера сама ищет, где пару ничто не закрывает.
-// pol — наклон (1,57 — вровень с доской), wide — запас кадра, turn — медленный доворот за время показа
-export const SHOT = { off: [1.25, 1.8], pol: 1.41, wide: 1, turn: .1 };
+// pol — наклон (1,57 — вровень с доской), eye — наклон, когда камера на уровне глаз, wide — запас кадра, turn — медленный доворот за время показа
+export const SHOT = { off: [1.25, 1.8], pol: 1.41, eye: 1.52, wide: 1, turn: .1 };
 
 const FACE = 28; // угол зрения на крупном плане
 const CUT = 1.6; // дальше такого поворота (около 90°) камера не летит, а меняет кадр через короткое затемнение
@@ -35,9 +35,10 @@ export class Film {
       this.low = lerp(.04, .05, this.tall);
       let best = null;
       // m = 1 — справа от нападающего, view — с какой стороны виднее его рука
-      for (const m of [1, -1]) for (const e of [0, .25, .5, .75, 1]) {
-        const off = lerp(...(o.off || SHOT.off), e) * m, shot = { az: face + off, pol: SHOT.pol, turn: SHOT.turn * m }, size = this.frame(shot.az) * SHOT.wide, far = Math.abs(near(stage.az, shot.az) - stage.az);
-        const cost = this.rate(shot, size) + this.cover(off) + (o.p.K.bend && m !== o.view ? 2 : 0) + .5 * far + (far > CUT ? .5 : 0) + Math.random() * .35; // чуть случайности, чтобы стороны менялись
+      // смотрим вровень с глазами статуй (eye); закрывает удар — чуть сверху, как прежде
+      for (const pol of stage.heavy ? [SHOT.eye, SHOT.pol] : [SHOT.pol]) for (const m of [1, -1]) for (const e of [0, .25, .5, .75, 1]) {
+        const off = lerp(...(o.off || SHOT.off), e) * m, shot = { az: face + off, pol, turn: SHOT.turn * m }, size = this.frame(shot.az) * SHOT.wide, far = Math.abs(near(stage.az, shot.az) - stage.az);
+        const cost = this.rate(shot, size) + this.cover(off) + (o.p.K.bend && m !== o.view ? 2 : 0) + .5 * far + (far > CUT ? .5 : 0) + (pol === SHOT.eye ? 0 : .3) + Math.random() * .35; // чуть случайности, чтобы стороны менялись
         if (!best || cost < best.cost) best = { cost, far, shot, size };
       }
       this.shot = best.shot; this.size = best.size; this.cut = best.far > CUT;

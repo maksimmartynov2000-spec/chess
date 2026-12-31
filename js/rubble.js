@@ -52,12 +52,13 @@ export function warm(K) { outline(K); K.parts.forEach((c) => { centre(c); hull(c
 
 export class Rubble {
   // list — куски: sup — точки опоры на другие куски, on — на чём лежит, floor — когда касался пола; { m — модель, c — заготовка, vel, spin, late — когда оторвётся, f — когда рассыплется }
-  constructor(stage, list, { rate, from, height, side, kind }) {
-    Object.assign(this, { s: stage, list, rate, from, height, side, kind }); this.g = { position: from }; this.t = 0; this.heard = false; this.free = new Set(); this.axis = new Map();
+  constructor(stage, list, { rate, from, height, side, kind, wave }) {
+    Object.assign(this, { s: stage, list, rate, from, height, side, kind, wave }); this.g = { position: from }; this.t = 0; this.heard = false; this.free = new Set(); this.axis = new Map();
     list.forEach((x, i) => { const h = hull(x.c); Object.assign(x, { i, h, P: new Float32Array(h.length), r: x.c.r, k: x.c.k, on: [], sup: [], props: [], swept: 0, sc: 1, rest: false, down: false, still: 0, gone: false, knock: -1, home: x.m.position.clone(), bend: Math.random() < .5 ? -1 : 1 }); this.place(x); });
   }
   // Устройство не успевает: мелкая половина кусков рассыпается, едва коснётся пола, остальные считаются реже. Сквозь статуи и пол по-прежнему никто не проходит
   ease() { this.easy = true; [...this.list].sort((a, b) => b.c.vol - a.c.vol).slice(Math.ceil(this.list.length * .55)).forEach((x) => { x.spare = true; }); }
+  get apart() { return clamp((this.t - HOLD) / .07, 0, 1); } // куски разошлись: трещин больше не видно
   kill() { this.list.forEach((x) => this.s.scene.remove(x.m)); this.s.debris.delete(this); this.s.shadows = true; }
 
   // Крайние точки на своих местах
@@ -92,8 +93,8 @@ export class Rubble {
     const s = this.s; dt = Math.min(dt, .04 * Math.max(1, s.beat)) * this.rate; if (!(dt > 0)) return; this.t += dt; s.shadows = true;
     const obs = []; let fast = 0; for (const x of this.list) if (!x.gone && !x.rest) fast = Math.max(fast, x.vel.length()); const n = Math.min(14, Math.max(1, Math.ceil(dt / (this.easy ? .017 : .011)), Math.ceil(fast * dt / STEP))), h = dt / n, skip = this.easy ? n : fast < 1.5 ? 1 : Math.ceil(n / 3); // путь быстрого куска проверяем чаще: статую он не проскочит
     for (const p of s.all) { const g = p.g.position, w = p.was || g, d = [g.x - w.x, g.y - w.y, g.z - w.z], sp = Math.hypot(d[0], d[2]) / dt; obs.push({ p, K: p.K, x: w.x, y: w.y, z: w.z, d, sp, fx: sp ? d[0] / dt / sp : 0, fz: sp ? d[2] / dt / sp : 0, max: (outline(p.K), p.K.widest), ...lean(p.g.quaternion) }); }
-    if (this.t < HOLD) { // трещины: куски чуть расходятся на месте. Кого задел чужой постамент (в замахе фигура подаётся вперёд), того он сразу отодвигает
-      const k = this.t / HOLD * .03, m = new V3(); for (const x of this.list) { x.m.position.copy(x.home).addScaledVector(m.copy(x.home).sub(this.from).setY((x.home.y - this.height / 2) * .6), k); this.place(x); for (const o of obs) { const q = this.out({ ...o, x: o.x + o.d[0], y: o.y + o.d[1], z: o.z + o.d[2] }, x); if (q) { const d = Math.min(q.pen, .09); x.home.x += q.nx * d; x.home.z += q.nz * d; this.shift(x, q.nx * d, 0, q.nz * d); } } } return;
+    if (this.t < HOLD) { // трещины: куски чуть расходятся на месте, при wave — сперва там, куда пришёлся удар. Кого задел чужой постамент (в замахе фигура подаётся вперёд), того он сразу отодвигает
+      const u = this.t / HOLD, m = new V3(); for (const x of this.list) { const c = this.wave ? Math.min(.6, x.late * 7) : 0, k = clamp((u - c) / (1 - c), 0, 1) * .03; x.m.position.copy(x.home).addScaledVector(m.copy(x.home).sub(this.from).setY((x.home.y - this.height / 2) * .6), k); this.place(x); for (const o of obs) { const q = this.out({ ...o, x: o.x + o.d[0], y: o.y + o.d[1], z: o.z + o.d[2] }, x); if (q) { const d = Math.min(q.pen, .09); x.home.x += q.nx * d; x.home.z += q.nz * d; this.shift(x, q.nx * d, 0, q.nz * d); } } } return;
     }
     for (const x of this.list) if (this.t < HOLD + x.late && obs.some((o) => (o.sp > .05 || o.d[1] > 1e-4) && this.out({ ...o, x: o.x + o.d[0], y: o.y + o.d[1], z: o.z + o.d[2] }, x))) x.late = 0; // сквозь него уже идут — пора отрываться
     const live = this.list.filter((x) => !x.gone && this.t >= HOLD + x.late); // волна идёт от места удара: дальние куски отрываются позже
