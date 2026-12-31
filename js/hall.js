@@ -235,6 +235,8 @@ export function buildHall(scene, tex, renderer) {
     ...jamb.map(([y, f]) => ({ x: uc + a, y, nx: 1, ny: 0, k: 1, f })).reverse()];
   const bead = (r, d) => [[r + .16, d, .72], [r + .10, d + .07, 1], [r - .04, d + .04, 1], [r - .07, d - .10, .95], [r, d - .17, .7]]; // валик на ребре уступа
   const RM = 1.25, PROF = [[RM, 0, 1, 0, 0], [RM, 0, 1], ...bead(.85, 0), [.85, -.45, .45], ...bead(.45, -.45), [.45, -.9, .4], ...bead(0, -.9), [0, -WALL, .5, 1, 0]];
+  // цоколь откоса: [r, d] и куда уходить внутрь; PL — вынос от откоса в проём и вперёд
+  const PL = .46, PLINTH = [[RM + .3, PL, 0, 1], [1, PL, 0, 1], [.5, PL, .4, 1], [.5, PL, .4, 1], [.02, -.02, .7, .7], [-PL, -.5, 1, .4], [-PL, -.5, 1, .4], [-PL, -.72, 1, 0], [-PL, -.95, 1, 0], [-PL, -1.18, 1, 0], [-PL, -WALL - .1, 1, 0], [-PL, -WALL - .1, 1, 0], [.35, -WALL - .1, 1, -.1]];
   const RS = .62, PROF_S = [[RS, 0, 1, 0, 0], [RS, 0, 1], ...bead(.38, 0), [.38, -.5, .45], ...bead(0, -.5), [0, -1.1, .5, 1, 0]];
   const RA = .3, PROF_A = [[RA, 0, 1, 0, 0], [RA, 0, 1], [.13, 0, .75], [.07, .05, 1], [-.03, .02, 1], [-.04, -.1, .9], [0, -.16, .65], [0, -.9, .4, 1, 0]];
   const JAMB = (y0, ys) => [[y0, .3], [y0 + .5, .3], [y0 + .56, .24], [y0 + .63, .29], [y0 + .71, .22], [y0 + .79, .11], [y0 + .86, .15], [y0 + .93, .12], [y0 + 1, 0], [2.4, 0], [3.8, 0],
@@ -369,6 +371,9 @@ export function buildHall(scene, tex, renderer) {
   const arm = () => {
     const { a, ys, h } = ARCH, front = (u, y, d) => [u, y, -CROSS + d], to = [0, 4, 30];
     sweep(S, front, path(a, ys, h, 14, JAMB(FLOOR, ys)), PROF, { to });
+    // под уступами откоса — цельный цоколь со скошенным углом: без него ступени сечения стояли на полу рваным краем
+    for (const sg of [-1, 1]) S.loft([[0, 0], [.08, 0], [.25, 0], [.25, 0], [.32, .07], [.32, .07], [.32, .5]].map(([y, k]) => PLINTH.map(([r, d, kr, kd]) => front(sg * (a + r + kr * k), FLOOR + y, d - kd * k))), { to, ao: (i) => [.42, .85, 1, 1.5, 1.5, .9, .5][i],   // ребро стёрто и светлее, у пола — тень
+      lit: (x, y, z, nx, ny, nz, out) => { shade(x, y, z, nx, ny, nz, out); const m = (out[0] + out[1] + out[2]) / 3; for (let i = 0; i < 3; i++) out[i] = mix(out[i], m, .55) * .85; out[3] = Math.max(out[3], .045); } });   // боковая грань — в тени, но с отсветом тёплого пола: синей она быть не должна
     archWall(front, { a, ys, h, rm: RM, xo: NAVE, y1: SIDE.top, top: (x) => SIDE.top + archH(x, NAVE, SIDE.rise), rows: [FLOOR, 1.6, 3.4, ys], n: 14, to, uv: uvXY });
     shaft(front, 0, ys + h + RM - .1, SIDE.top + SIDE.rise - .15, .24);
     S.loft([[0, .02], [.34, .3], [.44, .62], [.3, .96], [.02, 1.12]].map(([r, y]) => [-1, -.6, 0, .6, 1].map((c) => front(r * c, ys + h + RM - .62 + y, .02 + r * Math.sqrt(1 - c * c) * 1.3))), { from: front(0, ys + h + RM, -9), ao: [.6, 1, 1, 1, .6] });   // замковый камень
@@ -467,8 +472,8 @@ export function buildHall(scene, tex, renderer) {
     for (const g of glows) { const dx = g[0] - x, dy = g[1] - y, dz = g[2] - z, d2 = dx * dx + dy * dy + dz * dz, d = Math.sqrt(d2) || 1; const f = 1 + d2 / (g[4] * g[4]); c += GLOW * g[3] * Math.max(0, ((nx * dx + ny * dy + nz * dz) / d + .3) / 1.3) / (f * f); }
     for (const f of torches) { const dx = f.p.x - x, dy = f.p.y + .3 - y, dz = f.p.z - z, d2 = dx * dx + dy * dy + dz * dz, d = Math.sqrt(d2) || 1; if (d < 9) w += FIRE * Math.max(0, ((nx * dx + ny * dy + nz * dz) / d + .35) / 1.35) / (1 + d2 * .75) ** 1.6; }   // тепло только рядом с огнём: камень сам холодный
     out[0] = AMB[0] * k + COOL[0] * c; out[1] = AMB[1] * k + COOL[1] * c; out[2] = AMB[2] * k + COOL[2] * c; out[3] = w / (1 + w * .85);
-    if (ny > .5 && y > 2.2 && (y < 4.9 || y > 5.4)) { for (let i = 0; i < 4; i++) out[i] *= .58; }   // верх полок и подоконников: в раскрытом зале он светился бы плоским пятном
-    else if (ny > .5 && y > 2.2) { const l = (out[0] + out[1] + out[2]) / 3 * .62; out[0] = l * 1.12; out[1] = l; out[2] = l * .92; out[3] = out[3] * .30 + .03; }   // верх капителей: снизу его не видно, а в раскрытом зале он на виду. Луна до него не достаёт — камень в тени, чуть тёплый от огня внизу, а не синяя плита
+    if (ny > .5 && y > 2.2 && (y < 4.25 || y > 5.4)) { for (let i = 0; i < 4; i++) out[i] *= .58; }   // верх полок и подоконников: в раскрытом зале он светился бы плоским пятном
+    else if (ny > .08 && y > 4.25 && y < 5.4) { const l = (out[0] + out[1] + out[2]) / 3 * .62, q = sm(ny, .08, .5); [l * 1.12, l, l * .92, out[3] * .30 + .03].forEach((v, i) => { out[i] = mix(out[i], v, q); }); }   // верх капителей: снизу его не видно, а в раскрытом зале он на виду. Луна до него не достаёт — камень в тени, чуть тёплый от огня внизу, а не синяя плита
   };
 
   const gaze = new V3(0, 9, 9), open = { value: [0, 1, 9, 0] }, eye = { value: [0, 1, 1, 0] }, deep = { value: BEND.tall.slice() };
@@ -487,6 +492,7 @@ export function buildHall(scene, tex, renderer) {
       shade(x, FLOOR, z, 0, 1, 0, o4);
       { const c = .55 * pool(x, z) * sm(x, -SIDE.out + 2, -SIDE.out + 5); for (let i = 0; i < 3; i++) o4[i] += COOL[i] * c; }   // те же лунные пятна, что на доске и помосте
       { const u = ax - 4.7, v = az - 6.9; o4[3] += .30 * Math.exp(-u * u * .34 - v * v * .34); }   // отсвет ближних факелов перед ступенями: на iPhone стоя это низ экрана
+      { const d = Math.max(ARCH.a - PL - ax, CROSS - PL - az, (ARCH.a + .5 + CROSS - PL - ax - az) * .707, az - CROSS - WALL - .1, ax - ARCH.a - RM); k *= mix(.12, 1, sm(d, -.05, .75)); }   // тень у цоколя арки
       for (const p of piers) k *= mix(.42, 1, sm(Math.hypot(x - p[0], z - p[1]) - p[2], -.15, .9));
       k *= mix(.5, 1, sm(Math.max(ax, az) - 5.7, 0, 1.6));   // у самого помоста пол темнее: не спорит с доской
       if (ax > ARCH.a + .9) k *= mix(.45, 1, sm(Math.abs(az - CROSS - WALL / 2) - WALL / 2, -.1, .8));
