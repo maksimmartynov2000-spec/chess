@@ -11,7 +11,7 @@ const mapOf = (c) => { const m = {}; for (const r of c.board()) for (const p of 
 
 export class Review {
   // app: { stage, sound, engine: () => новый движок, notes: { get, set }, san, still, shut } — shut зовём, когда закрыли
-  constructor(app) {
+  constructor(app) { // going — статуя идёт или вот-вот пойдёт
     this.a = app; this.s = app.stage; this.on = false; this.run = 0;
     this.arrows = new T.Group(); this.arrows.visible = false; this.s.scene.add(this.arrows);
     const mat = (c, o, back) => new T.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false, fog: false, toneMapped: false, side: T.DoubleSide, ...(back ? { depthFunc: 6 } : {}) }); // 6 — только там, где что-то стоит ближе: стрелку видно и за статуей
@@ -72,12 +72,12 @@ export class Review {
   }
   // Показать ошибку: доска до неё, потом сам ход — видно, что поменялось. «Не взяли» и «упустили» смотрим на доске до хода
   async show(x) {
-    this.focus = x; this.shown = ''; this.seen.add(x.ply); this.alt = false; const before = x.t === 'bad' && x.why.on === 'before'; this.stand(before ? x.ply : x.ply + (this.a.still ? 1 : 0)); this.draw(); if (before || this.a.still) return;
+    this.focus = x; this.shown = ''; this.seen.add(x.ply); this.alt = false; const before = x.t === 'bad' && x.why.on === 'before'; this.stand(before ? x.ply : x.ply + (this.a.still ? 1 : 0)); this.going = !before && !this.a.still; this.draw(); if (!this.going) return;
     const g = this.run; await this.s.wait(.45 * this.beat); if (g !== this.run || !this.on) return; this.at = x.ply + 1; this.draw(); if (await this.walk(this.mv[x.ply])) this.draw();
   }
   back() { const x = this.focus; this.alt = false; this.stand(x.why.on === 'before' ? x.ply : x.ply + 1); this.draw(); }
   async better() { // лучший ход вместо сделанного
-    const x = this.focus; this.alt = true; this.shown = ''; this.stand(x.ply); this.draw(); const { c, m } = this.other(x.ply, x.best.uci); if (this.a.still) { this.s.setPosition(mapOf(c), true); return; }
+    const x = this.focus; this.alt = true; this.shown = ''; this.stand(x.ply); this.going = !this.a.still; this.draw(); const { c, m } = this.other(x.ply, x.best.uci); if (this.a.still) { this.s.setPosition(mapOf(c), true); return; }
     const g = this.run; await this.s.wait(.3 * this.beat); if (g === this.run && this.on && await this.walk(m)) this.light();
   }
   line() { const x = this.focus; if (!x || x.t !== 'bad') return null; const l = this.alt ? x.best.line : x.why.kind === 'edge' ? x.line : null, n = Math.min(l ? l.length : 0, this.alt ? x.best.show ?? 4 : x.why.show ?? 4); return n > 1 ? l.slice(0, n) : null; } // что показать кнопкой «Что дальше»: у доказанной причины и так всё видно
