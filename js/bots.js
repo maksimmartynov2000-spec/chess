@@ -7,19 +7,19 @@ import { decide, fromBook, plan } from './mind.js';
 import { SAY } from './words.js';
 
 export const BOTS = [
-  { id: 'fitil', name: 'Фитиль', title: 'юный оруженосец', rate: 400, skill: 200, pace: .8, love: { attack: 1, queen: 1.1 }, blind: { d: 120, k: 120 },
+  { id: 'fitil', name: 'Фитиль', title: 'юный оруженосец', rate: 400, skill: 335, pace: .8, love: { attack: 1, queen: 1.1 }, blind: { d: 120, k: 120 },
     about: 'Рвётся в бой и рано выводит ферзя. Дальних слонов не видит.',
     book: { w: ['e2e4 e7e5 d1h5', 'e2e4 e7e5 f1c4 b8c6 d1f3', 'e2e4 c7c5 f1c4', 'e2e4 e7e6 f1c4', 'e2e4 d7d5 e4d5'],
       b: ['e2e4 e7e5 g1f3 d8f6', 'e2e4 e7e5 f1c4 d8h4', 'd2d4 d7d5 c2c4 c8f5', 'e2e4 e7e5 b1c3 f8c5'] } },
-  { id: 'korica', name: 'Корица', title: 'повариха замка', rate: 600, skill: 250, love: { take: 1.5 }, blind: { g: 180 },
+  { id: 'korica', name: 'Корица', title: 'повариха замка', rate: 600, skill: 362, love: { take: 1.5 }, blind: { g: 180 },
     about: 'Съедает всё, что плохо лежит, и попадается на приманку.',
     book: { w: ['e2e4 e7e5 g1f3 b8c6 f1c4', 'e2e4 d7d5 e4d5 d8d5 b1c3', 'd2d4 d7d5 c2c4', 'e2e4 e7e5 d2d4 e5d4 d1d4', 'e2e4 c7c5 d2d4 c5d4 d1d4'],
       b: ['e2e4 d7d5 e4d5 d8d5', 'd2d4 d7d5 c2c4 d5c4', 'e2e4 e7e5 f2f4 e5f4', 'e2e4 e7e5 d2d4 e5d4', 'd2d4 e7e5 d4e5'] } },
-  { id: 'skrip', name: 'Скрип', title: 'привратник', rate: 800, skill: 545, love: { wall: 1.6, shut: 1.6, trade: -.8 }, blind: { n: 170 },
+  { id: 'skrip', name: 'Скрип', title: 'привратник', rate: 800, skill: 608, love: { wall: 1.6, shut: 1.6, trade: -.8 }, blind: { n: 170 },
     about: 'Запирает ворота пешками и ни за что не откроет. Коней через стену не ждёт.',
     book: { w: ['d2d4 d7d5 e2e3 g8f6 f1d3 e7e6 f2f4 f8e7 g1f3 e8g8 c2c3', 'd2d4 g8f6 e2e3 e7e6 f1d3 d7d5 f2f4', 'd2d4 e7e6 e2e3 d7d5 f1d3 g8f6 f2f4', 'd2d4 d7d6 e2e3 g8f6 c2c3'],
       b: ['d2d4 d7d5 c2c4 e7e6 b1c3 f7f5 g1f3 c7c6', 'e2e4 e7e6 d2d4 d7d5 e4e5 c7c5 c2c3 b8c6', 'e2e4 e7e6 d2d4 d7d5 b1c3 d5e4', 'd2d4 e7e6 c2c4 f7f5 b1c3 g8f6'] } },
-  { id: 'moh', name: 'Дед Мох', title: 'садовник замка', rate: 1000, skill: 515, pace: 1.3, love: { trade: 1.4, castle: 1.2 }, blind: { f: 140 },
+  { id: 'moh', name: 'Дед Мох', title: 'садовник замка', rate: 1000, skill: 570, pace: 1.3, love: { trade: 1.4, castle: 1.2 }, blind: { f: 140 },
     about: 'Бережёт фигуры, охотно меняется. Вилки замечает поздно.',
     book: { w: ['e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 d2d3 g8f6 e1g1 d7d6 c2c3', 'e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 d2d3 f8c5 e1g1', 'e2e4 e7e6 d2d4 d7d5 e4d5 e6d5 g1f3 g8f6 f1d3', 'e2e4 c7c5 g1f3 d7d6 f1b5 c8d7 b5d7', 'e2e4 c7c6 d2d4 d7d5 e4d5 c6d5 f1d3'],
       b: ['e2e4 e7e5 g1f3 g8f6 f3e5 d7d6 e5f3 f6e4', 'e2e4 e7e5 g1f3 d7d6 d2d4 e5d4 f3d4 g8f6', 'd2d4 d7d5 c2c4 e7e6 b1c3 g8f6 c1g5 f8e7 e2e3 e8g8', 'd2d4 d7d5 g1f3 g8f6 c1f4 c8f5', 'e2e4 e7e5 b1c3 g8f6'] } },
