@@ -57,7 +57,7 @@ function parse(buf) {
 
 const SIDES = {
   // белые: тёплый известняк, золото
-  w: { stone: 0xcfac7a, deep: 0x55381e, edge: 0xffe9c4, gild: 0xc98a35, raw: 0xd9c4a0, metal: .04, rough: .62, rim: 0xff9a45, rimK: .26, env: .6 },
+  w: { stone: 0xcfac7a, deep: 0x55381e, edge: 0xffe9c4, gild: 0xc98a35, raw: 0xe8d4a8, metal: .04, rough: .62, rim: 0xff9a45, rimK: .26, env: .6 },
   // чёрные: холодный камень, похожий на старое серебро, бронза
   b: { stone: 0x6a7f9c, deep: 0x0a0f1b, edge: 0xc4d4e8, gild: 0x9a5a26, raw: 0x5c6880, metal: .42, rough: .42, rim: 0xff7a2c, rimK: .5, env: 1.2 },
 };
@@ -111,10 +111,10 @@ function stone(side, normal, data) {
   return m;
 }
 
-// Резной камень: серо-синий без металла у чёрных, тёплый известняк у белых. Шероховатость неровная, в углублениях пыль,
+// Резной камень: серо-синий без металла у чёрных, тёплая слоновая кость у белых. Шероховатость неровная, в углублениях пыль,
 // рёбра светлые, потёртые; бронза приглушённая и только там, где её оставила карта (выступы узора)
 const SIDES2 = {
-  w: { stone: 0xd2ab76, deep: 0x6a4f33, dust: 0xdcc096, edge: 0xf7e2b8, gild: 0xb27a30, metal: 0, rough: .80, rim: 0xff9a45, rimK: .22, env: .55, eye: 0xff8a26 },
+  w: { stone: 0xecd5a4, deep: 0x7a5c36, dust: 0xeedcb2, edge: 0xfff0d0, gild: 0xb27a30, metal: 0, rough: .80, rim: 0xff9a45, rimK: .15, env: .55, eye: 0xff8a26 },
   b: { stone: 0x4d596b, deep: 0x0b101a, dust: 0x5f6a7a, edge: 0xc0cddd, gild: 0x9a652c, metal: .05, rough: .64, rim: 0xff7a2c, rimK: .42, env: .85, eye: 0x3fa4ff },
 };
 

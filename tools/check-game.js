@@ -309,6 +309,19 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       });
       h.ok(r.every((x) => x[2] === (x[0].includes(',') ? 2 : 1) && x[1] > 100 && x[1] <= 520), 'не больше 520 тысяч вместе с тенями: ' + r.map((x) => `${x[0]} — ${x[1]}`).join(', ')); await h.same('статуи на местах');
     }],
+    ['фигуры видны на клетках', { moves: 'e2e4 e7e5 g1f3 b8c6 f1c4 g8f6'.split(' '), set: { spin: 'off' } }, async (h) => {
+      // где какая фигура — узнаём, перекрасив сторону в пурпурный; дальше — средний цвет (Lab) фигур и клеток под ними
+      const r = await h.p.evaluate(() => {
+        const s = __app.stage, c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true }), C = s.kinds.king.mat.w.userData.u.cStone.value.constructor;
+        const read = () => { s.shadows = true; shot(); c.width = s.canvas.width; c.height = s.canvas.height; x.drawImage(s.canvas, 0, 0); return x.getImageData(0, 0, c.width, c.height).data; };
+        const lab = (d, i) => { const f = (v) => { v /= 255; return v > .04045 ? ((v + .055) / 1.055) ** 2.4 : v / 12.92; }, [r, g, b] = [f(d[i]), f(d[i + 1]), f(d[i + 2])], q = (t) => (t > .008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116), X = q((.4124 * r + .3576 * g + .1805 * b) / .95047), Y = q(.2126 * r + .7152 * g + .0722 * b), Z = q((.0193 * r + .1192 * g + .9505 * b) / 1.08883); return [116 * Y - 16, 500 * (X - Y), 200 * (Y - Z)]; };
+        const base = read(), mask = (side) => { const old = []; for (const K of Object.values(s.kinds)) for (const n of ['cStone', 'cDeep', 'cDust', 'cEdge']) { const u = K.mat[side].userData.u[n]; old.push([u, u.value]); u.value = new C(1, 0, 1); } const d = read(), m = []; for (const [u, v] of old) u.value = v; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - base[i]) + Math.abs(d[i + 1] - base[i + 1]) + Math.abs(d[i + 2] - base[i + 2]) > 40) m.push(i); return m; };
+        const mid = (l) => [0, 1, 2].map((k) => l.map((q) => q[k]).sort((a, b) => a - b)[l.length >> 1]), side = (m) => mid(m.map((i) => lab(base, i))), W = mask('w'), B = mask('b'), box = s.canvas.getBoundingClientRect(), k = c.width / box.width, cell = { l: [], d: [] };
+        for (const f of 'abcdefgh') for (const n of '3456') { const q = f + n; if (s.pieces.has(q) || ['f6'].includes(q)) continue; const [a, b] = s.screen(q, 0), l = cell[('abcdefgh'.indexOf(f) + +n) % 2 ? 'd' : 'l']; for (let u = -4; u < 5; u++) for (let v = -4; v < 5; v++) l.push(lab(base, 4 * (Math.round((b - box.top) * k + v) * c.width + Math.round((a - box.left) * k + u)))); }
+        const L = side(W), D = side(B), l = mid(cell.l), d = mid(cell.d), e = (p, q) => Math.round(Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])); return [W.length, B.length, l[0] - d[0], e(L, l), e(L, d), e(D, l), e(D, d)];
+      });
+      h.ok(r[0] > 5000 && r[1] > 5000 && r[2] > 20, `белые клетки светлее чёрных на ${Math.round(r[2])}`); h.ok(r[3] >= 12, `белые на белых клетках: отличие ${r[3]}, на чёрных — ${r[4]}`); h.ok(r[5] >= 12, `чёрные на белых клетках: отличие ${r[5]}, на чёрных — ${r[6]}`);
+    }],
     ['белые и чёрные', { moves: ['e2e4'], set: { spin: 'off' } }, async (h) => {
       const names = await h.p.evaluate(() => [document.querySelector('#side [data-v="w"]'), document.querySelector('#side [data-v="b"]'), document.querySelector('#figSide [data-v="w"]'), document.querySelector('#figSide [data-v="b"]'), document.querySelector('#status')].map((x) => x.textContent.trim()).join(' / '));
       h.ok(names === 'Белые / Чёрные / Белые / Чёрные / Ход: чёрные', 'выбор стороны, просмотр, чей ход: ' + names);
@@ -368,7 +381,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       h.ok(o.back, 'настройка возвращает полную картинку'); h.ok(/50 кадров.*моменты 25/.test(o.text), `в настройках: «${o.text}»`);
       h.ok(o.n > 0 && o.whole, `модель для тени есть у ${o.n} фигур из 6, на экране рисуется основная`); h.ok(o.tri < 520000, `в движении ${Math.round(o.tri / 1000)} тысяч треугольников вместе с тенями`);
     }],
-  ].filter((s) => !only || s[0].includes(only));
+  ].filter((s, i) => { const part = /^(\d+)\/(\d+)$/.exec(only || ''); return part ? i % part[2] === part[1] - 1 : !only || s[0].includes(only); }); // «1/3» — каждый третий случай, начиная с первого: три таких прогона рядом — это весь набор
   const run = async () => { for (let s; (s = S.shift());) await scene(...s); };
   await Promise.all([run(), run(), run()]);
   await browser.close(); server.close();

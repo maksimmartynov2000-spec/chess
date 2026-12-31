@@ -76,7 +76,8 @@ def board():
     w = 1.2 + .8 * (big > 0)
     h -= np.exp(-(cr / w) ** 2) * 2.6 + chips * 1.8
     groove = np.clip(edge / 7, 0, 1)
-    lt = np.array([.60, .575, .53]) * (1 + .05 * per + .045 * big + .05 * mid + .055 * fine)[..., None] - veins[..., None] * np.array([.10, .10, .09])
+    # белая клетка нарочно серее и холоднее белых фигур: на светлой они сливаются с доской
+    lt = np.array([.436, .426, .406]) * (1 + .05 * per + .045 * big + .05 * mid + .055 * fine)[..., None] - veins[..., None] * np.array([.073, .074, .069])
     dk = np.array([.105, .128, .178]) * (1 + .09 * per + .10 * big + .10 * mid + .12 * fine)[..., None] + veins[..., None] * np.array([.05, .06, .075])
     col = np.where(lightc[..., None], lt, dk)
     col *= (.22 + .78 * groove ** .8)[..., None]
