@@ -77,14 +77,14 @@ export class Heft {
   puffs(dt) { for (const x of this.rings) if (x.visible) { const u = x.userData, k = (u.t += dt) / (.46 + .30 * u.m); if (k >= 1) { x.visible = false; continue; } x.scale.setScalar(u.r * lerp(1.08, 1.55 + .34 * u.m, 1 - (1 - k) ** 2.6)); x.material.opacity = (.35 + .6 * u.m) * Math.min(1, k * 9) * (1 - k) ** 1.15; } }
 
   // ---------- плиты ----------
-  // Поле — те же картинка и камень, но из 64 отдельных плит с боками: в покое от прежнего не отличить
+  // Поле — те же картинка и камень, но из 64 отдельных плит с боками. Подставляем их, только пока плиты дрожат: в покое лежит прежняя плоскость, она и рисуется быстрее
   floor() {
     const b = this.s.hall && this.s.hall.board; if (!b) return; const pos = [], nor = [], uv = [], idx = [], put = (x, y, z, n, u, v) => { pos.push(x, y, z); nor.push(...n); uv.push((u + 4) / 8, 1 - (v + 4) / 8); };
     for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) {
       const x0 = i - 4, x1 = i - 3, z0 = j - 4, z1 = j - 3, c = [[x0, z0], [x0, z1], [x1, z1], [x1, z0]]; let k = pos.length / 3; for (const [x, z] of c) put(x, 0, z, [0, 1, 0], x, z); idx.push(k, k + 1, k + 2, k, k + 2, k + 3);
       for (let e = 0; e < 4; e++) { const [ax, az] = c[e], [bx, bz] = c[(e + 1) % 4], n = [[-1, 0, 0], [0, 0, 1], [1, 0, 0], [0, 0, -1]][e], q = (x, z) => [x - n[0] * DEEP, z - n[2] * DEEP]; k = pos.length / 3; put(ax, 0, az, n, ax, az); put(ax, -DEEP, az, n, ...q(ax, az)); put(bx, -DEEP, bz, n, ...q(bx, bz)); put(bx, 0, bz, n, bx, bz); idx.push(k, k + 1, k + 2, k, k + 2, k + 3); }
     }
-    const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeBoundingSphere(); b.geometry.dispose(); b.geometry = g; this.geo = g;
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeBoundingSphere(); this.plain = b.geometry; this.geo = g;
   }
   // Удар о пол в точке at: плиты под ним проседают и подскакивают обратно, волна гаснет с расстоянием; соседние статуи качаются от неё. skip — кого не трогать
   jolt(at, power, ...skip) {
@@ -100,7 +100,7 @@ export class Heft {
     let y = 0; for (const w of this.waves) { const d = Math.max(0, Math.hypot(x - w.x, z - w.z) - .45), t = w.t - d / WAVE, f = 1 - d / w.r; if (t > 0 && f > 0) y -= .040 * w.k * f * f * Math.exp(-t * 7) * Math.sin(Math.PI * t / BEAT) ** 2; } return y;
   }
   tremble(dt) {
-    for (const w of this.waves) w.t += dt; this.waves = this.waves.filter((w) => w.t < .5); this.shaken = this.waves.length > 0; if (!this.geo) return;
+    for (const w of this.waves) w.t += dt; this.waves = this.waves.filter((w) => w.t < .5); this.shaken = this.waves.length > 0; if (!this.geo) return; this.s.hall.board.geometry = this.shaken ? this.geo : this.plain;
     const a = this.geo.attributes.position, P = a.array;
     for (let i = 0; i < 64; i++) {
       const x = i % 8 - 3.5, z = (i >> 3) - 3.5, y = this.sink(x, z), b = i * 20 * 3; let gx = 0, gz = 0; if (y) { gx = this.sink(x + .5, z) - this.sink(x - .5, z); gz = this.sink(x, z + .5) - this.sink(x, z - .5); }

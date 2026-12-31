@@ -2,8 +2,8 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2027-01-01·a3c225f9">
-<meta name="app-version" content="26">
+<meta name="app-build" content="2027-01-01·d79b1679">
+<meta name="app-version" content="28">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070d1c">
@@ -103,7 +103,7 @@
   #revTop { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 8px calc(16px + env(safe-area-inset-left)); background: linear-gradient(rgba(3, 6, 16, .82), rgba(3, 6, 16, .6) 70%, transparent); }
   #revTop .who { flex: 1; max-width: none; } #revTop .who b { outline: none; } #revTop .icon { background: var(--panel); }
   #revCard { position: absolute; left: calc(10px + env(safe-area-inset-left)); right: calc(10px + env(safe-area-inset-right)); bottom: calc(10px + env(safe-area-inset-bottom)); max-width: 620px; margin: 0 auto; padding: 14px 16px 10px; border: 1px solid var(--gold); border-radius: 18px; background: rgba(11, 18, 38, .94); box-shadow: 0 8px 30px rgba(0, 0, 0, .5); }
-  #revSay { min-height: 102px; } #revCard h3 { display: flex; align-items: baseline; gap: 12px; margin: 0 0 4px; font: 600 21px/1.25 var(--serif); } #revCard h3 b { font-weight: 600; } #revHead.bad { color: var(--danger); } #revSide { margin-left: auto; color: var(--gold2); font-weight: 400; font-size: 19px; white-space: nowrap; }
+  #revSay { min-height: 104px; } #revCard h3 { display: flex; align-items: baseline; gap: 12px; margin: 0 0 4px; font: 600 21px/1.25 var(--serif); } #revCard h3 b { font-weight: 600; } #revHead.bad { color: var(--danger); } #revSide { margin-left: auto; color: var(--gold2); font-weight: 400; font-size: 19px; white-space: nowrap; }
   #revText { margin: 0; font-size: 18px; line-height: 1.35; text-wrap: pretty; } #revBtn { display: flex; align-items: center; gap: 10px; min-height: 50px; margin-top: 8px; } #revBtn .btn { flex: 1; min-width: 0; min-height: 50px; margin: 0; padding: 6px 8px; font-size: 18px; }
   #revLoad { flex: 1; height: 6px; border-radius: 3px; background: #0b1328; box-shadow: 0 0 0 1px var(--line); overflow: hidden; } #revLoad i { display: block; height: 100%; background: var(--gold); transform-origin: 0 0; transform: scaleX(0); transition: transform .25s; }
   #revNav { display: flex; align-items: center; gap: 12px; margin-top: 8px; } #revNav > div { position: relative; flex: 1; } #revNav .rnd { width: 50px; height: 50px; flex: none; }
@@ -153,7 +153,7 @@
   #foes button { flex: none; width: 62px; padding: 4px 0; border: 0; background: none; color: var(--muted); font-size: 16px; line-height: 1.2; text-align: center; }
   #foes .face { width: 54px; height: 54px; margin: 0 auto 4px; font-size: 30px; opacity: .72; } #foes button[aria-pressed="true"] { color: var(--gold2); } #foes button[aria-pressed="true"] .face { opacity: 1; box-shadow: 0 0 0 3px #0d1530, 0 0 0 5px var(--gold); }
   #foeCard { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 14px; align-items: center; min-height: 172px; align-content: center; background: var(--card2); border-radius: 14px; padding: 12px 14px; }
-  #foeCard .face { width: 58px; height: 58px; font-size: 34px; } #foeCard b { display: block; font: 600 22px/1.2 var(--serif); } #foeCard em { font: normal 16px/1.3 var(--sans); color: var(--gold2); }
+  #foeCard .face { width: 58px; height: 58px; font-size: 34px; } #foeCard b { display: block; font: 600 22px/1.2 var(--serif); } #side { margin-top: 10px; } #foeCard em { display: block; font: normal 16px/1.3 var(--sans); color: var(--gold2); }
   #foeCard strong { font: 600 28px/1 var(--serif); color: var(--gold2); text-align: right; } #foeCard strong i { display: block; margin-top: 5px; max-width: 86px; font: normal 15px/1.2 var(--sans); color: var(--muted); } #foeCard p { grid-column: 1 / -1; margin: 6px 0 0; font-size: 17px; line-height: 1.4; color: var(--text); }
   #rateBox { display: flex; align-items: center; gap: 14px; margin: 8px 0 0; font-size: 17px; color: var(--muted); }
   :is(#rate, #revAt) { flex: 1; min-width: 0; height: 48px; margin: 0; padding: 0; border: 0; background: none; -webkit-appearance: none; appearance: none; touch-action: pan-y; }
@@ -162,12 +162,13 @@
   #fitBox { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; } #fitBox p { margin: 0; font-size: 16px; line-height: 1.35; color: var(--muted); } #fitBox p b { color: var(--gold2); }
   #endRate:empty { display: none; } #endRate { color: var(--muted); } #endRate b { color: var(--gold2); font-size: 22px; }
   .chip { flex: none; min-height: 44px; padding: 6px 16px; border-radius: 22px; border: 1px solid var(--gold); background: none; color: var(--gold2); font-size: 17px; } .chip[aria-pressed="true"] { background: var(--ribbon); }
+  @media (max-height: 700px) and (max-aspect-ratio: 4/3) { #dlgNew .head { margin-bottom: 6px; } #dlgNew #mode { margin-bottom: 6px; } #foes { padding-bottom: 4px; } #foeCard { min-height: 140px; padding: 8px 14px; gap: 2px 14px; } #foeCard p { margin-top: 2px; font-size: 16px; line-height: 1.3; } #side { margin-top: 8px; } #rateBox { margin-top: 2px; } #dlgNew:has(#oldNote:not(:empty)) #fitBox p { display: none; } } /* Safari стоя: цвет и сила видны без прокрутки */
   @media (max-height: 480px) and (min-width: 620px) and (max-width: 720px) { #foeCard p { display: none; } #dlgNew .head h2 { font-size: 22px; } }
   @media (max-height: 480px) and (min-width: 620px) { /* лежащий телефон: две колонки, всё видно без прокрутки */
     #dlgNew { width: min(800px, calc(100% - 24px)); } #dlgNew[open] { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 18px; align-content: start; padding-bottom: 12px; }
-    #dlgNew .head { grid-column: 1 / -1; grid-row: 1; margin-bottom: 0; padding: 14px 20px 8px; } #dlgNew .x { top: 7px; } #dlgNew #mode { grid-row: 1; grid-column: 2; z-index: 4; align-self: center; margin: 6px 60px 0 0; } #botBox, #sideBox { display: contents; } #sideBox h3 { display: none; } #side { grid-row: 5; grid-column: 1; }
+    #dlgNew .head { grid-column: 1 / -1; grid-row: 1; margin-bottom: 0; padding: 14px 20px 8px; } #dlgNew .x { top: 7px; } #dlgNew #mode { grid-row: 1; grid-column: 2; z-index: 4; align-self: center; margin: 6px 60px 0 0; } #botBox { display: contents; } #dlgNew:has(#oldNote:not(:empty)) #fitBox { display: none; } #side { margin: 0; align-self: end; grid-row: 5; grid-column: 1; }
     #foes { grid-row: 2; grid-column: 1 / -1; padding-bottom: 0; } #foeCard { grid-row: 3 / 5; min-height: 0; padding: 4px 14px; } #foeCard p { margin-top: 2px; font-size: 16px; line-height: 1.3; }
-    #rateBox { margin: 0; } :is(#rate, #revAt) { height: 44px; min-height: 0; } #fitBox { min-height: 44px; } #dlgNew .stick { grid-row: 5; grid-column: 2; position: static; margin: 0; padding: 0; background: none; } #pairBox { grid-row: 5; margin: 6px 0; }
+    #rateBox { margin: 0; } :is(#rate, #revAt) { height: 44px; min-height: 0; } #fitBox { min-height: 44px; } #dlgNew .stick { display: contents; } #oldNote { grid-row: 4; grid-column: 2; margin: 0; } #start { grid-row: 5; grid-column: 2; margin: 0; } #pairBox { grid-row: 5; margin: 6px 0; }
   }
   .foe { display: flex; gap: 14px; align-items: center; width: 100%; text-align: left; background: var(--card2); border: 2px solid transparent; border-radius: 14px; padding: 10px 12px; margin-bottom: 8px; }
   .foe[aria-pressed="true"] { border-color: var(--gold); background: #202e5c; }
@@ -248,11 +249,10 @@
   <div id="botBox">
     <div id="foes" role="group" aria-label="Соперники, от слабого к сильному"></div>
     <div id="foeCard" aria-live="polite"><span class="face b"></span><div><b></b><em></em></div><strong></strong><p></p></div>
+    <div class="seg" id="side" role="group" aria-label="За кого играете"><button type="button" data-v="w">Белые</button><button type="button" data-v="r">Жребий</button><button type="button" data-v="b">Чёрные</button></div>
     <label id="rateBox"><span>Сила</span><input type="range" id="rate" aria-label="Сила" min="400" max="2400" step="50"></label>
     <div id="fitBox"><p></p><button type="button" class="chip" id="fit">Подобрать</button></div>
   </div>
-  <div id="sideBox"><h3>За кого играете</h3>
-    <div class="seg" id="side"><button type="button" data-v="w">Белые</button><button type="button" data-v="r">Жребий</button><button type="button" data-v="b">Чёрные</button></div></div>
   <div class="stick"><p class="hint" id="oldNote"></p><button type="button" class="btn" id="start">Начать партию</button></div>
 </dialog>
 
@@ -286,6 +286,13 @@
   <p>Оба согласны закончить партию вничью?</p>
   <button type="button" class="btn" id="agree">Согласны</button>
   <button type="button" class="btn sec" data-close>Играем дальше</button>
+</dialog>
+
+<dialog id="dlgBack" aria-labelledby="hBack">
+  <h2 id="hBack" tabindex="-1" autofocus>Вернуть ход?</h2>
+  <p>Тогда эта партия не пойдёт в рейтинг.</p>
+  <button type="button" class="btn" data-close>Играть дальше</button>
+  <button type="button" class="btn sec" id="back">Вернуть ход</button>
 </dialog>
 
 <dialog id="dlgGames" aria-labelledby="hGames">
@@ -408,13 +415,14 @@
   };
   const $ = (s) => document.querySelector(s);
   let toastTm = 0;
+  function sayTop() { $('#say').style.top = Math.max($('#top').getBoundingClientRect().bottom, $('#foeWon').getBoundingClientRect().bottom) + 10 + 'px'; } // под именем и под взятыми фигурами
   function toast(text, ms, foe) { // foe — это слова соперника
-    const el = $('#say'); el.textContent = text; el.classList.toggle('foe', !!foe); el.style.top = Math.max($('#top').getBoundingClientRect().bottom, $('#foeWon').getBoundingClientRect().bottom) + 10 + 'px';
+    const el = $('#say'); el.textContent = text; el.classList.toggle('foe', !!foe); sayTop();
     el.style.width = ''; const r = document.createRange(); r.selectNodeContents(el); el.style.width = Math.ceil(r.getBoundingClientRect().width) + 36 + 'px'; // по тексту: после переноса строки справа не остаётся пустоты
     el.classList.add('on'); clearTimeout(toastTm); toastTm = setTimeout(() => el.classList.remove('on'), ms || 2600);
   }
   // Игра (js/app.js) загружается следом и дописывает сюда busy, save и restore
-  const magic = window.magic = { store, $, toast };
+  const magic = window.magic = { store, $, toast, sayTop };
   magic.ready = new Promise((r) => { magic.opened = r; });
 
   // ---------- заставка: при каждом запуске другая сцена, её картинка видна сразу, пока грузится зал. Движение — в js/intro.js ----------

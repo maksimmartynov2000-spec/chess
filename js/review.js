@@ -80,7 +80,7 @@ export class Review {
     const x = this.focus; this.alt = true; this.shown = ''; this.stand(x.ply); this.going = !this.a.still; this.draw(); const { c, m } = this.other(x.ply, x.best.uci); if (this.a.still) { this.s.setPosition(mapOf(c), true); return; }
     const g = this.run; await this.s.wait(.3 * this.beat); if (g === this.run && this.on && await this.walk(m)) this.light();
   }
-  line() { const x = this.focus; if (!x || x.t !== 'bad') return null; const l = this.alt ? x.best.line : x.why.kind === 'edge' ? x.line : null, n = Math.min(l ? l.length : 0, this.alt ? x.best.show ?? 4 : x.why.show ?? 4); return n > 1 ? l.slice(0, n) : null; } // что показать кнопкой «Что дальше»: у доказанной причины и так всё видно
+  line() { const x = this.focus; if (!x || x.t !== 'bad') return null; const l = this.alt ? x.best.line : /^(edge|mate)/.test(x.why.kind) ? x.line : null, n = Math.min(l ? l.length : 0, this.alt ? x.best.show ?? 4 : x.why.show ?? 4); return n > 1 ? l.slice(0, n) : null; } // что показать кнопкой «Что дальше»: у самой ошибки — где словами не всё видно: мат и недоказанные
   told() { return this.shown === (this.alt ? 'best' : 'bad') + this.focus.ply; }
   async ahead() { // статуи сами проходят вариант, потом доска возвращается
     const x = this.focus, alt = this.alt, l = this.line(), c = new Chess(); this.shown = (alt ? 'best' : 'bad') + x.ply; for (const m of this.o.moves.slice(0, x.ply)) c.move({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] });
@@ -102,8 +102,8 @@ export class Review {
     if (!this.on) return; const o = this.o, x = this.focus, busy = o.won !== null && !this.res && !this.fail, bad = this.items.filter((q) => q.t === 'bad'), next = this.next();
     let h = this.at ? this.label(this.at - 1) : 'Начало партии', side_ = '', t = '', A = '', B = '';
     if (x && x.t === 'bad') {
-      const i = bad.indexOf(x) + 1; h = `Ошибка${side(x.side, o.mode)}${busy || bad.length < 2 ? '' : ` ${i} из ${bad.length}`}`; side_ = this.label(x.ply); t = `${x.why.text}.`; if (x.why.kind === 'edge' && !/, и /.test(t)) t = `Позиция стала хуже: ${t[0].toLowerCase()}${t.slice(1)}`; // фигур не потеряно — так и говорим, а не один ответ соперника
-      if (this.res && this.res.turning && this.res.turning.ply === x.ply && !/^mate/.test(x.why.kind) && t.length < 88) t += ' Это решило партию.'; // про мат и так ясно; карточка — до трёх строк
+      const i = bad.indexOf(x) + 1; h = `Ошибка${side(x.side, o.mode)}${busy || bad.length < 2 ? '' : ` ${i} из ${bad.length}`}`; side_ = this.label(x.ply); t = `${x.why.text}.`; if (x.why.kind === 'edge' && /^Соперник (ответит|пойдёт)/.test(t) && !/, и /.test(t)) t = `Позиция стала хуже: ${t[0].toLowerCase()}${t.slice(1)}`; // фигур не потеряно — так и говорим, а не один ответ соперника
+      if (this.res && this.res.turning && this.res.turning.ply === x.ply && !/^mate/.test(x.why.kind) && t.length < 78) t += ' Это решило партию.'; // про мат и так ясно; карточка — до трёх строк
       if (this.alt) { h = 'Лучше так'; side_ = this.best(x); t = x.best.why ? `${x.best.why.text}.` : x.before >= 60 ? 'Перевес оставался у вас.' : x.before > 40 ? 'Силы были равны.' : 'Так было бы легче держаться.'; if (o.mode === 'friend' && !x.best.why && x.before >= 60) t = `Перевес оставался у ${x.side === 'w' ? 'белых' : 'чёрных'}.`; }
       if (this.far) { h = 'Что было бы дальше'; side_ = this.far.m ? `${(this.far.ply >> 1) + 1}${this.far.m.color === 'w' ? '.' : '…'} ${this.a.san(this.far.m)}` : side_; }
       A = !this.far && !this.told() && this.line() ? 'Что дальше' : this.alt ? 'Как было' : 'Лучший ход'; B = next ? (next.t === 'good' ? 'Сильный ход' : 'Следующая') : busy ? '' : 'Готово';
@@ -111,7 +111,7 @@ export class Review {
     else if (busy) t = 'Смотрю партию. Ходы пока можно листать.';
     else if (o.won === null) { t = 'Разобрать ошибки можно, когда партия закончится.'; B = 'Вернуться к партии'; }
     else if (this.fail) { t = 'Разобрать не получилось. Закройте и попробуйте ещё раз.'; B = 'Готово'; }
-    else if (!bad.length) { const u = this.res.turning; if (this.at === this.n) { h = 'Крупных ошибок нет'; t = (o.mode === 'friend' ? 'Обе стороны играли ровно.' : 'Вы ни разу не отдали большой перевес.') + (u && u.side !== o.me && o.mode !== 'friend' ? ` Партию решила ошибка соперника: ${this.label(u.ply)}.` : ''); } if (this.items.length) A = 'Сильный ход'; B = 'Готово'; }
+    else if (!bad.length) { const u = this.res.turning; if (this.at === this.n) { h = 'Крупных ошибок нет'; t = (this.res.count ? 'Были только мелкие неточности.' : o.mode === 'friend' ? 'Обе стороны играли ровно.' : 'Вы ни разу не отдали большой перевес.') + (u && u.side !== o.me && o.mode !== 'friend' ? ` Партию решила ошибка соперника: ${this.label(u.ply)}.` : ''); } if (this.items.length) A = 'Сильный ход'; B = 'Готово'; }
     else { A = next ? (next.t === 'good' ? 'Сильный ход' : next.ply >= this.at ? 'Следующая ошибка' : 'К ошибке') : 'К первой ошибке'; }
     $('#revHead').textContent = h; $('#revSide').textContent = side_; $('#revText').textContent = t.replace(/([.!?…])\.$/, '$1'); $('#revHead').className = x && x.t === 'bad' && !this.alt && !this.far ? 'bad' : '';
     for (const [id, v] of [['#revA', A], ['#revB', B]]) { $(id).textContent = v; $(id).classList.toggle('hid', !v); } $('#revLoad').classList.toggle('hid', !busy || !!(A && B)); this.bar();
