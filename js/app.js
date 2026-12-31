@@ -213,7 +213,7 @@ const COST = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 99 };
 function weight(m) {
   const h = chess.history({ verbose: true }), was = h[h.length - 2], back = was && was.captured && was.to === m.to, win = COST[m.captured] - (back ? COST[was.captured] : 0); // back — размен: считаем, что вышло в итоге
   if (chess.isCheck() || m.promotion || !h.slice(0, -1).some((x) => x.captured) || win >= 4) return 2;
-  if (back) return 0; if (m.captured !== 'p') return 1;
+  if (back) return 0; if (m.captured !== 'p' || m.isEnPassant()) return 1; // на проходе — редкость, и не всякий её знает: пусть разглядит
   return m.piece !== 'k' && COST[m.piece] >= 3 && chess.attackers(m.to, other(m.color)).length > 0 && !chess.attackers(m.to, m.color).length ? 1 : 0; // пешку ценой фигуры — жертва
 }
 

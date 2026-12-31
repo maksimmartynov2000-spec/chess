@@ -165,6 +165,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
         ['с шахом', 'e2e4 e7e5 g1f3 a7a6 f3e5 b7b6 f1c4 h7h6 c4f7', 2],
         ['жертва: конь берёт защищённую пешку', 'd2d4 d7d5 c2c4 d5c4 g1f3 b7b5 f3e5 c7c6 e5c6', 1],
         ['конь берёт пешку даром', 'd2d4 d7d5 c2c4 d5c4 b1a3 a7a6 a3c4 h7h6 c4e5 h6h5 e5f3 e7e5 f3e5', 0],
+        ['на проходе', 'h2h4 g7g5 h4g5 a7a6 e2e4 a6a5 e4e5 d7d5 e5d6', 1],
         ['ладья берёт ладью', 'a2a4 b7b5 a4b5 a7a6 b5a6 g7g6 a1a5 h7h6 b1c3 h8h7 a5h5 h7g7 h5h6 g7h7 h6h7', 2],
       ].map(([t, l, want]) => { __app.put({ ...__app.game, moves: l.split(' ') }); const c = __app.chess, h = c.history({ verbose: true }), m = h[h.length - 1]; return [t, m.san, __app.weight(m), want, h.length === l.split(' ').length]; }));
       for (const [t, san, got, want, all] of r) h.ok(got === want && all, `${t} (${san}) — ${['коротко', 'целиком', 'всегда целиком'][got]}${all ? '' : ', ходы не те'}`);
