@@ -4,7 +4,7 @@ import { loadPieces, shared, LETTER } from './stone.js';
 import { buildHall, makeEnv, soft, FLOOR, EDGE } from './hall.js';
 import { drawIcon } from './icons.js';
 import { Film } from './film.js';
-import { Rubble, warm } from './rubble.js';
+import { Rubble, warm, waist, ground } from './rubble.js';
 
 const { Vector3: V3, Quaternion: Q4 } = T;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t;
@@ -996,16 +996,23 @@ export class Stage {
     if (Math.abs(this.vAz) + Math.abs(this.vPol) > .01) { this.az += this.vAz * dt; this.pol = clamp(this.pol + this.vPol * dt, POL_MIN, POL_MAX); const k = Math.exp(-dt * 5.5); this.vAz *= k; this.vPol *= k; }
     else if (this.moved && !this.fingers) { this.moved = false; if (this.onView) this.onView(); } // вид повернули пальцем, и он успокоился
     this.shake *= Math.exp(-real * 7);
-    for (const s of this.puffs) if (s.visible) { const u = s.userData; u.t += dt; const k = u.t / u.life; if (k >= 1) { s.visible = false; continue; } s.position.addScaledVector(u.v, dt); u.v.multiplyScalar(Math.exp(-dt * 2.6)); s.scale.setScalar(u.size * (.5 + 1.2 * easeOut(k))); s.material.opacity = u.o * Math.min(1, k * 8) * (1 - k) ** 1.3; s.material.rotation += dt * .3; }
+    // пыль расходится, у статуи огибает её и гаснет
+    for (const s of this.puffs) if (s.visible) { const u = s.userData; u.t += dt; const k = u.t / u.life; if (k >= 1) { s.visible = false; continue; } s.position.addScaledVector(u.v, dt); u.v.multiplyScalar(Math.exp(-dt * 2.6)); const o = this.debris.size ? this.inside(s.position, .8) : null; if (o) { const d = Math.min(o.d, dt * 1.5); s.position.x += o.x * d; s.position.z += o.z * d; u.o *= Math.exp(-dt * 2); } s.scale.setScalar(u.size * (.5 + 1.2 * easeOut(k))); s.material.opacity = u.o * Math.min(1, k * 8) * (1 - k) ** 1.3; s.material.rotation += dt * .3; }
     if (this.show) this.show.step(dt);
     this.moveGrit(dt); this.hall.update(real); this.place(); this.draw();
+  }
+
+  // Крошка и пыль у статуи: ближайшая фигура, внутри которой точка оказалась; k — какую долю её ширины считать
+  inside(p, k) {
+    const q = this.pieces.get(squareAt(p.x, p.z)); if (!q || q.seen < .5 || !q.g.visible || p.y > q.K.height) return null; const c = q.g.position, x = p.x - c.x, z = p.z - c.z, L = Math.hypot(x, z) || .001, R = waist(q.K, p.y - c.y) * k; return L < R ? { x: x / L, z: z / L, d: R - L } : null;
   }
 
   moveGrit(dt) {
     const m = new T.Matrix4(), q = new Q4(), ax = new V3(.6, .5, .62), s = new V3(), c = new T.Color();
     this.grits = this.grits.filter((g) => (g.t += dt) < g.life);
     this.grits.forEach((g, i) => {
-      g.v.y -= 7.2 * dt; g.p.addScaledVector(g.v, dt); const f = Math.max(Math.abs(g.p.x), Math.abs(g.p.z)) < EDGE ? 0 : FLOOR + .1;
+      g.v.y -= 7.2 * dt; g.p.addScaledVector(g.v, dt); const f = ground(g.p.x, g.p.z), o = this.inside(g.p, .9);
+      if (o) { const n = g.v.x * o.x + g.v.z * o.z; g.p.x += o.x * o.d; g.p.z += o.z * o.d; if (n < 0) { g.v.x = (g.v.x - 1.3 * n * o.x) * .8; g.v.z = (g.v.z - 1.3 * n * o.z) * .8; g.w *= -.7; } } // отскочила от статуи
       if (g.p.y < f + g.s * .6 && g.v.y < 0) { g.p.y = f + g.s * .6; g.v.y *= -.35; g.v.x *= .6; g.v.z *= .6; g.w *= .5; }
       g.a += g.w * dt; q.setFromAxisAngle(ax, g.a); s.setScalar(g.s * Math.min(1, (g.life - g.t) * 4)); this.grit.setMatrixAt(i, m.compose(g.p, q, s)); this.grit.setColorAt(i, c.set(g.c));
     });
