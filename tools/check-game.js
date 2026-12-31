@@ -256,7 +256,8 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
           s.reach = function (...a) { const w = re.apply(this, a); r.hit = w.hit; r.d = w.d; return w; }; s.play({ from, to, capture: to }).then(() => { done = true; }); await new Promise((q) => setTimeout(q));
           for (; r.t < 12 && !(done && !s.film); r.t += 1 / 30) {
             s.step(1 / 30); const L = s.film && s.film.look, big = !!L && !L.wake; r.a = Math.max(r.a, eyes(p)); if (!v.gone) r.b = Math.max(r.b, eyes(v)); if (big) { r.face += 1 / 30; const m = s.film.look.tgt, g = v.g.position; r.on = Math.hypot(m.x - g.x, m.z - g.z) < .5 && m.y > v.K.height * .6; r.lit = eyes(v); r.clear = !s.film.p.g.visible || r.clear; }
-            if (big && opt.stop && !cut && r.face > .2) { cut = true; if (opt.stop === 'skip') s.skip(); else { s.finish(); done = true; } } // finish бросает ход, его обещание не исполнится await new Promise((q) => setTimeout(q));
+            // finish бросает ход, его обещание не исполнится
+            if (big && opt.stop && !cut && r.face > .2) { cut = true; if (opt.stop === 'skip') s.skip(); else { s.finish(); done = true; } } await new Promise((q) => setTimeout(q));
           }
           s.reach = re; s.hurry = false; r.back = [...s.all].every((x) => x.mesh.geometry === x.K.body && x.g.visible && !x.life && !x.ang) && !s.limbs.size; for (let k = 0; k < 60; k++) s.step(1 / 20); out.push(r);
         }
