@@ -186,7 +186,8 @@ function nextBot() {
   if (game.mode !== 'bot' || over() || chess.turn() === game.me) return null;
   thinking = true;
   const c = new Chess(chess.fen()), t = Date.now();
-  return botMove(engine, bot(), c).then(async (u) => { const rest = 550 - (Date.now() - t); if (rest > 0) await new Promise((r) => setTimeout(r, rest)); return u; });
+  const u = botMove(engine, bot(), c).then(async (u) => { const rest = 550 - (Date.now() - t); if (rest > 0) await new Promise((r) => setTimeout(r, rest)); return u; });
+  u.catch(() => {}); return u; // движок может отказать, пока фигура ещё идёт: разберётся answer
 }
 async function answer(next, g) {
   render();
