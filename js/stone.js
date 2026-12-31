@@ -219,7 +219,7 @@ function stone2(side, normal, data) {
         // белый камень: в тени тёплый, под луной холодный; тонкое — клинок, край плаща — чуть светится насквозь
         if (uThin > 0.) { float a = dot(wn, ${KEY3}), t = smoothstep(-.75, .35, a) * (1. - smoothstep(.1, .85, a)), sun = smoothstep(.05, .75, a);
           const vec3 Y = vec3(.2126, .7152, .0722); reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, diffuseColor.rgb * (dot(reflectedLight.directDiffuse, Y) / max(dot(diffuseColor.rgb, Y), 1e-3)), .78);   // рыжий свет факелов её почти не красит, только светлит
-          reflectedLight.directDiffuse *= mix(vec3(1.04, 1., .92), vec3(.90, .99, 1.14), sun); reflectedLight.indirectDiffuse *= vec3(1.07, 1., .90);
+          reflectedLight.directDiffuse *= mix(vec3(.99, 1., 1.06), vec3(.90, .99, 1.14), sun); reflectedLight.indirectDiffuse *= vec3(1.03, 1., .97);
           reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .68, .42) * (uThin * t * cav * vOwn.y * (.18 + 2.2 * edge)); }
         float fr = pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.6);
         totalEmissiveRadiance += cRim * uRim * uFire * fr * saturate(dot(wn, uFireDir) * 1.3 + .12) * cav * smoothstep(.3, .85, cav);   // в складках отсвет факела гаснет: иначе между ними рыжие полосы
