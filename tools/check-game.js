@@ -221,12 +221,12 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
     ['удар у каждой фигуры свой', { moves: ['e2e4', 'd7d5'], set: { spin: 'off', kino: 'off' } }, async (h) => {
       // все шесть фигур бьют по очереди: рука поднялась, оружие дошло до камня (так и летят обломки), потом всё вернулось на место
       const hit = (mv) => h.p.evaluate(async (mv) => {
-        const s = __app.stage, p = s.pieces.get(mv.slice(0, 2)), v = s.pieces.get(mv.slice(2)), K = p.K, r = { up: 0, at: null, near: null }, sh = s.shatter.bind(s), re = s.reached.bind(s); let done = false; s.still = false;
-        s.reached = (...a) => { const w = re(...a); if (w) r.near = true; return w; };
+        const s = __app.stage, p = s.pieces.get(mv.slice(0, 2)), v = s.pieces.get(mv.slice(2)), K = p.K, r = { up: 0, at: null, near: null }, sh = s.shatter.bind(s), re = s.reach.bind(s); let done = false; s.still = false;
+        s.reach = (...a) => { const w = re(...a); r.near = w.hit; return w; };
         s.shatter = (x, d, pt, ...o) => { r.at = [Math.hypot(pt.x - x.g.position.x, pt.z - x.g.position.z), pt.y / x.K.height]; r.held = p.mesh.geometry !== K.body; return sh(x, d, pt, ...o); };
         __app.go(mv).then(() => { done = true; }); await new Promise((q) => setTimeout(q));
         for (let t = 0; t < 20 && !(done && __app.idle); t += 1 / 30) { s.step(1 / 30); if (p.mesh.geometry !== K.body) r.up = Math.max(r.up, ...p.mesh.material.userData.u.uBend.value.toArray().map(Math.abs)); await new Promise((q) => setTimeout(q)); }
-        s.shatter = sh; s.reached = re; r.back = p.mesh.geometry === K.body && p.mesh.material === K.mat[p.side] && p.turn === 0; r.bend = !!K.bend; return r;
+        s.shatter = sh; s.reach = re; r.back = p.mesh.geometry === K.body && p.mesh.material === K.mat[p.side] && p.turn === 0; r.bend = !!K.bend; return r;
       }, mv);
       const go = async (mv) => { await h.p.evaluate(async (mv) => { const s = __app.stage; let done = false; __app.go(mv).then(() => { done = true; }); for (let i = 0; i < 400 && !(done && __app.idle); i++) { s.step(1 / 20); await new Promise((q) => setTimeout(q)); } }, mv); };
       const play = async (name, mv) => {

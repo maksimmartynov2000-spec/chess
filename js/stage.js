@@ -47,13 +47,13 @@ function bent({ J, A }, v, ang, w) {
 }
 
 // Как бьёт рукой каждая фигура. Углы — плечо, локоть, кисть: вперёд и вверх — плюс. up — замах, low — конец удара; lag — во сколько раз сустав быстрее плеча;
-// twist — доворот корпуса в замахе; lean и push — наклон и подача вперёд в замахе и в ударе; sec — замах, пауза, удар, пронос, возврат
+// even — в замахе суставы идут вместе, иначе локоть и кисть чуть позже плеча; twist — доворот корпуса в замахе; lean и push — наклон и подача вперёд в замахе и в ударе; sec — замах, пауза, удар, пронос, возврат
 const BLOW = {
   r: { up: [2.45, 1.45, 0], low: [.55, .1, 0], lag: [1, 1.7, 1], twist: -.28, lean: [-.07, .15], push: [-.10, .06], sec: [.46, .1, .17, .16, .42] },
   n: { up: [.8, .35, .3], low: [.35, -.3, -2.0], lag: [1, 1.2, 1.25] }, // рубит в прыжке, см. charge
-  b: { up: [1.25, .35, -1.45], low: [.8, .05, -2.05], lag: [1, 1.5, 1.1], twist: -.2, lean: [-.06, .14], push: [-.08, .08], sec: [.5, .1, .2, .16, .46] }, // третий угол — посох: верхом вперёд
-  k: { up: [1.55, .1, 1.75], low: [.75, 0, .2], lag: [1, 1, 1.5], twist: 0, lean: [-.08, .15], push: [-.10, .06], sec: [.75, .2, .26, .2, .6] }, // двумя руками, медленно и тяжело
-  q: { up: [.5, 1.05, .45], low: [-.75, 1.0, -1.5], lag: [1.2, 1, 1.4], twist: .35, aim: -.35, lean: [-.03, .10], push: [0, .10], sec: [.42, .1, .2, .14, .45] }, // наотмашь: плечо вокруг вертикали, подъём, локоть
+  b: { up: [1.25, .35, -1.45], low: [.5, 0, -2.3], lag: [1, 1.5, 1.1], even: true, twist: -.2, lean: [-.06, .14], push: [-.08, .08], sec: [.5, .1, .2, .16, .46] }, // третий угол — посох: верхом вперёд
+  k: { up: [1.55, .1, 1.75], low: [.6, 0, 0], lag: [1, 1, 1.5], twist: 0, lean: [-.08, .15], push: [-.10, .06], sec: [.75, .2, .26, .2, .6] }, // двумя руками, медленно и тяжело
+  q: { up: [.45, 1.0, .45], low: [-.55, .35, -1.6], lag: [1.1, 1.5, 1.2], twist: .4, aim: 0, lean: [-.05, .22], push: [-.04, .14], sec: [.42, .1, .2, .14, .45] }, // наотмашь: плечо вокруг вертикали, подъём, локоть
   p: { up: [2.5, 1.2, 0], low: [.55, .15, 0], lag: [1, 1.7, 1], twist: -.3, lean: [-.08, .16], push: [-.08, .08], sec: [.42, .08, .16, .15, .4] },
 };
 
@@ -326,7 +326,7 @@ export class Stage {
 
   // Конь берёт: в прыжке поворачивается к жертве, всадник заносит меч; опускаясь перед ней, рубит сверху; конь проносится сквозь обломки на её клетку и встаёт как стоял
   async charge(p, a, b, v) {
-    const R = this.rate, B = p.K.bend, M = BLOW.n, dir = b.clone().sub(a).setY(0).normalize(), H = v.K.height, vq = v.g.quaternion.clone().invert();
+    const R = this.rate, B = p.K.bend, M = BLOW.n, dir = b.clone().sub(a).setY(0).normalize(), H = v.K.height;
     const f = new V3().crossVectors(UP, B.A[0]), right = B.tips[0].at.dot(B.A[0]); // куда смотрит конь в своих осях; насколько меч правее середины
     const yaw = Math.atan2(-dir.x, -dir.z) - Math.atan2(-f.x, -f.z) + Math.atan2(right, STAND) - p.face, to = Math.atan2(Math.sin(yaw), Math.cos(yaw));
     const c = b.clone().addScaledVector(dir, -STAND), low = clamp(H - 1.05, .12, .9), top = Math.max(1.3, low + .75), face = new Q4(), q = new Q4(), ax = new V3(dir.z, 0, -dir.x);
@@ -337,15 +337,14 @@ export class Stage {
     const UPTO = .5, CUT = .6, cut = (t) => clamp((t - CUT) / (1 - CUT), 0, 1) ** 2; // доля полёта: рука поднята; начал рубить
     const fly = (t) => {
       p.g.position.lerpVectors(a, c, t).setY(low * t + 4 * (top - low * .5) * t * (1 - t));
-      const k = ease(Math.min(1, t / UPTO)); pose(k, lerp(.07, -.10, ease(t)) + .24 * Math.sin(t * Math.PI) * (1 - t));
+      const k = ease(Math.min(1, t / UPTO)); pose(k, lerp(.07, .12, ease(t)) + .24 * Math.sin(t * Math.PI) * (1 - t));
       const ang = t < CUT ? M.up.map((x) => x * k) : this.blow(M, cut(t)); this.arm(p, ang); return ang;
     };
-    let end = 1, hit = null; for (let t = CUT; t < 1 && !hit; t += .008) if ((hit = this.reached(p, v, fly(t), vq))) end = t;
-    const point = hit || p.g.localToWorld(bent(B, B.tips[0].at.clone(), fly(1))); p.g.position.copy(a); pose(0, .07); this.arm(p);
+    const { end, at: point } = this.reach(p, v, CUT, .008, fly); p.g.position.copy(a); pose(0, .07); this.arm(p);
     await this.tween((.56 + .05 * a.distanceTo(b)) / R * end, (t) => fly(t * end));
     this.shatter(v, dir, point, 1.15);
     await this.tween(.05 / R, () => {});
-    const from = p.g.position.clone(), s0 = cut(end), tilt = lerp(.07, -.10, ease(end));
+    const from = p.g.position.clone(), s0 = cut(end), tilt = lerp(.07, .12, ease(end));
     await this.tween(.36 / R, (t) => {
       const k = easeOut(t) * .5 + t * .5; p.g.position.lerpVectors(from, b, k).setY(from.y * (1 - t ** 1.7)); pose(1, lerp(tilt, 0, ease(t)));
       this.arm(p, t < .4 ? this.blow(M, lerp(s0, 1, t / .4)) : M.low.map((x) => x * (1 - ease((t - .4) / .6))));
@@ -392,34 +391,39 @@ export class Stage {
   // Углы руки по ходу удара: s — 0 замах, 1 — рука внизу
   blow(M, s) { return M.up.map((u, i) => lerp(u, M.low[i], Math.min(1, s * M.lag[i]))); }
 
-  // Коснулось ли оружие жертвы: точки оружия против её оболочки. Возвращает точку касания
-  reached(p, v, ang, vq) {
-    const hull = v.K.hull, o = new V3(), w = new V3(); p.g.updateMatrixWorld();
-    for (const { at: q, r } of p.K.bend.tips) {
-      p.g.localToWorld(bent(p.K.bend, w.copy(q), ang)); o.copy(w).sub(v.g.position).applyQuaternion(vq);
-      const near = Math.max(r * .8, .06); // у оболочки проверяем вершины, они редкие: тонкий клинок прошёл бы между ними
-      if (o.y > v.K.height + near) continue;
-      for (let i = 0; i < hull.length; i += 3) if ((hull[i] - o.x) ** 2 + (hull[i + 1] - o.y) ** 2 + (hull[i + 2] - o.z) ** 2 < near ** 2) return w;
+  // Когда и где оружие достанет жертву: step(t) ставит нападающего в положение t и возвращает углы руки. Точки оружия против вершин её оболочки; не достало —
+  // берём миг, когда оно ближе всего. Возвращает { end — когда, at — место на жертве, hit — коснулось ли, d — зазор }
+  reach(p, v, from, dt, step) {
+    const hull = v.K.hull, o = new V3(), vq = v.g.quaternion.clone().invert(), best = { d: 1e9, i: 0, end: 1, hit: false };
+    for (let t = from; t <= 1 && !best.hit; t += dt) {
+      const ang = step(t); p.g.updateMatrixWorld();
+      for (const { at: q, r } of p.K.bend.tips) {
+        p.g.localToWorld(bent(p.K.bend, o.copy(q), ang)).sub(v.g.position).applyQuaternion(vq);
+        const near = Math.max(r * .8, .06) ** 2; // вершины оболочки редкие: тонкий клинок прошёл бы между ними
+        for (let i = 0; i < hull.length; i += 3) {
+          const d = (hull[i] - o.x) ** 2 + (hull[i + 1] - o.y) ** 2 + (hull[i + 2] - o.z) ** 2;
+          if (d < best.d) { best.d = d; best.i = i; best.end = t; if (d < near) best.hit = true; }
+        }
+        if (best.hit) break;
+      }
     }
-    return null;
+    best.at = v.g.localToWorld(new V3().fromArray(hull, best.i)); best.d = Math.sqrt(best.d); return best;
   }
 
   // Удар рукой: замах с доворотом корпуса, рука идёт сверху вниз и останавливается там, где оружие коснулось камня; оттуда и летят обломки
   async swing(p, v, dir, stand) {
-    const R = this.rate, B = p.K.bend, M = BLOW[p.kind], ax = new V3(dir.z, 0, -dir.x), face = new Q4(), q = new Q4(), base = p.turn, vq = v.g.quaternion.clone().invert();
+    const R = this.rate, B = p.K.bend, M = BLOW[p.kind], ax = new V3(dir.z, 0, -dir.x), face = new Q4(), q = new Q4(), base = p.turn;
     const aim = M.aim ?? Math.atan2(B.tips[0].at.x, B.J[0].distanceTo(B.tips[0].at)); // оружие сбоку от середины: на столько довернуться, чтобы попасть
     const pose = (ang, twist, lean, push) => {
       p.turn = base + twist; face.setFromAxisAngle(UP, p.face + p.turn); q.setFromAxisAngle(ax, lean); p.g.quaternion.copy(q).multiply(face);
       p.g.position.copy(stand).addScaledVector(dir, push).setY(Math.abs(Math.sin(lean)) * p.K.radius * .55); this.arm(p, ang); return ang;
     };
     const blow = (s) => { const k = Math.min(1, s * 1.6); return pose(this.blow(M, s), lerp(M.twist, aim, k), lerp(M.lean[0], M.lean[1], k), lerp(M.push[0], M.push[1], k)); };
-    // где коснётся: идём по пути удара мелкими шагами, пока оружие не дойдёт до оболочки жертвы
-    let end = 1, hit = null; const p0 = p.g.position.clone(), q0 = p.g.quaternion.clone();
-    for (let s = .2; s < 1 && !hit; s += .02) if ((hit = this.reached(p, v, blow(s), vq))) end = s;
-    const point = hit || p.g.localToWorld(bent(B, B.tips[0].at.clone(), blow(1))); p.turn = base; p.g.position.copy(p0); p.g.quaternion.copy(q0); this.arm(p);
+    const p0 = p.g.position.clone(), q0 = p.g.quaternion.clone(), { end, at: point } = this.reach(p, v, .2, .02, blow);
+    p.turn = base; p.g.position.copy(p0); p.g.quaternion.copy(q0); this.arm(p);
     const T = M.sec, on = Math.max(end, .87), last = this.blow(M, on); // после касания оружие проходит дальше, сквозь обломки
     this.sound('slide', p.kind, .42 / R, .5);
-    await this.tween(T[0] / R, (t) => { const k = ease(t), e = ease(clamp(t * 1.5 - .5, 0, 1)); pose(M.up.map((u, i) => u * (i ? e : k)), M.twist * k, M.lean[0] * k, M.push[0] * k); });
+    await this.tween(T[0] / R, (t) => { const k = ease(t), e = ease(clamp(t * 1.5 - .5, 0, 1)); pose(M.up.map((u, i) => u * (i && !M.even ? e : k)), M.twist * k, M.lean[0] * k, M.push[0] * k); });
     await this.tween(T[1] / R, () => {});
     await this.tween(T[2] / R, (t) => blow(end * t * t));
     this.shatter(v, dir, point, 1.1);
