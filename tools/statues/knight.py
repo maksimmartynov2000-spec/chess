@@ -750,10 +750,11 @@ def relief(P, pid, names):
     ring = roundels(c[:, 0] + .28, e - .042, H.TEETH, .0205) * ground
     hh = .0016 * band + .0010 * np.maximum(bump(e - .004, .0035), bump(e - .049, .0035)) * ~new + .0032 * rail + .0030 * ring - .0016 * ground
     bb = np.maximum(np.maximum(1.0 * smooth(band, .15, .4), smooth(rail, .25, .6)), smooth(ring, .25, .55))
-    dk = ground.copy()
+    dk = ground.copy(); bb = np.maximum(bb, .62 * ground)            # в поле каймы старая бронза: издали кайма — одна тёплая полоса
     ang_ = np.arctan2(np.abs(c[:, 1]), c[:, 2] - .78)
-    su, sv = c[:, 0] + .345, -(ang_ - np.radians(52)) * .175
-    Rs, Ro, rs = .120, .142, np.hypot(su, sv)
+    ja, jb = jag(P[m], .007); su, sv = c[:, 0] + .345 + ja, -(ang_ - np.radians(52)) * .175 + jb
+    hx, hy = .692 * sv - .851 * su, .388 * su + .860 * sv           # оси знака — как бок крупа ложится на экран с места игрока: там подкова стоит прямо и не перекошена
+    Rs, Ro, rs = .128, .150, np.hypot(hx, hy)
     net = ~col & (e > .088) & (rs > Ro + .012)                       # стёжка: в осях стоящего коня клетка .13
     la, lb = c[:, 0] / .13, ang_ * .24 / .13
     for t in ((la + lb), (la - lb)):
@@ -761,9 +762,9 @@ def relief(P, pid, names):
     ka, kb = np.round(la + lb), np.round(la - lb)
     stud = bump(np.hypot(la - (ka + kb) / 2, lb - (ka - kb) / 2) * .13, .0125) * net
     hh = np.where(stud > 0, np.maximum(hh, .0030 * stud), hh); bb = np.maximum(bb, smooth(stud, .2, .5))
-    disc = smooth(Ro - rs, 0, .004) * ~col * (c[:, 0] < -.20); hoop = bump(rs - Ro, .0085) * ~col * (c[:, 0] < -.20) * (e > .080)
-    disc = disc * smooth(e, .080, .086); hh += .0036 * hoop - .0014 * disc; bb = np.maximum(bb, smooth(hoop, .25, .6)); dk = np.maximum(dk, disc)
-    shoe = np.where(~col & (c[:, 0] < -.20) & (e > .080), horseshoe_sign(su * .64 - sv * .77, su * .77 + sv * .64 - .004, Rs), 9.)      # концами вверх — для того, кто смотрит с места игрока
+    disc = smooth(Ro - rs, 0, .004) * ~col * (c[:, 0] < -.20); hoop = bump(rs - Ro - .004, .0075) * ~col * (c[:, 0] < -.20) * (e > .080)      # обод каменный: золотой издали сливался с подковой в «С»
+    disc = disc * smooth(e, .080, .086); hh += .0026 * hoop - .0014 * disc; dk = np.maximum(dk, disc)
+    shoe = np.where(~col & (c[:, 0] < -.20) & (e > .080), horseshoe_sign(hx, hy, Rs), 9.)
     hh += .0046 * emboss(shoe, .0070); bb = np.maximum(bb, smooth(-shoe, 0, .0014))
     flats = []
     for sg in (-1, 1):                                              # полотно под подковой гладкое; бока крупа — порознь
@@ -946,7 +947,7 @@ def bake():
     put(0, lambda r: r * (1 - sh))                                  # большие тени между частями — прямо в карту тени
     calmer = ~is_('ped', 'rock')
     put(2, lambda e: np.where(calmer & (e > 127.5), 127.5 + (e - 127.5) * .55, e))      # стёртые рёбра слабее: сверху фигура не дробится на светлые пятна
-    return tint({'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}, mask, dark * hit, flats)
+    return tint({'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}, G_, dark * hit, flats)
 
 
 def arm_weights(P, mov):

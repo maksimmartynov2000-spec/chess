@@ -575,7 +575,7 @@ def bake():
     rim = np.isin(pid, [PID['inner'], PID['sleeve']])               # изнанка и кромки рукавов без светлой стёртой каймы: в тёмном камне она белой ниткой
     px[rim, 2] = np.minimum(px[rim, 2], 150)
     d[G['mask']] = px; d = spread(d, G['mask'])
-    return tint({'n': M['n'], 'd': d}, G['mask'], dark * G['hit'], flats)
+    return tint({'n': M['n'], 'd': d}, G, dark * G['hit'], flats)
 
 
 def arm_weights(P, mov):

@@ -660,7 +660,7 @@ def straps(P, pid, M, h, br, calm, dark):
     Дополняет высоту, бронзу, спокойствие и тень на месте, возвращает новое золото и место под бляхой."""
     was = br.copy()
     m = np.flatnonzero(np.isin(pid, [PID['gamb'], PID['coif']]) & (P[:, 2] < M['neck'] + .012) & (P[:, 2] > M['waist'] - .004))
-    x, y, z = P[m].T
+    x, y, z = P[m].T; ja, jb = jag(P[m], .006); x = x + ja; z = z + jb      # рука резчика: края ремней не по линейке
     # край оплечья — кант в бронзе
     e = z - mantle_hem(x, y, M); c = pid[m] == PID['coif']
     k = bump(e - .0055, .0065) * c; h[m] = np.where(k > 0, .0030 * k, h[m]); br[m] = np.maximum(br[m], .95 * smooth(k, .2, .5))
@@ -695,7 +695,7 @@ def bake():
     pid = G['pid']; P = G['P'].astype(np.float64)
     h, br, calm, shade, gild, flats = relief(P, pid, G['par'], B, M, need('frames'), need('belt'))
     skin = pid == PID['skin']
-    Mp = bake_maps(iron(G, flats), need('solid')['d'], h, br, calm, lone=need('solid')['body'], ped=pid == PID['ped'], skin=skin, bright=np.zeros(len(pid), bool), hair=pid == PID['coif'],
+    Mp = bake_maps(iron(G, flats, .9), need('solid')['d'], h, br, calm, lone=need('solid')['body'], ped=pid == PID['ped'], skin=skin, bright=np.zeros(len(pid), bool), hair=pid == PID['coif'],
                      worn=[pid == PID['gamb'], pid == PID['shield']], face=skin & (P[:, 2] > M['neck'] + .02), seed=17)
     mask, hit = G['mask'], G['hit']; d = Mp['d'].astype(np.float32)
 
@@ -705,7 +705,7 @@ def bake():
     put(0, lambda r: r * (1 - .5 * shade * hit))                    # тень под краем оплечья — прямо в карту тени
     near = (pid == PID['coif']) & (P[:, 1] > M['hyc'] - .01) & (P[:, 2] > M['neck'] - .01)
     put(2, lambda e: np.where(near & (e > 127.5), 127.5 + (e - 127.5) * .2, e))       # кольчуга вокруг лица: стёртые рёбра колец не белеют, иначе это борода
-    return tint({'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}, mask, (flats[0][0] * shade - gild) * hit, flats)
+    return tint({'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}, G, (flats[0][0] * shade - gild) * hit, flats, keep=.25)
 
 
 def grow(P):
