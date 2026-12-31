@@ -135,6 +135,30 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       for (const u of ['d8d6', 'b1c3', 'd6d2', 'c1d2', 'b8c6', 'c3b5', 'a6b5', 'f1b5']) { await h.p.evaluate((x) => { __app.go(x); }, u); await h.pump(); } await h.same('ферзь, слон, конь, пешка бьют — после каждого все на местах');
       h.ok(await h.p.evaluate(() => document.querySelectorAll('#foeWon .ic, #myWon .ic').length) === 6, 'шесть сбитых показаны'); h.ok(await h.p.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), a = r('#foeWon'), t = r('#top'), b = r('#myWon'); return a.height < 40 && b.height < 40 && a.right < innerWidth - 10 && a.top >= t.top && b.right < innerWidth - 10 && __app.stage.inset.top < r('#foeFace').bottom + 10; }), 'взятые — одним рядом, доску не сдвигают'); await h.shot('taken');
     }],
+    // Всё, что делает палец, — настоящим касанием: после него браузер шлёт ещё и click, вызов функции этого не заметит
+    ...[['белые', 'h2h4 g7g5 h4g5 h7h6 g5h6 g8f6 h6h7 h8g8', 'h7', 'h8', 'g8', 'QRBN'], ['чёрные', 'a2a3 h7h5 g2g4 h5g4 h2h3 g4h3 g1f3 h3h2 h1g1', 'h2', 'h1', 'g1', 'qrbn']].map(([who, moves, from, step, take, all]) => [`Превращение настоящим касанием: ${who}`, { moves: moves.split(' '), set: { spin: 'off', kino: 'off' } }, async (h) => {
+      const c = await h.p.context().newCDPSession(h.p), n = moves.split(' ').length, open = () => h.p.evaluate(() => document.querySelector('#dlgPromo').open), at = (q, y) => h.p.evaluate(([q, y]) => __app.stage.screen(q, y), [q, y]);
+      const HOW = {
+        касание: async (x, y) => h.p.touchscreen.tap(x, y), мышь: async (x, y) => h.p.mouse.click(x, y), двойное: async (x, y) => { await h.p.touchscreen.tap(x, y); await h.p.touchscreen.tap(x, y); },
+        долгое: async (x, y) => { await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await h.p.waitForTimeout(900); await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); },
+      };
+      const pick = async () => { for (let i = 0; i < 3 && !(await h.p.evaluate((q) => __app.stage.sel && __app.stage.sel.sq === q, from)); i++) await h.tap(from, .45); };
+      const VIEW = { обычный: () => __app.stage.look({ az: 0, sec: 0 }), 'с другой стороны': () => __app.stage.look({ az: Math.PI, sec: 0 }), сверху: () => __app.stage.look({ top: true, az: 0, sec: 0 }) }; let k = 0;
+      for (const [view, f] of Object.entries(VIEW)) { await h.p.evaluate(f); await h.p.evaluate(() => { for (let i = 0; i < 40; i++) __app.stage.step(1 / 30); });
+        for (const how of Object.keys(HOW)) {
+          const to = k % 2 ? step : take, i = k++ % 4; await pick(); const [x, y] = await at(to, view === 'сверху' ? .02 : .2); await HOW[how](x, y); await h.p.waitForTimeout(500); const ok = await open();
+          if (ok) { const b = await h.p.locator(`#promo [data-k="${'qrbn'[i]}"]`).boundingBox(), X = b.x + b.width / 2, Y = b.y + b.height / 2; if (how === 'мышь') await h.p.mouse.click(X, Y); else await h.p.touchscreen.tap(X, Y); await h.until(`__app.game.moves.length === ${n + 1}`); }
+          await h.pump(); const got = await h.p.evaluate((q) => { const p = __app.chess.get(q); return p && (p.color === 'w' ? p.type.toUpperCase() : p.type); }, to);
+          h.ok(ok && got === all[i], `${view}, ${how}: ${to === take ? 'со взятием' : 'вперёд'} — ${got}`); if (got === all[i]) { await h.p.click('#undo'); await h.pump(); }
+        } }
+      await h.p.evaluate(VIEW.обычный); await pick(); await h.p.touchscreen.tap(...await at(take, .2)); await h.p.waitForTimeout(600); await h.p.touchscreen.tap(20, 60); await h.p.waitForTimeout(100); h.ok(!(await open()) && await h.p.evaluate((n) => __app.game.moves.length === n, n), 'касание мимо окна его закрывает, хода нет');
+      await h.same('статуи на местах');
+    }]),
+    ['После мата касание доски не начинает новую партию', { moves: 'f2f3 e7e5 g2g4 d8h4'.split(' '), set: { spin: 'off' } }, async (h) => {
+      const end = () => h.p.evaluate(() => document.querySelector('#dlgEnd').open), look = async () => { const b = await h.p.locator('#dlgEnd [data-close]').boundingBox(); await h.p.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); await h.p.waitForTimeout(100); };
+      if (await end()) await look(); h.ok(!(await end()), '«Осмотреть доску» — окна нет');
+      for (const q of ['d5', 'e4', 'd4', 'e3', 'c6']) for (const twice of [false, true]) { const [x, y] = await h.p.evaluate((q) => __app.stage.screen(q, .02), q); await h.p.touchscreen.tap(x, y); if (twice) await h.p.touchscreen.tap(x, y); await h.p.waitForTimeout(500); const ok = await end() && await h.p.evaluate(() => __app.game.moves.length === 4); h.ok(ok, `${twice ? 'двойное касание' : 'касание'} ${q} — окно итога на месте, партия та же`); if (ok) await look(); }
+    }],
     ['Превращение', { moves: 'a2a4 b7b5 a4b5 a7a6 b5a6 c8b7 a6b7 h7h6'.split(' '), set: { spin: 'off' } }, async (h) => {
       await h.p.evaluate(() => __app.onPick({ floor: 'b7', bodies: ['b7'], off: 0 })); await h.p.evaluate(() => __app.onPick({ floor: 'a8', bodies: ['a8'], off: 0 })); await h.shot('promo');
       h.ok(await h.p.evaluate(() => document.querySelector('#dlgPromo').open), 'спрашивает, кем стать'); await h.p.click('#promo [data-k="n"]'); await h.until('__app.game.moves.length === 9 && __app.idle');
