@@ -108,6 +108,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       s = await fresh('garda', 'b'); s = await fresh('garda', 'w'); h.ok(await of(s[0]) === 'start', 'бросили начатое — это не реванш');
       s = await play('f2f3 e7e5 g2g4 d8h4'); await h.until("document.querySelector('#dlgEnd').open"); h.ok(/«Ворота были открыты\.»/.test(await h.text('#endText')), 'быстрый мат: ' + await h.text('#endText'));
       s = await fresh('garda', 'w'); h.ok(await of(s[0]) === 'again', 'реванш: ' + s[0]); s = await play('e2e4 e7e5 g1f3 b8c6 f1c4 a7a6 b1c3'); s = await play('g8f6', true); h.ok(await of(s[s.length - 1]) === 'sac', 'отдал фигуру нарочно: ' + s[s.length - 1]);
+      s = await fresh('svitok', 'w'); await play('g2g4 g7g6 b1a3 e7e6 a3b5 d8f6 e2e3 f8a3 b2a3 f6a1 a3a4 a1c1 d1c1 f7f5 c1b2 b7b6 b2h8 a7a6 h8g8 e8e7 g8c8'); s = await play('a6b5 c8b8 a8b8 a4b5 e7d6'); const ends = []; for (const t of await play('h2h3 h7h6 h1h2 b8a8 h2h1 a8b8 g1f3 b8a8')) if (await of(t) === 'late') ends.push(t); h.ok(ends.length === 1, 'фигур почти не осталось — Свиток говорит об этом один раз: ' + ends.join(' '));
     }],
     ['окно новой партии на всех экранах', { moves: [], mode: 'bot' }, async (h) => {
       for (const [w, H] of [[393, 852], [375, 667], [852, 372], [667, 375], [744, 1133], [1133, 744]]) {
