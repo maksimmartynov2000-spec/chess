@@ -40,8 +40,9 @@
       "#foeName": "Дед Мох",
       "#moves": "1. e4 e5 2. Кf3 Кc6",
       "#status": "Ваш ход",
-      "[data-set=effects] [aria-pressed=true]": "Быстрое",
-      "[data-set=kino] [aria-pressed=true]": "Главное"
+      "[data-set=kino] [aria-pressed=true]": "Главное",
+      "#smash [aria-pressed=true]": "Есть",
+      "[data-set=tempo] [aria-pressed=true]": "Быстро"
     }
   },
   {
@@ -119,7 +120,7 @@
     "видно": {
       "#moves": "1. e4 d5 2. exd5 Фxd5",
       "[data-set=kino] [aria-pressed=true]": "Нет",
-      "[data-set=effects] [aria-pressed=true]": "Полное"
+      "#smash [aria-pressed=true]": "Есть"
     }
   },
   {
@@ -230,6 +231,70 @@
     "видно": {
       "#moves": "1. d4",
       "[data-set=tempo] [aria-pressed=true]": "Быстро"
+    }
+  },
+  {
+    "что": "версия 20: разрушение спокойное — «Уменьшение движения» было включено, потом его выключили; скорость прежняя",
+    "данные": {
+      "game": {
+        "v": 1,
+        "mode": "friend",
+        "bot": "fitil",
+        "me": "w",
+        "moves": [
+          "e2e4",
+          "c7c5"
+        ],
+        "over": null,
+        "counted": false
+      },
+      "settings": {
+        "effects": "calm",
+        "sound": "on",
+        "music": "off",
+        "eco": "off",
+        "spin": "on",
+        "kino": "hits",
+        "tempo": "norm"
+      }
+    },
+    "видно": {
+      "#moves": "1. e4 c5",
+      "#myInfo": "1. e4 c5",
+      "#smash [aria-pressed=true]": "Есть",
+      "[data-set=tempo] [aria-pressed=true]": "Обычно"
+    }
+  },
+  {
+    "что": "версия 20: разрушения нет",
+    "данные": {
+      "game": {
+        "v": 1,
+        "mode": "friend",
+        "bot": "fitil",
+        "me": "w",
+        "moves": [
+          "e2e4",
+          "c7c5"
+        ],
+        "over": null,
+        "counted": false
+      },
+      "settings": {
+        "effects": "off",
+        "sound": "on",
+        "music": "off",
+        "eco": "off",
+        "spin": "on",
+        "kino": "hits",
+        "tempo": "slow"
+      }
+    },
+    "видно": {
+      "#moves": "1. e4 c5",
+      "#myInfo": "1. e4 c5",
+      "#smash [aria-pressed=true]": "Нет",
+      "[data-set=tempo] [aria-pressed=true]": "Медленно"
     }
   }
 ]

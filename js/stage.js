@@ -845,7 +845,7 @@ export class Stage {
     }
     const [d, mx, my] = best || [hi, 0, 0];
     // сдвиг кадра, чтобы доска встала посередине свободного места
-    const down = Math.max(0, fh - high) / 2 * hall * .94; // вертикальный экран: доска ближе к кнопкам, сверху виден зал
+    const down = Math.max(0, fh - high) / 2 * hall * .3; // вертикальный экран: доска чуть ниже середины, ближе к пальцам
     return { fov, d, sx: mx - (i.left - i.right) / 2, sy: -my - (i.top - i.bottom) / 2 - down, f, topK };
   }
 

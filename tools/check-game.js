@@ -49,6 +49,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
         until: (f) => p.evaluate((s) => pump(new Function('return ' + s)), f),
         tap: async (sq, y = .02) => { const [x, z] = await p.evaluate(([q, y]) => __app.stage.screen(q, y), [sq, y]); await p.touchscreen.tap(x, z); await p.waitForTimeout(40); },
         move: async (a, b) => { await h.tap(a, .45); let sel = await p.evaluate(() => __app.stage.sel && __app.stage.sel.sq); if (sel !== a) { await h.tap(a, .45); sel = await p.evaluate(() => __app.stage.sel && __app.stage.sel.sq); } if (sel !== a) ok(false, `касание ${a} выбрало ${sel}`); await h.tap(b, .02); },
+        menu: async (q) => { await p.click('#menu'); await p.click(q); }, // пункт меню
         fen: () => p.evaluate(() => __app.chess.fen()), moves: () => p.evaluate(() => __app.game.moves.join(' ')),
         text: (s) => p.evaluate((q) => document.querySelector(q).textContent.trim(), s),
         same: async (t) => { const b = await p.evaluate(() => same()); ok(!b, t + (b ? ' — ' + b : '')); },
@@ -69,7 +70,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       h.ok(await h.until('__app.game.moves.length === 1 && __app.idle'), 'выбрали Деда Моха и чёрных — он сходил первым');
       h.ok(await h.p.evaluate(() => Math.abs(Math.cos(__app.stage.az) + 1) < 1e-3), 'доска повёрнута к чёрным'); await h.same('статуи на местах'); await h.shot('black');
       const box = await h.p.evaluate(() => { const s = __app.stage, t = document.querySelector('#top').getBoundingClientRect().bottom, b = document.querySelector('#bottom').getBoundingClientRect().top; return ['a1', 'h1', 'a8', 'h8'].map((q) => s.screen(q, 0)).every(([x, y]) => x > 0 && x < innerWidth && y > t && y < b); });
-      h.ok(box, 'доска целиком между плашками');
+      h.ok(box, 'доска целиком между именем и кнопками');
     }],
     ['Ход касанием и отмена', { moves: [], mode: 'bot' }, async (h) => {
       await h.move('e2', 'e4'); h.ok(await h.until('__app.game.moves.length === 2 && __app.idle'), 'сходили e4, Фитиль ответил'); await h.same('статуи на местах'); await h.shot('play');
@@ -88,7 +89,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       await h.move('e5', 'd6'); h.ok(await h.p.evaluate(() => __app.stage.moving), 'фигура пошла'); await h.pump();
       h.ok((await h.fen()).startsWith('rnbqkbnr/1pp1pppp/p2P4/8/'), 'сбитая пешка исчезла с d5'); await h.same('статуи на местах');
       for (const u of ['d8d6', 'b1c3', 'd6d2', 'c1d2', 'b8c6', 'c3b5', 'a6b5', 'f1b5']) { await h.p.evaluate((x) => { __app.go(x); }, u); await h.pump(); } await h.same('ферзь, слон, конь, пешка бьют — после каждого все на местах');
-      h.ok(await h.p.evaluate(() => document.querySelectorAll('#foeWon .ic, #myWon .ic').length) === 6, 'шесть сбитых показаны на плашках'); h.ok(await h.p.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), a = r('#foeWon'), t = r('#top'), b = r('#myWon'); return a.height < 40 && b.height < 40 && a.right < innerWidth - 10 && a.top >= t.bottom - 1 && b.right < innerWidth - 10; }), 'взятые — одним рядом, у соперника под плашкой'); await h.shot('taken');
+      h.ok(await h.p.evaluate(() => document.querySelectorAll('#foeWon .ic, #myWon .ic').length) === 6, 'шесть сбитых показаны'); h.ok(await h.p.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), a = r('#foeWon'), t = r('#top'), b = r('#myWon'); return a.height < 40 && b.height < 40 && a.right < innerWidth - 10 && a.top >= t.top && b.right < innerWidth - 10 && __app.stage.inset.top < r('#foeFace').bottom + 10; }), 'взятые — одним рядом, доску не сдвигают'); await h.shot('taken');
     }],
     ['Превращение', { moves: 'a2a4 b7b5 a4b5 a7a6 b5a6 c8b7 a6b7 h7h6'.split(' '), set: { spin: 'off' } }, async (h) => {
       await h.p.evaluate(() => __app.onPick({ floor: 'b7', bodies: ['b7'], off: 0 })); await h.p.evaluate(() => __app.onPick({ floor: 'a8', bodies: ['a8'], off: 0 })); await h.shot('promo');
@@ -109,19 +110,19 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       await h.p.evaluate(() => { __app.go('f6g8'); }); h.ok(await h.until("document.querySelector('#dlgEnd').open"), 'троекратное повторение — ничья'); h.ok(/трижды/.test(await h.text('#endText')), await h.text('#endText')); await h.same('без разрушения тоже всё на местах');
     }],
     ['Сверху, сдача, настройки', { moves: 'e2e4 e7e5'.split(' '), mode: 'bot', bot: 'garda', w: 744, h: 1133 }, async (h) => {
-      await h.p.click('#view'); h.ok(await h.until('__app.stage.isTop && __app.stage.badgeOn > .99'), 'вид сверху: медальоны видны'); await h.move('g1', 'f3'); h.ok(await h.until('__app.game.moves.length === 4 && __app.idle'), 'ход касанием сверху'); await h.shot('top');
-      await h.p.click('#openSet'); await h.shot('settings'); await h.p.click('[data-set="effects"] [data-v="off"]'); await h.p.click('[data-set="eco"] [data-v="on"]'); h.ok(await h.p.evaluate(() => __app.stage.effects === 'off' && __app.stage.eco), 'настройки действуют сразу'); await h.p.click('#openAbout'); h.ok(/GPL/.test(await h.text('#dlgAbout')), 'лицензия движка указана'); await h.p.click('#dlgAbout [data-close]');
-      await h.p.click('#game'); await h.p.click('#resign'); h.ok(await h.until("document.querySelector('#dlgEnd').open"), 'сдались'); h.ok(/Гарда побеждает/.test(await h.text('#hEnd')), await h.text('#hEnd'));
+      await h.menu('#view'); h.ok(await h.until('__app.stage.isTop && __app.stage.badgeOn > .99'), 'вид сверху: медальоны видны'); await h.move('g1', 'f3'); h.ok(await h.until('__app.game.moves.length === 4 && __app.idle'), 'ход касанием сверху'); await h.shot('top');
+      await h.menu('#openSet'); await h.shot('settings'); await h.p.click('#more summary'); await h.p.click('#smash [data-v="off"]'); await h.p.click('[data-set="eco"] [data-v="on"]'); h.ok(await h.p.evaluate(() => __app.stage.effects === 'off' && __app.stage.eco), 'настройки действуют сразу'); await h.p.click('#openAbout'); h.ok(/GPL/.test(await h.text('#dlgAbout')), 'лицензия движка указана'); await h.p.click('#dlgAbout [data-close]');
+      await h.menu('#resign'); h.ok(await h.until("document.querySelector('#dlgEnd').open"), 'сдались'); h.ok(/Гарда побеждает/.test(await h.text('#hEnd')), await h.text('#hEnd'));
     }],
     ['удобный вид и свой вид', { moves: ['e2e4', 'e7e5'] }, async (h) => { // доска важнее зала: клетки не мельче пальца; свой вид игра помнит, кнопка возвращает обычный
       const cell = () => h.p.evaluate(() => { const s = __app.stage, q = (a, b) => s.screen(b)[0] - s.screen(a)[0], y = (a, b) => s.screen(a)[1] - s.screen(b)[1]; return [q('a8', 'h8') / 7, q('a1', 'h1') / 7, y('a1', 'a8') / 7 * 8]; });
       const c = await cell(); h.ok(c[0] >= 40 && c[0] / c[1] >= .85 && c[2] >= 290, `клетка вдали ${c[0].toFixed(1)}, вблизи ${c[1].toFixed(1)}, поле в высоту ${c[2].toFixed(0)}`);
       const v = () => h.p.evaluate(() => { const s = __app.stage; return [s.isHome, +s.pol.toFixed(2), document.querySelector('#viewTxt').textContent, localStorage.getItem('app--:view')]; });
-      h.ok((await v())[2] === 'Сверху', 'сначала — обычный вид');
+      h.ok((await v())[2] === 'Вид сверху', 'сначала — обычный вид');
       await h.p.mouse.move(200, 500); await h.p.mouse.down(); await h.p.mouse.move(200, 470, { steps: 4 }); await h.p.mouse.move(200, 430, { steps: 6 }); await h.p.waitForTimeout(90); await h.p.mouse.up(); await h.p.evaluate(() => { for (let i = 0; i < 90; i++) __app.stage.step(1 / 30); });
-      const a = await v(); h.ok(!a[0] && a[1] > .7 && a[2] === 'Обычный' && a[3] !== 'null', 'наклонили пальцем: ' + a.join(', '));
-      await h.p.reload(); await h.boot(); const b = await v(); h.ok(Math.abs(b[1] - a[1]) < .02 && b[2] === 'Обычный', 'после перезапуска вид тот же: ' + b[1]);
-      await h.p.click('#view'); h.ok(await h.until('__app.stage.isHome'), 'кнопка вернула обычный вид'); const e = await v(); h.ok(e[2] === 'Сверху' && e[3] === 'null', 'кнопка снова «Сверху»');
+      const a = await v(); h.ok(!a[0] && a[1] > .7 && a[2] === 'Обычный вид' && a[3] !== 'null', 'наклонили пальцем: ' + a.join(', '));
+      await h.p.reload(); await h.boot(); const b = await v(); h.ok(Math.abs(b[1] - a[1]) < .02 && b[2] === 'Обычный вид', 'после перезапуска вид тот же: ' + b[1]);
+      await h.menu('#view'); h.ok(await h.until('__app.stage.isHome'), 'кнопка вернула обычный вид'); const e = await v(); h.ok(e[2] === 'Вид сверху' && e[3] === 'null', 'в меню снова «Вид сверху»');
     }],
     ['iPad боком', { moves: 'd2d4 d7d5 c2c4 d5c4'.split(' '), w: 1133, h: 744 }, async (h) => { await h.shot('ipad'); const o = await h.p.evaluate(() => { const s = __app.stage, r = s.renderer.info.render; s.shadows = true; shot(); return [r.calls, r.triangles]; }); h.ok(o[0] < 120 && o[1] < 520000, `кадр: ${o[0]} вызовов, ${Math.round(o[1] / 1000)} тысяч треугольников вместе с тенями`); }],
     ['факел крупно', { moves: ['e2e4'] }, async (h) => { // на общем плане брак в пламени легко не заметить
@@ -139,9 +140,35 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       });
       await h.shot('torch'); h.ok(r.mid > 150, `пламя горит (${r.mid})`); h.ok(r.top < 12, `над пламенем и по краям пусто (${r.top})`);
     }],
-    ['кнопки внизу', { moves: ['e2e4'], w: 375, h: 667 }, async (h) => {
-      const air = await h.p.evaluate(() => [...document.querySelectorAll('.act')].map((b) => { const a = b.getBoundingClientRect(), r = document.createRange(); r.selectNodeContents(b.querySelector('span')); const t = r.getBoundingClientRect(); return Math.floor(Math.min(t.left - a.left, a.right - t.right)); }));
-      h.ok(air.length === 4 && Math.min(...air) >= 6, `у каждого слова есть воздух до рамки (${air.join(', ')} px)`);
+    ['чистый экран: только нужное, крупно и целиком', { moves: ['e2e4'], mode: 'bot', bot: 'obsidian', me: 'b' }, async (h) => {
+      const names = ['Фитиль', 'Дед Мох', 'Обсидиан', 'Чёрные'], says = ['Ваш ход', 'Вам шах! Ваш ход', 'Ходит Обсидиан', 'Обсидиан побеждает', 'Победили чёрные', 'Ход: чёрные — шах!'];
+      for (const [w, H] of [[393, 852], [375, 667], [852, 393], [744, 1133], [1133, 744]]) {
+        await h.p.setViewportSize({ width: w, height: H }); await h.p.waitForFunction(([w, H]) => __app.stage.w === w && __app.stage.h === H, [w, H]);
+        const r = await h.p.evaluate(([names, says]) => {
+          const $ = (q) => document.querySelector(q), box = (e) => e.getBoundingClientRect(), s = __app.stage, bad = [], side = innerWidth > innerHeight * 1.3; s.step(0);
+          const seen = [...document.querySelectorAll('button')].filter((b) => b.offsetParent || (b.checkVisibility && b.checkVisibility())); if (seen.map((b) => b.id).join() !== 'undo,menu') bad.push('кнопки: ' + seen.map((b) => b.id || b.textContent));
+          for (const b of seen) { const q = box(b); if (Math.min(q.width, q.height) < 44 || !b.getAttribute('aria-label')) bad.push('кнопка ' + b.id); }
+          const fits = (e, t) => { const was = e.textContent; e.textContent = t; if (e.scrollWidth > e.clientWidth + 1) bad.push('не помещается: ' + t); e.textContent = was; };
+          for (const t of names) fits($('#foeName'), t); for (const t of ['юный оруженосец', 'капитан стражи', 'сейчас их ход']) fits($('#foeInfo'), t); for (const t of says) fits($('#status'), t); for (const t of ['128. Кbxd7+ Лaxd7+', '40. cxd8=Ф+ Крxd8', 'Вы играете за чёрных']) fits($('#myInfo'), t);
+          const c = ['a1', 'h1', 'a8', 'h8'].map((q) => s.screen(q, 0)), top = Math.min(...c.map((q) => q[1])), low = Math.max(...c.map((q) => q[1])), L = Math.min(...c.map((q) => q[0])), R = Math.max(...c.map((q) => q[0])), T = side ? box($('#top')).right : box($('#foeFace')).bottom, B = box($('#bottom'));
+          if (side ? L < T || R > B.left || top < 0 || low > innerHeight : top < T || low > B.top || L < 0 || R > innerWidth) bad.push('доска под надписями');
+          const share = side ? Math.max((R - L) / (B.left - T), (low - top) / innerHeight) : (R - L) / innerWidth, up = top - T, down = B.top - low; if (share < (side ? .68 : .75)) bad.push('доска мелкая: ' + share.toFixed(2)); if (!side && up > down * 2.6) bad.push(`доска низко: сверху ${up | 0}, снизу ${down | 0}`);
+          window.magic.toast('Дед Мох: «Хороший ход, запомню»', 1); const y = box($('#say')); if (side ? y.right > T + 12 : y.bottom > top) bad.push('реплика закрывает доску');
+          $('#menu').click(); const d = $('#dlgMenu'), t = [...d.querySelectorAll('.tiles button')], q = box($('#resign')); if (t.length !== 6 || t.some((b) => b.scrollWidth > b.clientWidth || Math.min(box(b).width, box(b).height) < 44)) bad.push('плитки меню');
+          if (q.top - Math.max(...t.map((b) => box(b).bottom)) < 16) bad.push('«Сдаться» вплотную к остальным'); if (box(d.querySelector('.x')).bottom > Math.min(...t.map((b) => box(b).top)) - 4) bad.push('крестик касается плиток'); if (d.scrollHeight > d.clientHeight + 1) bad.push(`меню не целиком (${d.scrollHeight} из ${d.clientHeight})`); d.close();
+          return bad;
+        }, [names, says]);
+        h.ok(!r.length, `${w}×${H}: две кнопки, надписи и доска целиком, меню без прокрутки ${r.join('; ')}`);
+      }
+      await h.p.setViewportSize({ width: 393, height: 852 }); await h.p.waitForTimeout(60); await h.menu('#openSet');
+      const v = await h.p.evaluate(() => [...document.querySelectorAll('#dlgSet h3, #dlgSet summary')].filter((e) => e.checkVisibility()).map((e) => e.textContent)); h.ok(v.join() === 'Кино во время хода,Скорость ходов и боёв,Звуки,Музыка,Ещё', 'в настройках сверху только частое: ' + v.join(', '));
+      await h.p.click('#more summary'); h.ok(await h.p.evaluate(() => ['#smash', '[data-set=eco]', '[data-set=spin]', '#openAbout'].every((q) => document.querySelector(q).checkVisibility())), 'остальное — в «Ещё»'); await h.shot('more'); await h.p.click('#dlgSet [data-close]');
+      await h.menu('#openMoves'); h.ok(/^1\.\s*e4/.test(await h.text('#moves')) && /мастер/.test(await h.text('#gameInfo')), 'запись партии — в меню'); await h.p.click('#dlgMoves [data-close]');
+    }],
+    ['прежнее «Быстрое» разрушение', { moves: ['e2e4'], set: { effects: 'fast' } }, async (h) => { // эта вкладка — с «Уменьшением движения»: скорость не меняется, показ спокойный, как был; без него — в tools/saves.json
+      const st = () => h.p.evaluate(() => { const s = JSON.parse(localStorage.getItem('app--:settings')); return [__app.stage.effects, __app.stage.tempo, s.effects, s.tempo, document.querySelector('#smash [aria-pressed=true]').textContent].join(); });
+      let r = await st(); h.ok(r === 'fast,1,calm,norm,Есть', 'при «Уменьшении движения» всё как было: ' + r);
+      await h.p.evaluate(() => { document.querySelector('#smash [data-v=off]').click(); }); r = await st(); h.ok(r === 'off,1,off,norm,Нет', 'выключили: ' + r); await h.p.evaluate(() => { document.querySelector('#smash [data-v=on]').click(); }); r = await st(); h.ok(r === 'fast,1,calm,norm,Есть', 'вернули: ' + r);
     }],
     ['просмотр фигур', { moves: ['e2e4', 'e7e5'], w: 375, h: 667 }, async (h) => {
       const st = () => h.p.evaluate(() => { const v = __app.figs.v, s = __app.stage, c = s.camera.position; return { on: v.on, kind: v.kind, side: v.side, yaw: v.yaw, pol: v.pol, zoom: v.zoom, y: v.y, name: document.querySelector('#figName').textContent, far: Math.hypot(c.x - .5, c.y - Math.min(Math.max(c.y, 0), v.K ? v.K.height : 0), c.z - .5) }; });
@@ -150,7 +177,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       // палец: пути точек — [[x, y], …] для каждого
       const drag = (...ways) => h.p.evaluate((w) => { const e = document.querySelector('#figPad'), ev = (t, i, p) => e.dispatchEvent(new PointerEvent(t, { pointerId: i + 1, clientX: p[0], clientY: p[1], bubbles: true })); w.forEach((q, i) => ev('pointerdown', i, q[0])); for (let k = 1; k < w[0].length; k++) w.forEach((q, i) => ev('pointermove', i, q[k])); w.forEach((q, i) => ev('pointerup', i, q[q.length - 1])); }, ways);
       const was = await board();
-      await h.p.click('#game'); await h.p.click('#dlgGame [data-figs]'); await step(2); let a = await st(); h.ok(a.on && a.name === 'Король' && a.side === 'w', 'открылся из окна «Партия»: ' + a.name);
+      await h.menu('[data-figs]'); await step(2); let a = await st(); h.ok(a.on && a.name === 'Король' && a.side === 'w', 'открылся из меню: ' + a.name);
       await h.shot('figs'); const cut = await h.p.evaluate(() => { const s = __app.stage, v = s.camera.position.clone(), K = __app.figs.v.K, y = (h) => (1 - v.set(.5, h, .5).project(s.camera).y) / 2 * s.h; return [y(K.height), y(0), document.querySelector('#figTop').getBoundingClientRect().bottom, document.querySelector('#figRow').getBoundingClientRect().top]; });
       h.ok(cut[0] > cut[2] && cut[1] < cut[3], `фигура целиком между плашками (${cut.map(Math.round).join(', ')})`);
       const size = await h.p.evaluate(() => [...document.querySelectorAll('#figRow button, #figSide button, #figClose')].map((b) => { const r = b.getBoundingClientRect(); return Math.min(r.width, r.height); })); h.ok(size.length === 9 && Math.min(...size) >= 44, `кнопки не мельче пальца (${Math.min(...size)})`);
@@ -164,7 +191,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       await drag([[190, 300]]); a = await st(); await step(30); b = await st(); h.ok(a.yaw === b.yaw, 'тронули — остановилась');
       const back = await h.p.evaluate(async () => { const m = window.magic, s = JSON.parse(JSON.stringify(m.save())); __app.closeFigs(); m.restore(s); await new Promise((r) => setTimeout(r, 60)); return [s.fig, m.save().fig, m.busy()]; }); h.ok(JSON.stringify(back[0]) === JSON.stringify(back[1]) && back[2] === false, 'после обновления просмотр открыт там же');
       await h.p.click('#figClose'); const now = await board(); h.ok(now === was, 'закрыли — та же позиция, тот же вид доски, свет и тени прежние' + (now === was ? '' : ` — ${was} → ${now}`)); await h.same('фигуры на доске на местах');
-      const m0 = await mem(); for (let i = 0; i < 10; i++) { await h.p.click('#openSet'); await h.p.click('#dlgSet [data-figs]'); await h.p.click(`#figRow [data-k="${['king', 'queen', 'rook', 'bishop', 'knight', 'pawn'][i % 6]}"]`); await mem(); await h.p.keyboard.press('Escape'); } const m1 = await mem(); h.ok(m0 === m1, `десять раз открыли и закрыли, память не растёт (${m0} → ${m1})`);
+      const m0 = await mem(); for (let i = 0; i < 10; i++) { await h.menu('[data-figs]'); await h.p.click(`#figRow [data-k="${['king', 'queen', 'rook', 'bishop', 'knight', 'pawn'][i % 6]}"]`); await mem(); await h.p.keyboard.press('Escape'); } const m1 = await mem(); h.ok(m0 === m1, `десять раз открыли и закрыли, память не растёт (${m0} → ${m1})`);
     }],
     ['просмотр до первой партии', { moves: ['e2e4'] }, async (h) => { // окно новой партии не выскакивает поверх просмотра фигур
       await h.p.emulateMedia({ reducedMotion: 'no-preference' }); await h.p.evaluate(() => localStorage.removeItem('app--:game')); // камера подлетает по-настоящему
@@ -200,7 +227,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       r = await play('a2a3', { kino: 'all' }); h.ok(r.film && r.far > .5 && r.t < 3, `«Всегда» — камера провожает и тихий ход (${r.t} с)`);
       r = await play('f6f3', { kino: 'off' }); h.ok(!r.film && r.far < .3, '«Нет» — взятие без кино');
       r = await play('g2f3', { kino: 'all', still: true }); h.ok(!r.film && r.far < .3, '«Уменьшение движения» — камера стоит'); await h.same('статуи на местах');
-      await h.p.click('#openSet'); await h.p.click('[data-set="kino"] [data-v="off"]'); h.ok(await h.p.evaluate(() => __app.stage.kino === 'off' && JSON.parse(localStorage.getItem('app--:settings')).kino === 'off'), 'настройка «Кино» сохраняется'); await h.shot('kino-set'); await h.p.click('#dlgSet [data-close]');
+      await h.menu('#openSet'); await h.p.click('[data-set="kino"] [data-v="off"]'); h.ok(await h.p.evaluate(() => __app.stage.kino === 'off' && JSON.parse(localStorage.getItem('app--:settings')).kino === 'off'), 'настройка «Кино» сохраняется'); await h.shot('kino-set'); await h.p.click('#dlgSet [data-close]');
     }],
     ...[
       ['шах в кино', 'e2e4 f7f5', async (h, play) => {
@@ -443,8 +470,8 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
         }, when);
         h.ok(r && r[1] && r[2] === 32, `отменили ход ${name} (высота ${r && r[0]}) — рыцарь на месте, жертва цела`); await h.same('статуи на местах');
       }
-      const r = await h.p.evaluate(async () => { const s = __app.stage; s.still = false; document.querySelector('#openSet').click(); document.querySelector('[data-v="fast"]').click(); document.querySelector('#dlgSet').close(); let done = false, t = 0; __app.go('c3d5').then(() => { done = true; }); await new Promise((q) => setTimeout(q)); for (; t < 20 && !(done && !s.film); t += 1 / 30) { s.step(1 / 30); await new Promise((q) => setTimeout(q)); } const free = t; for (; t < 20 && !__app.idle; t += 1 / 30) { s.step(1 / 30); await new Promise((q) => setTimeout(q)); } return [free, t]; });
-      h.ok(r[0] > .3 && r[0] < 1.6 && r[1] < 2.8, `быстрый режим: ходить можно через ${r[0].toFixed(2)} с, обломки исчезли на ${r[1].toFixed(2)}`); await h.same('статуи на местах');
+      const r = await h.p.evaluate(async () => { const s = __app.stage; s.still = false; s.effects = 'fast'; let done = false, t = 0; __app.go('c3d5').then(() => { done = true; }); await new Promise((q) => setTimeout(q)); for (; t < 20 && !(done && !s.film); t += 1 / 30) { s.step(1 / 30); await new Promise((q) => setTimeout(q)); } const free = t; for (; t < 20 && !__app.idle; t += 1 / 30) { s.step(1 / 30); await new Promise((q) => setTimeout(q)); } return [free, t]; });
+      h.ok(r[0] > .3 && r[0] < 1.6 && r[1] < 2.8, `спокойный показ: ходить можно через ${r[0].toFixed(2)} с, обломки исчезли на ${r[1].toFixed(2)}`); await h.same('статуи на местах');
     }],
     ['заставка: три сцены, доска и вид после них прежние', { moves: 'e2e4 d7d5 e4d5 d8d5'.split(' '), store: { settings: { effects: 'full', sound: 'on', eco: 'off', spin: 'off' } } }, async (h) => {
       for (const [name, skip] of [['smash', 0], ['kings', 0], ['knight', 0], ['smash', .3], ['smash', 1.6], ['smash', 3.6], ['kings', 1], ['knight', 2], ['knight', 3]]) {
@@ -463,7 +490,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       const seen = [], now = () => h.p.evaluate(() => [magic.intro, !!document.querySelector('#splash'), appBusy()]);
       for (let i = 0; i < 4; i++) { if (i) { await h.p.reload(); await h.boot(); } const [name, on, busy] = await now(); seen.push(name); if (!i) h.ok(on && busy, 'идёт — обновляться нельзя'); await h.pump(); if (await h.p.evaluate(() => !!document.querySelector('#splash') || !__app.idle)) h.ok(false, name + ' не закончилась'); }
       h.ok(seen.join(' ') === 'smash kings knight smash', 'по кругу: ' + seen.join(', ')); await h.same('статуи на местах');
-      await h.p.evaluate(() => { document.querySelector('#openSet').click(); document.querySelector('[data-set=effects] [data-v="off"]').click(); }); await h.p.reload(); await h.boot(); h.ok((await now())[0] !== 'smash', 'разрушение выключено — пешку в заставке не разбивают'); await h.pump(); await h.same('статуи на местах');
+      await h.p.evaluate(() => { document.querySelector('#openSet').click(); document.querySelector('#smash [data-v="off"]').click(); }); await h.p.reload(); await h.boot(); h.ok((await now())[0] !== 'smash', 'разрушение выключено — пешку в заставке не разбивают'); await h.pump(); await h.same('статуи на местах');
     }],
     ['заставка: медленная сеть и касание', { motion: true, moves: ['e2e4'], store: { intro: 0 } }, async (h) => {
       for (const name of ['kings', 'knight', 'smash']) {
@@ -574,7 +601,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       await h.p.click('[data-set=sound] [data-v=off]'); await h.p.waitForTimeout(500); const c = await S_(); h.ok(!c.on && c.music && c.run === 'running' && !c.fire && c.tune && c.fx < .02, 'выключили звуки — осталась только музыка');
       h.ok(await h.p.evaluate(() => { const s = __app.sound, one = s.one; let n = 0; s.one = () => { n++; return null; }; s.play('hit', 'k'); s.one = one; return n === 0; }), 'удары при этом молчат'); await h.p.waitForTimeout(2600); h.ok(!(await S_()).playing, 'музыка не мешает обновлению');
       await h.p.click('[data-set=music] [data-v=off]'); await h.p.waitForTimeout(300); const d = await S_(); h.ok(!d.music && !d.tune && !d.timer && d.run === 'suspended', 'выключили всё — звук остановлен совсем, заряд не тратит');
-      await h.p.click('[data-set=sound] [data-v=on]'); await h.p.waitForTimeout(300); await h.p.click('[data-set=eco] [data-v=on]'); await h.p.waitForTimeout(100); const e = await S_(); h.ok(e.run === 'running' && !e.fire, 'экономный режим: факелы молчат, остальное слышно'); await h.p.click('[data-set=eco] [data-v=off]'); h.ok((await S_()).fire, 'обычный режим вернул факелы');
+      await h.p.click('[data-set=sound] [data-v=on]'); await h.p.waitForTimeout(300); await h.p.click('#more summary'); await h.p.click('[data-set=eco] [data-v=on]'); await h.p.waitForTimeout(100); const e = await S_(); h.ok(e.run === 'running' && !e.fire, 'экономный режим: факелы молчат, остальное слышно'); await h.p.click('[data-set=eco] [data-v=off]'); h.ok((await S_()).fire, 'обычный режим вернул факелы');
       const saved = await h.p.evaluate(() => JSON.parse(localStorage.getItem('app--:settings'))); h.ok(saved.music === 'off' && saved.sound === 'on', 'выбор сохранён');
       await h.p.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }); await h.p.waitForTimeout(300); const f = await S_(); await h.p.evaluate(() => { delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange')); }); await h.p.waitForTimeout(300); h.ok(f.run === 'suspended' && (await S_()).run === 'running', 'свернули — тихо, вернулись — слышно');
     }],
