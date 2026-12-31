@@ -102,7 +102,8 @@ const ok = (cond, what) => { console.log((cond ? '  ✓ ' : '  ✗ ') + what); i
       for (const part of ['окно', 'доска']) {
         await page.evaluate(async (want) => { // пролёт камеры проигрываем целиком, но без отрисовки: программная графика в облаке слишком медленная
           const g = __app.stage, d = g.draw, end = Date.now() + 20000; g.draw = () => {};
-          while (Date.now() < end && (g.anims.size || !!document.querySelector('dialog[open]') !== want)) { if (g.anims.size) g.step(.05); await new Promise((r) => setTimeout(r, 5)); }
+          // «затихло» — это десять проверок подряд: партия начинается уже после закрытия окна и ведёт камеру заново
+          for (let calm = 0; Date.now() < end && calm < 10; calm++) { if (g.anims.size) g.step(.05); if (g.anims.size || !!document.querySelector('dialog[open]') !== want) calm = -1; await new Promise((r) => setTimeout(r, 5)); }
           g.draw = d; g.wake();
           await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
         }, part === 'окно');
