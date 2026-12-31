@@ -1,18 +1,6 @@
 // Камень: загрузка статуй и материалы двух сторон.
 import * as T from '../lib/three.js';
 
-// Два вида картинки на выбор: осторожный ('soft', обычный) и смелый ('bold'). window.__look задаётся до загрузки страницы: выбор запекается в зал и шейдеры.
-// Выбрали — оставить один столбец и убрать переключатель
-export const BOLD = window.__look === 'bold';
-export const LOOK = Object.fromEntries(Object.entries({
-  amb: [1, 1.75], moon: [.50, 1], glow: [.74, 1.55], fire: [1.25, 4.2],   // запечённый свет зала: рассеянный, луна, свечение окон, факелы
-  haze: [2.6, 1.9], glass: [1.25, 1.45], cloth: [4.6, 7], shine: [.42, 1.1], floor: [.42, 1],   // дымка, стекло, полотнища, отражение окна на полу, луна на полу
-  beam: [1, 2.1], over: [1, 1.2], dust: [1, 1.5], calm: [.45, 0],   // лучи в хорах и над доской, пыль, насколько тише огонь в кадре игры
-  dais: [.17, .26], ember: [2.6, 13], power: [28, 52], warm: [.80, 1.5], key: [5.0, 5.3],   // помост, тепло на нём, свет факелов, их отсвет с другой стороны, луна
-  poolLo: [.46, .42], poolHi: [1.16, 1.27], ownLo: [.52, .54], ownHi: [1.05, 1.08],   // лунные пятна на доске и на статуях: в тени и на свету
-  chipAt: [.56, .47], chipUp: [2.2, 3.6], edge: [.40, .54], pore: [.45, .60], gold: [1, 1.6],   // сколы: сколько их и как глубоки; рёбра, поры, бронза и золото
-}).map(([k, v]) => [k, v[+BOLD]]));
-
 export const KINDS = ['pawn', 'knight', 'bishop', 'rook', 'queen', 'king'];
 export const LETTER = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 
@@ -144,8 +132,6 @@ const SIDES2 = {
   b: { stone: 0x525d6d, deep: 0x090c13, dust: 0x656e72, edge: 0xc6d1de, gild: 0x9a652c, vein: 0xa2afc0, vk: .28, thin: 0, metal: .05, rough: .56, rim: 0xff9238, rimK: .42, env: .9, eye: 0x3fa4ff },
 };
 
-if (BOLD) { Object.assign(SIDES2.w, { stone: 0xd4bc90, vein: 0x4c3624, vk: .95, thin: .36, gild: 0xc48630, rimK: .36 }); Object.assign(SIDES2.b, { stone: 0x404d64, vein: 0x9fb0c8, vk: .36, gild: 0xb87a34, rimK: .62, env: 1.1 }); }
-
 function stone2(side, normal, data) {
   const c = SIDES2[side];
   const m = new T.MeshStandardMaterial({ color: 0xffffff, normalMap: normal, normalMapType: T.ObjectSpaceNormalMap, roughness: c.rough, metalness: c.metal, envMapIntensity: c.env });
@@ -170,7 +156,7 @@ function stone2(side, normal, data) {
         }`)
       .replace('#include <project_vertex>', `#include <project_vertex>
         float own = length(modelMatrix[0].xyz); vOwn.x = abs(own - 1.) > ${(OWN * .6).toFixed(4)} ? .5 : (own - 1.) / ${OWN.toFixed(4)} + .5; // обломок, исчезая, уменьшается — его это не касается
-        vec3 wp = (modelMatrix * vec4(transformed, 1.)).xyz; vOwn.y = mix(1., mix(${LOOK.ownLo.toFixed(2)}, ${LOOK.ownHi.toFixed(2)}, pool(POOL_AT(wp))), uPool);`);
+        vec3 wp = (modelMatrix * vec4(transformed, 1.)).xyz; vOwn.y = mix(1., mix(.80, 1.03, pool(POOL_AT(wp))), uPool);`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vObj; varying vec4 vTurn; varying vec2 vOwn; uniform sampler2D tData, tGrain; uniform vec3 cStone, cDeep, cDust, cEdge, cGild, cRim, cEye, cVein, uFireDir; uniform vec4 uEye[4]; uniform float uRim, uFire, uGlow, uEyes, uSlit[4], uVein, uThin, uFine;\n${NOISE}`)
       .replace('#include <color_fragment>', `
@@ -189,24 +175,24 @@ function stone2(side, normal, data) {
         if (uFine > 0.) {
           float v0 = dot(op, vec3(1.15, 1.75, .85)) + n3 * 1.5 + n1 * .22, v1 = dot(op, vec3(-2.1, 1.3, 2.6)) + n3 * 1.1 + n1 * .30, bare = 1. - skin;
           vein = max(1. - smoothstep(.0, .035 + .05 * n1, abs(fract(v0) - .5)), (.65 - .65 * smoothstep(.0, .04, abs(fract(v1) - .5))) * smoothstep(.45, .7, n3)) * (.3 + .7 * bare);
-          pore = smoothstep(.13, .30, -gt) * bare; chip = smoothstep(.12, .6, edge) * smoothstep(${LOOK.chipAt}, ${LOOK.chipAt + .14}, n1 + gt * .8) * bare; worn = edge * smoothstep(.40, .62, n1);
+          pore = smoothstep(.13, .30, -gt) * bare; chip = smoothstep(.12, .6, edge) * smoothstep(.56, .70, n1 + gt * .8) * bare; worn = edge * smoothstep(.40, .62, n1);
         }
         vec3 st = cStone * (.78 + .22 * n1 + .10 * n2) * (.80 + .36 * n3) * (.93 + .14 * vOwn.x);
         st = mix(st, cVein * (.8 + .4 * n2), vein * uVein);
         st = mix(cDeep, st, smoothstep(0., .78, cav));
         st = mix(st, cDeep, pit * .45);
-        st *= (1. + gt * GRAIN_TONE) * (1. - ${LOOK.pore} * pore);
+        st *= (1. + gt * GRAIN_TONE) * (1. - .45 * pore);
         bronze *= 1. - .75 * worn * (1. - bright);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness - gt * .5 - .26 * smoothstep(.42, .75, n3) * cav + .12 * pore;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(metalness, .62, bronze);')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        normal = normalize(normal + normalMatrix * gn * GRAIN_BUMP * (1. + ${LOOK.chipUp.toFixed(1)} * chip));
+        normal = normalize(normal + normalMatrix * gn * GRAIN_BUMP * (1. + 2.2 * chip));
         if (dot(vTurn.xyz, vTurn.xyz) > 1e-8) { vec4 q = normalize(vTurn); q.xyz = normalize(normalMatrix * q.xyz) * length(q.xyz); normal += 2. * cross(q.xyz, cross(q.xyz, normal) + q.w * normal); } // рисунок повёрнут вместе с рукой
         vec3 wn = inverseTransformDirection(normal, viewMatrix);
         float dust = saturate(pit * .8 + saturate(wn.y) * .42 * (1. - edge) + (1. - cav) * .3) * (.45 + .55 * n2) * (.7 + .6 * n3);
         st = mix(st, cDust * (.55 + .45 * cav), dust * .40);
-        st = mix(st, cEdge, edge * ${LOOK.edge} * (1. - chip)); st = mix(st, cStone * (.62 + .5 * n2), chip * .7);   // скол — свежий излом: ни пыли, ни полировки
-        vec3 gd = cGild * (${LOOK.gold.toFixed(2)} * (.55 + .5 * n1)) * mix(.22 + .3 * bright, 1., cav) * (1. + .9 * bright) * (1. + .5 * edge);
+        st = mix(st, cEdge, edge * .40 * (1. - chip)); st = mix(st, cStone * (.62 + .5 * n2), chip * .7);   // скол — свежий излом: ни пыли, ни полировки
+        vec3 gd = cGild * (.55 + .5 * n1) * mix(.22 + .3 * bright, 1., cav) * (1. + .9 * bright) * (1. + .5 * edge);
         diffuseColor.rgb = mix(st, gd, bronze * .92);
         roughnessFactor = clamp(mix(roughnessFactor + dust * .25 - edge * .16 + chip * .4, .56 + n2 * .16 - .22 * edge, bronze), .2, 1.);`)
       .replace('#include <aomap_fragment>', `

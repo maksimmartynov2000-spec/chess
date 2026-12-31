@@ -76,14 +76,30 @@ def board():
     w = 1.2 + .8 * (big > 0)
     h -= np.exp(-(cr / w) ** 2) * 2.6 + chips * 1.8
     groove = np.clip(edge / 7, 0, 1)
+    # выбоины на рёбрах плит: у каждой плиты своё число и место, излом свежее самой плиты. Свой счётчик случайности — остальные картинки не меняются
+    r2, yy, xx, q, bite = np.random.default_rng(11), *np.mgrid[0:n, 0:n], n // 8, np.zeros((n, n), np.float32)
+    for k in range(64):
+        for _ in range(r2.integers(0, 4)):
+            a, side, r, f1, f2, sq = r2.random() * q, r2.integers(4), 7 + 17 * r2.random() ** 2.2, *(r2.random(2) * 6.3), .55 + .45 * r2.random()
+            px, py = [(a, 4), (a, q - 4), (4, a), (q - 4, a)][side]
+            dx, dy = (xx - (k % 8) * q - px).astype(np.float32), (yy - (k // 8) * q - py).astype(np.float32)
+            if side < 2: dy = dy / sq
+            else: dx = dx / sq
+            t = np.arctan2(dy, dx); d = np.hypot(dx, dy) / (r * (1 + .20 * np.sin(2 * t + f1) + .15 * np.sin(3 * t + f2) + .08 * np.sin(7 * t + f1)))
+            bite = np.maximum(bite, np.clip((1.02 - d) * 2.2, 0, 1) * ((ix == k % 8) & (iy == k // 8)))
+    h -= bite * 3.2
+    tone, hue = r2.normal(size=(8, 8))[iy, ix], r2.normal(size=(8, 8))[iy, ix]   # плиты из одной каменоломни, но не из одного блока
     # белая клетка нарочно серее и холоднее белых фигур: на светлой они сливаются с доской;
-    # чёрная — тёплый базальт, почти чёрный: чёрные фигуры серо-синие, и на синей клетке их было не видно
-    lt = np.array([.415, .425, .405]) * (1 + .05 * per + .045 * big + .05 * mid + .055 * fine)[..., None] - veins[..., None] * np.array([.073, .074, .069])
-    dk = np.array([.128, .124, .108]) * (1 + .09 * per + .10 * big + .10 * mid + .12 * fine)[..., None] + veins[..., None] * np.array([.070, .064, .048])
+    # чёрная — графит с лёгкой синевой, темнее самих чёрных фигур: на прежней синей клетке их было не видно
+    lt = np.array([.415, .425, .418]) * (1 + .045 * per + .035 * tone + .045 * big + .05 * mid + .055 * fine)[..., None] - veins[..., None] * np.array([.073, .074, .069])
+    dk = np.array([.099, .108, .127]) * (1 + .09 * per + .09 * tone + .10 * big + .10 * mid + .12 * fine)[..., None] + veins[..., None] * np.array([.056, .061, .070])
+    lt *= 1 + hue[..., None] * np.array([.009, 0, -.012]); dk *= 1 + hue[..., None] * np.array([.02, 0, -.024])
     col = np.where(lightc[..., None], lt, dk)
     col *= (.22 + .78 * groove ** .8)[..., None]
     col *= (1 - .72 * np.exp(-(cr / (w + .4)) ** 2))[..., None]
     col *= (1 - .3 * np.clip(chips * 3, 0, 1))[..., None]
+    fresh = np.where(lightc[..., None], np.array([.335, .33, .315]), np.array([.158, .168, .188])) * (.9 + .08 * mid + .05 * fine)[..., None]
+    cut = np.clip(bite * 3, 0, 1)[..., None]; col = col * (1 - cut) + fresh * cut * (1 - .30 * bite[..., None])
     rim = np.clip(1 - np.abs(edge - 9) / 4, 0, 1)
     col *= (1 + .16 * rim)[..., None]
     save(np.clip(col, 0, 1), 'board-c.webp', 82)
