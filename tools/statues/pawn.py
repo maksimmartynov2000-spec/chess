@@ -470,7 +470,7 @@ def chips():
     return [(np.array([(PR + .002) * np.cos(np.radians(a)), (PR + .002) * np.sin(np.radians(a)), PTOP - z]), r) for a, r, z in ((150, .026, .010), (290, .021, .010), (40, .016, .048))]
 
 
-# суставы от корня к концам: повернуть и наклонить корпус выше пояса, голова вбок и вверх, плечо и локоть с мечом, плечо со щитом и локоть — он разворачивает щит лицом вперёд
+# суставы от корня к концам: повернуть и наклонить корпус выше пояса, голова вбок и вверх, плечо и локоть с мечом, плечо и локоть со щитом: плечо поднимает, локоть выпрямляет щит
 BONES = ['yaw', 'pitch', 'hy', 'hp', 'a0', 'a1', 'l0', 'l1']
 
 
@@ -703,7 +703,7 @@ def pack_():
     return write_statue(NAME, L, need('bake'), S['d'], DMAP, SHARDS, shadow=SHADOW, warp=grow, arm={'mov': L['mov'], 'S': [S[field_name(k)] for k in range(3)], 'shards': [9, 3, 3], 'tris': [880, 330, 300],
                         'weights': weights, 'names': BONES, 'joints': [(0, -.01, M['waist'] + .03), (0, -.01, M['waist'] + .03), (0, M['hyc'], M['neck']), (0, M['hyc'], M['neck']),
                                                                        B['j_upperarm01.R'], B['j_lowerarm01.R'], B['j_upperarm01.L'], B['j_lowerarm01.L']],
-                        'axes': [up, x, up, x, x, x, x, up], 'tips': [(at(s), .030) for s in (.78, .92, .62, .46, .30)], 'tipw': [1, 1, 0, 0, 1, 1, 0, 0],
+                        'axes': [up, x, up, x, x, x, x, x], 'tips': [(at(s), .030) for s in (.78, .92, .62, .46, .30)], 'tipw': [1, 1, 0, 0, 1, 1, 0, 0],
                         'eyes': [(B['j_eye.' + s] + [0, .012, -.001], .0088) for s in 'LR'], 'shed': dust})
 
 
