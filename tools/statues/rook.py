@@ -413,6 +413,8 @@ def relief(P, pid):
         side = x * np.cos(t) - y * np.sin(t)
         s_ = m & (np.abs(side) < SLIT_W + .002) & (np.abs(z - SLIT_Z) < SLIT_H + .002) & (x * np.sin(t) + y * np.cos(t) > 0) & (r < wall_r(z) - .006)
         shade[s_] = .8; h[s_] = 0
+    low = h.copy(); ja, jb = jag(P, .005); hoops(m, th, z + jb, r, a2, h, br, calm, shade)      # кузнец ковал на глаз
+    signs = h - low
     # латы торса: кираса со швом, ребром по лопаткам и ремнями; под ней три полосы внахлёст; ворот
     m = pid == PID['plate']
     xm, ym, zm, tm = x[m], y[m], z[m], th[m]
@@ -445,6 +447,8 @@ def relief(P, pid):
     col = zm > Z_NECK                                                 # ворот: валики по краям, заклёпки
     hp += col * (.0028 * np.maximum(bump(zm - Z_NECK - .007, .007), bump(zm - Z_NECK - .038, .007)) + .0024 * rivets(cell(tm / TAU * 12) * TAU / 12 * .16, zm - Z_NECK - .022, .0055))
     h[m] = hp; br[m] = bp; calm[m] = .88
+    low = hp.copy(); dk, fl = backplate(xm + ja[m], zm + jb[m], back, hp, bp); shade[m] = np.maximum(shade[m], dk); h[m] = hp; br[m] = bp
+    w, u, v = np.zeros((3, n)); w[m], u[m], v[m] = fl, xm, zm; signs[m] = hp - low; flats = [(w, u, v, signs)]
     # руки: кромки пластин у суставов, заклёпки, веер на крыле налокотника, полосы рукавицы
     m = pid == PID['arm']
     Pm = P[m]; ha = np.zeros(len(Pm)); ba = np.zeros(len(Pm))
@@ -549,21 +553,84 @@ def relief(P, pid):
     bm = np.maximum(bm, .9 * (head & (np.abs(t - (L - M_HL - .012)) < .010)))
     h[m] = hm_; br[m] = bm; calm[m] = .8
     calm[pid == PID['ped']] = 0
-    return h, br, calm, shade
+    gild = br * (pid <= PID['plate'])                              # золото обручей и наспинника
+    return h, br, calm, shade, gild, flats
+
+
+def forged(t, half, s, step, end=None):
+    """Окованная полоса: t — поперёк от середины, s — вдоль, step — шаг заклёпок. Два золотых ребра по краям, между ними тёмное железо с золотыми заклёпками.
+    Возвращает: где она, высоту, золото и тень."""
+    on = np.abs(t) < half
+    if end is not None:
+        on &= end
+    rail = bump(np.abs(t) - half + .0050, .0052) * on; riv = bump(np.hypot(cell(s / step) * step, t), min(.0072, half * .55)) * on
+    gold = np.maximum(smooth(rail, .25, .6), smooth(riv, .25, .55))
+    return on, .0036 + .0030 * np.maximum(rail, riv), gold, on * (1 - gold)
+
+
+def hoops(m, th, z, r, a2, h, br, calm, shade):
+    """Башня окована: два обруча вокруг стены, сзади между ними три стоячие полосы, по парапету под зубцами золотой пояс. Меняет h, br, calm и shade на месте."""
+    b = np.where(th > 0, th - np.pi, th + np.pi)                     # угол от середины спины
+    free = m & (z > Z_PL + .004) & (z < Z_W1 - .002) & ~((a2 < .030) & (np.abs(th) < .6))
+    L = [(free, z - HOOP[0], .0180, th * R_W0, .0560, None), (free, z - HOOP[1], .0170, th * R_W0, .0560, None)]
+    for a in (-34, 0, 34):
+        L.insert(0, (free, (b - np.radians(a)) * r, .0170, z - HOOP[0], .0440, (z > HOOP[0]) & (z < HOOP[1])))
+    for where, t, half, s, step, end in L:
+        w = where if end is None else where & end
+        on, hh, gold, dark = forged(t[w], half, s[w], step)
+        i = np.flatnonzero(w)
+        edge = .0030 * bump(np.abs(t[w]) - half - .002, .0040) * ~on
+        h[i] = np.where(on, hh, h[i] - edge); br[i] = np.where(on, gold, br[i]); shade[i] = np.where(on, .85 * dark, shade[i]); calm[i] = np.where(on, .8, calm[i])
+    w = np.flatnonzero(m & (r > R_PAR - .012) & (z > Z_PAR) & (z < Z_FLOOR))
+    k = bump(z[w] - (Z_PAR + Z_FLOOR) / 2 + .003, .0095); h[w] = np.maximum(h[w], .0040 * k); br[w] = np.maximum(br[w], smooth(k, .25, .6))
+
+
+HOOP = (.292, .522)                # обручи на стене: высоты середины; бойницы между ними
+
+
+def tower_sign(x, y, r):
+    """Знак ладьи — башенка с тремя зубцами и воротами: расстояние до края. r — половина высоты, середина знака в начале."""
+    x, y = np.abs(x) / r, y / r
+    d = np.maximum(x - .54, np.maximum(-.98 - y, y - .35))           # ствол
+    d = np.minimum(d, np.maximum(x - .76, np.abs(y - .40) - .17))     # площадка
+    d = np.minimum(d, np.maximum(x - .76, np.abs(y + .84) - .15))     # цоколь
+    d = np.minimum(d, np.maximum(np.minimum(x - .19, np.abs(x - .59) - .17), np.abs(y - .75) - .24))      # зубцы
+    return np.maximum(d, -np.maximum(np.where(y > -.52, np.hypot(x, y + .52), x) - .17, -.99 - y)) * r
+
+
+def backplate(x, z, back, h, b):
+    """Наспинник: ремни — тёмная кожа с золотой строчкой, кромки кирасы и ворота в золоте, поверх щиток со знаком башни. Меняет h и b, возвращает тень и место щитка."""
+    dark = np.zeros(len(x))
+    for zb, wd in ((.893, .0175), (.772, .0165)):
+        on = back & (np.abs(z - zb) < wd) & (np.abs(x) < .190); e = bump(np.abs(z - zb) - wd + .0040, .0042) * on
+        b[:] = np.maximum(b, smooth(e, .3, .6)); dark = np.maximum(dark, .8 * on)
+    for t, w in ((z - (Z_PLATE + .010), .0090), (z - 1.016, .0090), (z - Z_NECK - .007, .0080)):
+        k = bump(t, w) * back; h[:] = np.maximum(h, .0040 * k); b[:] = np.maximum(b, smooth(k, .25, .6))
+    # щиток с башней — главный знак: во всю высоту наспинника, вытянут вверх, потому что игрок видит спину сверху
+    v = z - PLATE_Z; u = np.abs(x); e = np.maximum(np.maximum(u - .118, v - .118), np.where(v < -.02, np.hypot(u + .11, v + .02) - .228, -9))      # край щитка
+    c = tower_sign(x, (v - .010) / 1.12, .086); on = back & (e < 0); ring = bump(e + .0095, .0095)
+    k = np.maximum(ring, emboss(c, .0080)); g = np.maximum(smooth(ring, .2, .5), smooth(-c, 0, .0014))
+    row = np.floor(v / .0235); brick = np.maximum(bump(cell(v / .0235) * .0235, .0026), bump(cell(x / .034 + .5 * (row % 2)) * .034, .0024))      # знак сложен из камней
+    k = k - .16 * brick * (c < -.004)
+    h[:] = np.where(on, .0045 + .0046 * k, h) - .0022 * bump(e - .003, .005) * back * ~on; b[:] = np.where(on, g, b); dark = np.where(on, 1., dark)
+    return dark * (1 - smooth(b, .2, .6)), back * smooth(.004 - e, 0, .006)
+
+
+PLATE_Z = .888                     # середина щитка на спине
 
 
 def bake():
     """Карты: нормали с резьбой и следами камня; тень в складках, бронза, рёбра и ямки."""
     G = need('gbuf')
     pid = G['pid']; P = G['P'].astype(np.float64)
-    h, br, calm, shade = relief(P, pid)
+    h, br, calm, shade, gild, flats = relief(P, pid)
     no = np.zeros(len(pid), bool)
-    Mp = bake_maps(G, need('solid')['d'], h, br, calm, ped=pid == PID['ped'], skin=no, bright=no, hair=no,
-                   worn=[pid == PID['tower'], pid == PID['plate'], pid == PID['shield']], seed=53)
+    Mp = bake_maps(iron(G, flats, 1.), need('solid')['d'], h, br, calm, ped=pid == PID['ped'], skin=no, bright=no, hair=no,
+                   worn=[pid == PID['tower'], pid == PID['plate'], pid == PID['shield']], seed=53, signs=flats[0][3])
     mask, hit = G['mask'], G['hit']; d = Mp['d'].astype(np.float32)
     a = np.zeros(mask.shape, np.float32); a[mask] = d[..., 0][mask] * (1 - .6 * shade * hit)      # ниши, щели и отверстия темнее — прямо в карту тени
     d[..., 0] = spread(a, mask)
-    return {'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}
+    return tint({'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}, G, (flats[0][0] * shade - gild) * hit, flats, keep=.25, deep=.28)
 
 
 def weights(P, k):
@@ -601,8 +668,8 @@ def pack_():
                         'axes': [('move', *up), up, x, up, x, x, x, x], 'tips': [(M_HEAD, M_R)], 'tipw': [1, 1, 1, 0, 0, 1, 1, 0], 'eyes': eyes(), 'shed': shed()})
 
 
-MAKE = {'parts': parts, 'high': high, 'solid': solid, 'low': low, 'gbuf': gbuf, 'bake': bake, 'pack': pack_}
-DEPS = {'high': ['parts'], 'solid': ['high'], 'low': ['solid'], 'gbuf': ['low'], 'bake': ['gbuf'], 'pack': ['bake']}
+MAKE = {'parts': parts, 'high': high, 'solid': solid, 'low': low, 'gbuf': gbuf, 'bake': bake, 'pack': pack_, 'maps': lambda: write_maps(NAME, need('bake'), DMAP)}
+DEPS = {'high': ['parts'], 'solid': ['high'], 'low': ['solid'], 'gbuf': ['low'], 'bake': ['gbuf'], 'pack': ['bake'], 'maps': ['bake']}
 need = steps(NAME + ('' if FINE else '-draft'), MAKE, DEPS, FORCE, '--only' in sys.argv)
 COL = np.array([(.50, .50, .52), (.50, .55, .64), (.46, .51, .60), (.55, .58, .66), (.44, .49, .60), (.58, .54, .46), (.6, .5, .36), (.4, .42, .46)])
 

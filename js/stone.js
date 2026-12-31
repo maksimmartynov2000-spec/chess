@@ -15,6 +15,18 @@ const CASTS = 13000;
 function solid(parts) {
   let n = 0; for (const c of [...parts].sort((a, b) => b.vol - a.vol)) { const g = c.geo, k = (g.groups.length ? g.groups[0].count : g.index.count) / 3; c.cast = n + k <= CASTS || !n; if (c.cast) n += k; } return parts;
 }
+// Излом куска: каждому треугольнику — свои вершины и расстояния до кромки (rim), чтобы камень у края скола был светлее. Кромка — где излом встречает поверхность или ломается под углом. У остальных вершин rim — 10 + место куска в статуе: рисунок камня после удара остаётся тем же
+function rimmed(g, at) {
+  const cutG = g.groups[1]; if (!cutG) return g;
+  const P = g.attributes.position.array, U = g.attributes.uv.array, I = g.index.array, n = P.length / 3, m = cutG.count, v = (i) => new T.Vector3(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]), key = (i) => [0, 1, 2].map((c) => Math.round(P[i * 3 + c] * 4096)).join();
+  const edge = new Map(), tri = []; for (let t = 0; t < m; t += 3) { const q = [0, 1, 2].map((k) => I[cutG.start + t + k]), [a, b, c] = q.map(v), N = b.clone().sub(a).cross(c.clone().sub(a)), area = N.length() || 1e-9; N.divideScalar(area); const names = q.map(key);
+    const e = [0, 1, 2].map((k) => { const x = names[(k + 1) % 3], y = names[(k + 2) % 3], id = x < y ? x + '|' + y : y + '|' + x, l = edge.get(id) || []; l.push(N); edge.set(id, l); return id; }); tri.push({ q, e, h: [b.distanceTo(c), c.distanceTo(a), a.distanceTo(b)].map((l) => area / (l || 1e-9)) }); }
+  const pos = new Float32Array((n + m) * 3), uv = new Uint16Array((n + m) * 2), rim = Float32Array.from({ length: (n + m) * 3 }, (_, i) => i < n * 3 ? 10 + at[i % 3] : 9), ix = new (n + m > 65535 ? Uint32Array : Uint16Array)(I); pos.set(P); uv.set(U);
+  tri.forEach(({ q, e, h }, t) => q.forEach((i, k) => { const o = n + t * 3 + k; for (let c = 0; c < 3; c++) pos[o * 3 + c] = P[i * 3 + c]; uv[o * 2] = U[i * 2]; uv[o * 2 + 1] = U[i * 2 + 1]; ix[cutG.start + t * 3 + k] = o;
+    for (let c = 0; c < 3; c++) { const l = edge.get(e[c]); if (l.length !== 2 || l[0].dot(l[1]) < .8) rim[o * 3 + c] = c === k ? h[c] : 0; } }));
+  const N = new Float32Array((n + m) * 3); N.set(g.attributes.normal.array); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('uv', new T.BufferAttribute(uv, 2, true)); g.setAttribute('normal', new T.BufferAttribute(N, 3)); g.setAttribute('rim', new T.BufferAttribute(rim, 3)); g.setIndex(new T.BufferAttribute(ix, 1)); return g;
+}
+
 function parse(buf) {
   const n = new DataView(buf).getUint32(0, true);
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
@@ -51,7 +63,7 @@ function parse(buf) {
   }
   return {
     height: head.height, radius: head.radius, look: head.look || 1, body, shadow, bend,
-    parts: solid(head.parts.map((p) => ({ geo: geo(p), c: new T.Vector3(...p.c), r: p.r, h: p.h, vol: p.vol, w: p.w }))),
+    parts: solid(head.parts.map((p) => ({ geo: rimmed(geo(p), p.c), c: new T.Vector3(...p.c), r: p.r, h: p.h, vol: p.vol, w: p.w }))),
   };
 }
 
@@ -71,7 +83,20 @@ float vn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
   return mix(mix(mix(h31(i), h31(i + vec3(1,0,0)), f.x), mix(h31(i + vec3(0,1,0)), h31(i + vec3(1,1,0)), f.x), f.y),
              mix(mix(h31(i + vec3(0,0,1)), h31(i + vec3(1,0,1)), f.x), mix(h31(i + vec3(0,1,1)), h31(i + vec3(1,1,1)), f.x), f.y), f.z); }`;
 
-export const shared = { fire: { value: 1 }, fireDir: { value: new T.Vector3(.85, .25, -.45).normalize() }, grain: { value: null } };
+// Лунный свет на доске — сквозь высокие окна: два стрельчатых пятна с тенью переплёта посередине. pool — сколько света в точке доски, 0…1.
+// Для статуи точка — та, куда упал бы на доску тот же луч (POOL_AT). KEY — откуда светит луна; тот же вектор стоит у key в js/hall.js
+export const KEY = [-8, 11, .6];
+export const POOL = `
+#define POOL_AT(p) (p.xz + vec2(${(-KEY[0] / KEY[1]).toFixed(4)}, ${(-KEY[2] / KEY[1]).toFixed(4)}) * p.y)
+float pool(vec2 q){ float z = abs(q.y - q.x * (${(KEY[2] / KEY[0]).toFixed(3)})), d = abs(z - 2.45), tip = 5.1 - d * d * .62 - q.x;
+  return smoothstep(-.35, .55, min(2.25 - d, tip)) * mix(.62, 1., smoothstep(.02, .30, d)); }`;
+const KEY3 = `vec3(${new T.Vector3(...KEY).normalize().toArray().map((x) => x.toFixed(4)).join(', ')})`;
+// Каждая статуя чуть своя: рост отличается на доли процента, по нему же шейдер узнаёт, какая она, — отсюда свои прожилки, сколы и оттенок.
+// Отдельных материалов и лишних вызовов это не требует
+const OWN = .008; export const own = (k) => 1 + ((k * .618034 + .13) % 1 - .5) * OWN;
+
+// fine — тонкая отделка камня (прожилки, сколы, поры); на слабом устройстве и в экономном режиме выключена
+export const shared = { pool: { value: 1 }, fine: { value: 1 }, fire: { value: 1 }, fireDir: { value: new T.Vector3(.85, .25, -.45).normalize() }, grain: { value: null } };
 
 function stone(side, normal, data) {
   const c = SIDES[side];
@@ -111,19 +136,20 @@ function stone(side, normal, data) {
   return m;
 }
 
-// Резной камень: серо-синий без металла у чёрных, тёплая слоновая кость у белых. Шероховатость неровная, в углублениях пыль,
-// рёбра светлые, потёртые; бронза приглушённая и только там, где её оставила карта (выступы узора)
+// Резной камень: серо-синий без металла у чёрных, тёплая слоновая кость у белых. Прожилки — изломанные плоскости сквозь весь блок, поэтому идут по статуе
+// насквозь, а не наклеены; на рёбрах сколы, в углублениях пыль, на выпуклом — потёртая полировка; бронза приглушённая, на рёбрах стёрта до камня.
+// vein — цвет прожилок, vk — их сила, thin — насколько камень просвечивает (белый — чуть-чуть, теплом в полутени)
 const SIDES2 = {
-  w: { stone: 0xecd5a4, deep: 0x7a5c36, dust: 0xeedcb2, edge: 0xfff0d0, gild: 0xb27a30, metal: 0, rough: .80, rim: 0xff9a45, rimK: .15, env: .55, eye: 0xff8a26 },
-  b: { stone: 0x4d596b, deep: 0x0b101a, dust: 0x5f6a7a, edge: 0xc0cddd, gild: 0x9a652c, metal: .05, rough: .64, rim: 0xff7a2c, rimK: .42, env: .85, eye: 0x3fa4ff },
+  w: { stone: 0xd2bf9e, deep: 0x473626, dust: 0xbfae8c, edge: 0xffefd4, gild: 0xa56a20, vein: 0x8d7a66, vk: .27, thin: .26, metal: 0, rough: .70, rim: 0xff9a45, rimK: .18, env: .5, moon: .10, lift: 1.41, face: 0, wear: .52, eye: 0xff8a26 },
+  b: { stone: 0x525d6d, deep: 0x090c13, dust: 0x656e72, edge: 0xc6d1de, gild: 0xb8803c, vein: 0xa2afc0, vk: .28, thin: 0, metal: .05, rough: .56, rim: 0xff9238, rimK: .42, moon: .62, lift: 1.42, face: 1, wear: .40, env: .9, eye: 0x3fa4ff },
 };
 
 function stone2(side, normal, data) {
   const c = SIDES2[side];
   const m = new T.MeshStandardMaterial({ color: 0xffffff, normalMap: normal, normalMapType: T.ObjectSpaceNormalMap, roughness: c.rough, metalness: c.metal, envMapIntensity: c.env });
   const u = {
-    tData: { value: data }, cStone: { value: new T.Color(c.stone) }, cDeep: { value: new T.Color(c.deep) }, cDust: { value: new T.Color(c.dust) }, cEdge: { value: new T.Color(c.edge) },
-    cGild: { value: new T.Color(c.gild) }, cRim: { value: new T.Color(c.rim) }, uRim: { value: c.rimK }, uFire: shared.fire, uFireDir: shared.fireDir, uGlow: { value: 0 }, tGrain: shared.grain,
+    tData: { value: data }, cStone: { value: new T.Color(c.stone) }, cDeep: { value: new T.Color(c.deep) }, cDust: { value: new T.Color(c.dust) }, cEdge: { value: new T.Color(c.edge) }, cVein: { value: new T.Color(c.vein) }, uVein: { value: c.vk }, uThin: { value: c.thin }, uMoon: { value: c.moon }, uLift: { value: c.lift }, uFace: { value: c.face }, uWear: { value: c.wear },
+    cGild: { value: new T.Color(c.gild) }, cRim: { value: new T.Color(c.rim) }, uRim: { value: c.rimK }, uFire: shared.fire, uFireDir: shared.fireDir, uGlow: { value: 0 }, tGrain: shared.grain, uPool: shared.pool, uFine: shared.fine,
     uLive: { value: 0 }, uAng: { value: Array(8).fill(0) }, uJoint: { value: Array.from({ length: 8 }, () => new T.Vector3()) }, uAxis: { value: new Float32Array(32) }, // подвижные части: углы, места и оси суставов
     uEyes: { value: 0 }, uEye: { value: new Float32Array(16).fill(-9) }, uSlit: { value: [1, 1, 1, 1] }, cEye: { value: new T.Color(c.eye) }, // глаза: яркость, места и радиусы, во сколько раз сплющены, цвет
   };
@@ -131,48 +157,76 @@ function stone2(side, normal, data) {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-        varying vec3 vObj; varying vec4 vTurn; attribute vec4 bend, bend2; uniform float uLive, uAng[8]; uniform vec3 uJoint[8]; uniform vec4 uAxis[8];`)
+        varying vec3 vObj; varying vec4 vTurn; varying vec2 vOwn; attribute vec4 bend, bend2; attribute vec3 rim; uniform float uLive, uAng[8], uPool, uLift; uniform vec3 uJoint[8]; uniform vec4 uAxis[8];\n${POOL}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vObj = position; vTurn = vec4(0., 0., 0., 1.);
+        vObj = position; if (rim.x > 5.) vObj += rim - 10.; vTurn = vec4(0., 0., 0., 1.);   // rim есть только у кусков
+        if (uLive < 0.) vTurn = bend;
         if (uLive > 0.) for (int i = 7; i >= 0; i--) { // от концов к корню: кисть, локоть, плечо, торс; повороты копятся кватернионом
           float a = uAng[i] * (i < 4 ? bend[i] : bend2[i - 4]); if (uAxis[i].w > .5) { transformed += uAxis[i].xyz * a; continue; }
           vec4 q = vec4(uAxis[i].xyz * sin(a * .5), cos(a * .5)); vec3 o = transformed - uJoint[i];
           transformed = uJoint[i] + o + 2. * cross(q.xyz, cross(q.xyz, o) + q.w * o);
           vTurn = vec4(q.w * vTurn.xyz + vTurn.w * q.xyz + cross(q.xyz, vTurn.xyz), q.w * vTurn.w - dot(q.xyz, vTurn.xyz));
-        }`);
+        }`)
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        float own = length(modelMatrix[0].xyz); vOwn.x = abs(own - 1.) > ${(OWN * .6).toFixed(4)} ? .5 : (own - 1.) / ${OWN.toFixed(4)} + .5; // обломок, исчезая, уменьшается — его это не касается
+        vec3 wp = (modelMatrix * vec4(transformed, 1.)).xyz; vOwn.y = mix(1., mix(.84, 1.03, pool(POOL_AT(wp))) * uLift, uPool);   // lift: на доске фигуры чуть светлее своих клеток, иначе белые на белом и чёрные на чёрном сливаются`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vObj; varying vec4 vTurn; uniform sampler2D tData, tGrain; uniform vec3 cStone, cDeep, cDust, cEdge, cGild, cRim, cEye, uFireDir; uniform vec4 uEye[4]; uniform float uRim, uFire, uGlow, uEyes, uSlit[4];\n${NOISE}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vObj; varying vec4 vTurn; varying vec2 vOwn; uniform sampler2D tData, tGrain; uniform vec3 cStone, cDeep, cDust, cEdge, cGild, cRim, cEye, cVein, uFireDir; uniform vec4 uEye[4]; uniform float uRim, uFire, uGlow, uEyes, uSlit[4], uVein, uThin, uMoon, uFace, uWear, uFine;\n${NOISE}`)
       .replace('#include <color_fragment>', `
         vec3 dm = texture2D(tData, vNormalMapUv).rgb;
-        float cav = dm.r, bronze = smoothstep(.16, .7, dm.g), bright = smoothstep(.86, .97, dm.g), edge = smoothstep(.57, .88, dm.b), pit = 1. - smoothstep(.18, .46, dm.b);
+        float cav = dm.r, bronze = smoothstep(.16, .7, dm.g), bright = smoothstep(.86, .97, dm.g), edge = smoothstep(.57, .88, dm.b), ridge = smoothstep(.66, .98, dm.b), pit = 1. - smoothstep(.18, .46, dm.b);
         // зерно: одна мелкая карта, наложенная с трёх сторон, — вблизи камень резкий при любой развёртке; на коже (метка .10 в зелёном) вдвое слабее
         vec3 on = texture2D(normalMap, vNormalMapUv).xyz * 2. - 1., gw = pow(abs(on), vec3(4.)) + 1e-4; gw /= gw.x + gw.y + gw.z;
-        vec3 gx = texture2D(tGrain, vObj.zy * GRAIN).rgb - .5, gy = texture2D(tGrain, vObj.xz * GRAIN).rgb - .5, gz = texture2D(tGrain, vObj.xy * GRAIN).rgb - .5;
-        float ga = (1. - .5 * smoothstep(.03, .07, dm.g) * (1. - smoothstep(.12, .15, dm.g))) * (1. - .7 * bronze);
+        float plinth = step(vObj.y, .204), gs = GRAIN * (1. - .55 * plinth), nigh = 1. - smoothstep(.0045, .0075, length(fwidth(vObj)));   // постамент — гладкая плита: зерно крупнее и слабее
+        vec3 gx = vec3(0.), gy = gx, gz = gx; if (nigh > 0.) { gx = texture2D(tGrain, vObj.zy * gs).rgb - .5; gy = texture2D(tGrain, vObj.xz * gs).rgb - .5; gz = texture2D(tGrain, vObj.xy * gs).rgb - .5; }   // с места игрока зерно мельче точки экрана, а стоит трети всей статуи: читаем его только вблизи
+        float skin = smoothstep(.03, .07, dm.g) * (1. - smoothstep(.12, .15, dm.g)), ga = nigh * (1. - .5 * skin) * (1. - .7 * bronze) * (1. - .75 * plinth);
         float gt = (gw.x * gx.b + gw.y * gy.b + gw.z * gz.b) * ga;
         vec3 gn = (gw.x * vec3(0., gx.g, gx.r) + gw.y * vec3(gy.r, 0., gy.g) + gw.z * vec3(gz.r, gz.g, 0.)) * ga;
-        float n1 = vn(vObj * 9.), n2 = saturate(.5 + gt), n3 = vn(vObj * 2.3);
-        vec3 st = cStone * (.80 + .24 * n1 + .10 * n2) * (.88 + .24 * n3);
-        st = mix(cDeep, st, smoothstep(0., .78, cav));
-        st = mix(st, cDeep, pit * .35);
-        st *= 1. + gt * GRAIN_TONE;`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness - gt * .5 + (n3 - .5) * .14;')
+        vec3 op = vObj + vOwn.x * vec3(17.3, 9.1, 13.7);   // у каждой статуи свой кусок породы
+        float n1 = vn(op * 9.), n2 = saturate(.5 + gt), n3 = vn(op * 2.3);
+        // Глыба: слои и редкие тонкие прожилки идут одним наклоном сквозь всю статую, у каждой со своего места; через лицо и руки не проходят.
+        // Поры, сколы на рёбрах, стёртая бронза — из того же шума и зерна. hurt — место, где именно эту статую когда-то задели: рёбра там отбиты
+        float vein = 0., pore = 0., chip = 0., worn = 0., bed = dot(vObj, vec3(.66, 1.02, .42)) + vOwn.x * 5.3 + n3 * .30;
+        if (uFine > 0.) {
+          float bare = 1. - skin, at = vOwn.x * 23., hurt = 1. - smoothstep(.10, .20, length(vObj - vec3(.20 * sin(at), .34 + .5 * fract(at * .37), .20 * cos(at))));
+          vein = (1. - smoothstep(.004, .010 + .016 * n1, abs(fract(bed * 1.35) - .5))) * smoothstep(.62, .36, n3) * bare;
+          pore = smoothstep(.13, .30, -gt) * bare; chip = smoothstep(.25, .75, edge) * smoothstep(.56, .70, n1 + gt * .8 + .22 * hurt) * bare; worn = edge * smoothstep(.40, .62, n1);
+        }
+        vec3 st = cStone * (.78 + .22 * n1 + .10 * n2) * (.84 + .28 * n3) * (.95 + .10 * sin(bed * 17. + n1 * 2.4)) * (.93 + .14 * vOwn.x);
+        st = mix(st, cVein * (.8 + .4 * n2), vein * uVein);
+        st = mix(cDeep, st, smoothstep(0., .86, cav));
+        st = mix(st, cDeep, pit * .45);
+        st *= (1. + gt * GRAIN_TONE) * (1. - .45 * pore);
+        bronze *= 1. - .75 * worn * (1. - bright);`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness - gt * .5 - .26 * smoothstep(.42, .75, n3) * cav + .12 * pore;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(metalness, .62, bronze);')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        normal = normalize(normal + normalMatrix * gn * GRAIN_BUMP);
+        if (plinth > 0.) normal = normalize(mix(normal, normalMatrix[1], .7 * smoothstep(.70, .92, on.y)));   // верх постамента ровный: рябь карты вдвое слабее
+        normal = normalize(normal + normalMatrix * gn * GRAIN_BUMP * (1. + 2.2 * chip));
         if (dot(vTurn.xyz, vTurn.xyz) > 1e-8) { vec4 q = normalize(vTurn); q.xyz = normalize(normalMatrix * q.xyz) * length(q.xyz); normal += 2. * cross(q.xyz, cross(q.xyz, normal) + q.w * normal); } // рисунок повёрнут вместе с рукой
         vec3 wn = inverseTransformDirection(normal, viewMatrix);
-        float dust = saturate(pit * .7 + saturate(wn.y) * .42 * (1. - edge) + (1. - cav) * .25) * (.55 + .45 * n2);
-        st = mix(st, cDust * (.6 + .4 * cav), dust * .42);
-        st = mix(st, cEdge, edge * .42);
-        vec3 gd = cGild * (.6 + .5 * n1) * mix(.3 + .3 * bright, 1., cav) * (1. + .9 * bright);
-        diffuseColor.rgb = mix(st, gd, bronze * .9);
-        roughnessFactor = clamp(mix(roughnessFactor + dust * .2 - edge * .16, .46 + n2 * .16, bronze), .2, 1.);`)
+        float dust = saturate(pit * .8 + saturate(wn.y) * .42 * (1. - edge) + (1. - cav) * .3) * (.45 + .55 * n2) * (.7 + .6 * n3);
+        st = mix(st, cDust * (.55 + .45 * cav), dust * .40);
+        st = mix(st, cEdge, ridge * uWear); st = mix(st, cStone * (.62 + .5 * n2), chip * .35 * uWear);   // скол — свежий излом: ни пыли, ни полировки
+        vec3 gd = cGild * (.55 + .5 * n1) * mix(.22 + .3 * bright, 1., cav) * (1. + .9 * bright) * (1. + .5 * edge);
+        diffuseColor.rgb = mix(st, gd, bronze * .92);
+        roughnessFactor = clamp(mix(roughnessFactor + dust * .25 - edge * .16 + chip * .4, .56 + n2 * .16 - .22 * edge, bronze), .2, 1.);`)
       .replace('#include <aomap_fragment>', `
-        reflectedLight.indirectDiffuse *= cav; reflectedLight.indirectSpecular *= cav * cav;
-        reflectedLight.directDiffuse *= mix(.4, 1., cav); reflectedLight.directSpecular *= cav;
+        float foot = mix(.46, 1., smoothstep(-.02, .46, vObj.y));   // у самой доски света меньше: его заслоняют плита и соседи
+        float deep = smoothstep(.06, .94, cav), open_ = mix(.24, 1., deep) * vOwn.y;   // объём издалека держится на тени в складках, а не на рисунке: в глубине света мало и прямого, и рассеянного
+        reflectedLight.indirectDiffuse *= mix(.16, 1., deep) * foot; reflectedLight.indirectSpecular *= cav * cav * foot;
+        float face = skin * uFace; reflectedLight.indirectDiffuse *= 1. + 1.1 * face; reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .90, .78) * (.13 * face * cav * cav);   // лица чёрных под шлемом и короной — в тени: чуть своего света, чтобы глаза и рот читались
+        reflectedLight.directDiffuse *= open_ * (1. + .15 * face); reflectedLight.directSpecular *= cav * vOwn.y;
+        // белый камень: в тени тёплый, под луной холодный; тонкое — клинок, край плаща — чуть светится насквозь
+        if (uThin > 0.) { float a = dot(wn, ${KEY3}), t = smoothstep(-.75, .35, a) * (1. - smoothstep(.1, .85, a)), sun = smoothstep(.05, .75, a);
+          const vec3 Y = vec3(.2126, .7152, .0722); reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, diffuseColor.rgb * (dot(reflectedLight.directDiffuse, Y) / max(dot(diffuseColor.rgb, Y), 1e-3)), .78);   // рыжий свет факелов её почти не красит, только светлит
+          reflectedLight.directDiffuse *= mix(vec3(.99, 1., 1.06), vec3(.90, .99, 1.14), sun); reflectedLight.indirectDiffuse *= vec3(1.03, 1., .97);
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .68, .42) * (uThin * t * cav * vOwn.y * (.18 + 2.2 * edge)); }
         float fr = pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.6);
         totalEmissiveRadiance += cRim * uRim * uFire * fr * saturate(dot(wn, uFireDir) * 1.3 + .12) * cav * smoothstep(.3, .85, cav);   // в складках отсвет факела гаснет: иначе между ними рыжие полосы
+        // холодный контровой свет: луна из окна за спиной обводит край, и фигуры одна за другой не слипаются
+        vec3 eye = inverseTransformDirection(normalize(vViewPosition), viewMatrix); float back = 1. - saturate(dot(normal, normalize(vViewPosition)));
+        totalEmissiveRadiance += vec3(.52, .74, 1.) * (uMoon * back * back * back * smoothstep(.05, .85, dot(wn, normalize(vec3(-eye.x, .5, -eye.z)))) * mix(.3, 1., cav) * (1. - bronze) * vOwn.y);
         if (uGlow > 0.) { float dim = 1. - .72 * min(1., uGlow); reflectedLight.directDiffuse *= dim; reflectedLight.indirectDiffuse *= dim; // свет изнутри: камень темнеет, а щели и складки раскаляются
           totalEmissiveRadiance += uGlow * vec3(1., .34, .06) * (.03 + .35 * fr + 3.2 * pow(1. - cav, 1.5) + 1.1 * pit); }
         if (uEyes > 0.) { float e = 0.; for (int i = 0; i < 4; i++) if (uEye[i].w > 0.) { vec3 d = (vObj - uEye[i].xyz) * vec3(1., uSlit[i], 1.); e = max(e, 1. - smoothstep(uEye[i].w * .2, uEye[i].w, length(d))); } // свет в самих глазницах, без ореола
@@ -182,16 +236,31 @@ function stone2(side, normal, data) {
   return m;
 }
 
-function raw(side) {
-  const c = SIDES[side];
-  const m = new T.MeshStandardMaterial({ color: c.raw, roughness: .95, metalness: 0, flatShading: true, envMapIntensity: .5 });
+// Излом — тот же камень внутри, колотый: крупные вогнутые сколы, каждый со своим наклоном и чуть своим тоном, между ними острые рёбра; на них — сколы помельче и едва видное зерно.
+// Наклон считается от середины ближайшего скола, поэтому свет переливается по нему плавно. У кромки (rim) камень побит и светлее. crumb — крошка: рисунок тот же, цвет у каждой крупинки свой
+const BREAK = { w: 0xcfbd9b, b: 0x535c68 };
+export function raw(side, crumb) {
+  const m = new T.MeshStandardMaterial({ color: crumb ? 0xffffff : BREAK[side], roughness: .92, metalness: 0, flatShading: !crumb, envMapIntensity: .5 }), k = crumb ? '3.2' : '1.';
   m.onBeforeCompile = (s) => {
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vObj;\n${NOISE}`)
-      .replace('#include <color_fragment>', 'float n1 = vn(vObj * 18.), n2 = vn(vObj * 70.); diffuseColor.rgb *= .42 + .5 * n1 + .35 * n2;')
-      .replace('#include <normal_fragment_maps>', 'normal = normalize(normal + (vec3(vn(vObj * 26.), vn(vObj * 26. + 9.), vn(vObj * 26. + 19.)) - .5) * .9);');
+    Object.assign(s.uniforms, { tGrain: shared.grain, uFine: shared.fine });
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vObj, vRim;${crumb ? '' : ' attribute vec3 rim;'}`).replace('#include <begin_vertex>', `#include <begin_vertex>\nvObj = position${crumb ? ' * length(instanceMatrix[0].xyz)' : ''}; vRim = ${crumb ? 'vec3(9.)' : 'rim'};`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vObj, vRim; uniform sampler2D tGrain; uniform float uFine; uniform mat3 normalMatrix;
+      vec3 h33(vec3 p){ p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
+      vec4 scallop(vec3 p, float k){ vec3 b = floor(p - .5); vec4 s = vec4(0.); float W = 1e-20;   // xyz — наклон скола в этой точке, w — его тон; k — насколько остро ребро между сколами
+        for (int i = 0; i < 8; i++) { vec3 c = b + vec3(float(i & 1), float((i >> 1) & 1), float(i >> 2)), h = h33(c), d = p - c - .2 - .6 * h; float w = exp(-k * (dot(d, d) + .22 * h.x)); s += w * vec4(d + (h.yzx - .5) * .9, h.z); W += w; }
+        return s / W; }
+      vec3 fell(vec3 n, vec3 g){ g = normalMatrix * g; return normalize(n - (g - n * dot(g, n))); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec3 w3 = abs(cross(dFdx(vObj), dFdy(vObj))) + 1e-12; w3 /= max(w3.x, max(w3.y, w3.z)); w3 *= w3; w3 *= w3; w3 /= w3.x + w3.y + w3.z;   // карта ложится с трёх сторон: на косой грани не тянется
+        vec3 gx = texture2D(tGrain, vObj.zy * 5.6).rgb - .5, gy = texture2D(tGrain, vObj.xz * 5.6).rgb - .5, gz = texture2D(tGrain, vObj.xy * 5.6).rgb - .5;
+        float gt = dot(w3, vec3(gx.b, gy.b, gz.b)), px = length(fwidth(vObj)) * ${k}, near = uFine * (1. - smoothstep(.012, .035, px)); vec3 gn = w3.x * vec3(0., gx.g, gx.r) + w3.y * vec3(gy.r, 0., gy.g) + w3.z * vec3(gz.rg, 0.);
+        vec3 op = vObj * ${k}; op += .010 * sin(op.yzx * 43.) + .005 * sin(op.zxy * 101.); vec4 A = scallop(op * 7., 26.), B = near > 0. ? scallop(op * 27. + 5., 11.) : vec4(0., 0., 0., .5);
+        float edge = min(vRim.x, min(vRim.y, vRim.z)), rimK = (1. - smoothstep(.004, .012 + .022 * B.w + .03 * gt, edge)) * smoothstep(.0, .012, .03 - px);
+        diffuseColor.rgb *= (.76 + .36 * A.w + .34 * (B.w - .5) * near) * (1. + 1.35 * gt);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.8 + .05, rimK * .85);`)
+      .replace('#include <normal_fragment_maps>', 'normal = fell(normal, A.xyz * .62 + B.xyz * .62 * near + gn * 1.9); normal = normalize(mix(normal, normalize(normal + vec3(0., .25, .25)), rimK * .5));');
   };
-  m.customProgramCacheKey = () => 'raw';
+  m.customProgramCacheKey = () => crumb ? 'crumb' : 'raw';
   return m;
 }
 
