@@ -123,7 +123,10 @@ const SCENES = {
 
 export class Intro {
   // root — слой заставки из index.html
-  constructor(stage, name, root) { this.s = stage; this.root = root; this.scene = SCENES[name] || SCENES.kings; this.over = new Promise((r) => { this.stop = r; }); this.done = false; }
+  constructor(stage, name, root) { this.s = stage; this.root = root; this.scene = SCENES[name] || SCENES.kings; this.done = false;
+    // касание и клавиша ловятся сразу, ещё пока грузится зал: тогда доска откроется без заставки
+    this.over = new Promise((r) => { const skip = () => r('skip'); root.addEventListener('pointerdown', skip); this.keys = (e) => { if (!e.metaKey && !e.ctrlKey && !e.altKey) skip(); }; addEventListener('keydown', this.keys); });
+  }
   el(q) { return this.root.querySelector(q); }
   async load() { if (this.scene.title) { const r = await fetch('models/title.bin'); if (!r.ok) throw new Error('title'); this.title = new Title(await r.arrayBuffer()); } }
 
@@ -144,10 +147,9 @@ export class Intro {
 
   // Идёт до конца или до касания. Возвращается, когда на экране доска в виде игрока
   async play() {
-    const s = this.s, c = this.scene, skip = () => this.stop('skip'), keys = (e) => { if (!e.metaKey && !e.ctrlKey && !e.altKey) skip(); }; this.root.addEventListener('pointerdown', skip); addEventListener('keydown', keys);
+    const s = this.s, c = this.scene;
     let a = null; const run = s.tween(c.sec, (k) => { if (!this.done) this.frame(k * c.sec); }, true); a = [...s.anims].pop();
-    let how = await Promise.race([run, this.over]); s.anims.delete(a); if (how !== 'skip') how = await Promise.race([this.reveal(), this.over]); if (how === 'skip') await this.reveal(true);
-    removeEventListener('keydown', keys);
+    let how = await Promise.race([this.over, run]); s.anims.delete(a); if (how !== 'skip') how = await Promise.race([this.reveal(), this.over]); if (how === 'skip') await this.reveal(true);
   }
 
   // Доска открывается: снимок последнего кадра тает поверх неё, без темноты между ними
@@ -160,7 +162,7 @@ export class Intro {
     const wait = (sec) => s.tween(sec, () => {}, true); wait(quick || top ? 0 : 1.15).then(() => { const b = document.body.classList; b.add('opened'); b.remove('opening'); setTimeout(() => b.remove('opened'), 700); });
     if (slide) jobs.push(this.scene.out(this).then(() => this.root.classList.add('gone')));
     else { const old = [...this.root.children]; jobs.push(s.tween(quick ? .25 : .45, (t) => { for (const e of old) if (e !== shot || t) e.style.opacity = Math.min(e.style.opacity === '' ? 1 : +e.style.opacity, 1 - ease(t)); }, true).then(() => this.root.classList.add('gone'))); }
-    await Promise.all(jobs); this.root.remove();
+    await Promise.all(jobs); removeEventListener('keydown', this.keys); this.root.remove();
   }
 
   // Убрать сцену, вернуть доску. Можно звать сколько угодно раз
