@@ -475,14 +475,14 @@ export class Stage {
     }).then(() => { if (full) { this.puff(b, .3, .42, 3); this.emit('stop', p); this.shake = Math.max(this.shake, .012); } });
   }
 
-  // Тяжёлый шаг: упёрлась, сорвалась с места, набрала ход, встала и качнулась — у каждой фигуры по-своему (HEFT в js/heft.js). Идти дальше можно, как только встала: качка никого не держит
+  // Тяжёлый шаг: сорвалась с места, упёрлась, набрала ход, встала и качнулась — у каждой фигуры по-своему (HEFT в js/heft.js). Идти дальше можно, как только встала: качка никого не держит
   stride(p, a, b, sec, vol = 1, soft_) {
-    const H = HEFT[p.kind], d = a.distanceTo(b), T0 = sec || H.sec * stepTime(d) / this.rate, dir = b.clone().sub(a).setY(0).normalize(), ax = new V3(dir.z, 0, -dir.x), face = new Q4(), q = new Q4(), k = soft_ ? .5 : 1, g = k * this.heft.tall; let puff = 0, foot = 0, go = H.stick > .1 && !soft_;
+    const H = HEFT[p.kind], d = a.distanceTo(b), T0 = sec || H.sec * stepTime(d) / this.rate, dir = b.clone().sub(a).setY(0).normalize(), ax = new V3(dir.z, 0, -dir.x), face = new Q4(), q = new Q4(), k = soft_ ? .5 : 1, g = k * this.heft.tall; let puff = 0, foot = 0, go = H.m > .8 && !soft_;
     this.emit('slide', p, T0, vol);
     return this.tween(T0, (t) => {
       const o = this.heft.go(H, t, d, T0), far = o.k * d; p.g.position.lerpVectors(a, b, o.k).setY(o.hop * k); face.setFromAxisAngle(UP, p.face + p.turn + o.yaw * k);
       p.g.quaternion.setFromAxisAngle(dir, o.roll * g).multiply(q.setFromAxisAngle(ax, o.pitch * g)).multiply(face);
-      if (go && t > H.stick) { go = false; this.heft.breath(a, H.m * .5); } // сорвалась с места
+      if (go) { go = false; this.heft.breath(a, H.m * .5); } // сорвалась с места
       if (!soft_ && far - puff > .55 - .2 * H.m && t < .95) { puff = far; this.puff(p.g.position, .2, .26 + .12 * H.m, 1 + Math.round(H.m), .4); } // пыль — по пути, а не по времени
       if (o.step > foot && t < .95) { foot = o.step; this.emit('stop', p, 1, .22 * vol); } // переступила
       if (t < 1) return; p.g.position.copy(b); p.g.quaternion.setFromAxisAngle(UP, p.face + p.turn); this.grounded(p, b, dir, H.nod * g * clamp(d, .4, 1), vol);

@@ -6,15 +6,15 @@ const V3 = T.Vector3, Q4 = T.Quaternion, TAU = Math.PI * 2;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t, ease = (t) => t * t * (3 - 2 * t);
 
 // Нрав движения. m — тяжесть (1 — ладья): от неё пыль, дрожь и сколько оседает плита; sec — дольше или быстрее обычного шага;
-// stick — доля времени, пока упирается и ещё стоит; up, down — доли разгона и торможения; back — на сколько отстаёт верх, когда сорвалась с места, nod — на сколько клонится вперёд, когда встала;
+// jerk — на сколько клеток срывается сразу, в первую же десятую секунды: человек коснулся и видит отклик; stick — сколько секунд после рывка упирается, прежде чем пойти; up, down — доли разгона и торможения; back — на сколько при этом отстаёт верх, nod — на сколько клонится вперёд, когда встала;
 // per — шагов на клетку, roll и hop — переваливается с края на край и привстаёт на каждом; heave — идёт толчками, lean — наклон на ходу, twist — доворот корпуса на ходу; fall — как быстро падает обратно, качнувшись
 export const HEFT = {
-  p: { m: .30, sec: .90, stick: .06, up: .34, down: .24, back: .060, nod: .070, per: 2, roll: .055, hop: .030, heave: 0, lean: .015, twist: 0, fall: 15 },   // солдат: марширует, встаёт с притопом
-  r: { m: 1, sec: 1, stick: .17, up: .40, down: .17, back: .050, nod: .075, per: 0, roll: 0, hop: 0, heave: .30, lean: 0, twist: 0, fall: 8 },               // башня: упирается, идёт толчками, встаёт как вкопанная
-  b: { m: .50, sec: .94, stick: .06, up: .44, down: .40, back: .055, nod: .050, per: .5, roll: .040, hop: 0, heave: 0, lean: 0, twist: .10, fall: 9 },        // плывёт, чуть покачиваясь
-  q: { m: .55, sec: .90, stick: .05, up: .28, down: .30, back: .075, nod: .060, per: 0, roll: 0, hop: 0, heave: 0, lean: .045, twist: .16, fall: 10 },        // срывается сразу и идёт с наклоном вперёд
-  k: { m: .85, sec: 1.06, stick: .12, up: .30, down: .24, back: .040, nod: .062, per: 2, roll: .060, hop: 0, heave: .16, lean: 0, twist: 0, fall: 8 },        // тяжело переступает с края на край
-  n: { m: .75, sec: 1, stick: .1, up: .3, down: .3, back: .04, nod: .070, per: 0, roll: 0, hop: 0, heave: 0, lean: 0, twist: 0, fall: 9 },                   // не едет, а прыгает: здесь только посадка
+  p: { m: .30, sec: .90, jerk: .060, stick: .02, up: .34, down: .24, back: .060, nod: .070, per: 2, roll: .055, hop: .030, heave: 0, lean: .015, twist: 0, fall: 15 },   // солдат: марширует, встаёт с притопом
+  r: { m: 1, sec: 1, jerk: .070, stick: .10, up: .40, down: .17, back: .050, nod: .075, per: 0, roll: 0, hop: 0, heave: .30, lean: 0, twist: 0, fall: 8 },               // башня: дёрнулась, упёрлась, идёт толчками, встаёт как вкопанная
+  b: { m: .50, sec: .94, jerk: .060, stick: .03, up: .44, down: .40, back: .055, nod: .050, per: .5, roll: .040, hop: 0, heave: 0, lean: 0, twist: .10, fall: 9 },        // плывёт, чуть покачиваясь
+  q: { m: .55, sec: .90, jerk: .060, stick: .02, up: .28, down: .30, back: .075, nod: .060, per: 0, roll: 0, hop: 0, heave: 0, lean: .045, twist: .16, fall: 10 },        // срывается сразу и идёт с наклоном вперёд
+  k: { m: .85, sec: 1, jerk: .065, stick: .07, up: .30, down: .24, back: .040, nod: .062, per: 2, roll: .060, hop: 0, heave: .16, lean: 0, twist: 0, fall: 8 },        // тяжело переступает с края на край
+  n: { m: .75, sec: 1, jerk: 0, stick: 0, up: .3, down: .3, back: .04, nod: .070, per: 0, roll: 0, hop: 0, heave: 0, lean: 0, twist: 0, fall: 9 },                   // не едет, а прыгает: здесь только посадка
 };
 
 const REST = .38;                 // какая доля скорости остаётся, когда постамент стукнул о пол и пошёл на другой край
@@ -34,12 +34,13 @@ export class Heft {
   // ---------- шаг ----------
   // Где фигура и как наклонена: t — доля времени, d — путь в клетках, sec — сколько идёт
   go(H, t, d, sec) {
-    const o = this.o, s = H.stick, u = clamp((t - s) / (1 - s), 0, 1), A = H.up, Z = H.down, V = 1 / (1 - (A + Z) / 2), far = clamp(d, .4, 1);
+    const o = this.o, s = Math.min(.2, H.stick / sec), j = Math.min(.2, H.jerk / d), u = clamp((t - s) / (1 - s), 0, 1), A = H.up, Z = H.down, V = 1 / (1 - (A + Z) / 2), far = clamp(d, .4, 1);
     o.k = u < A ? V * u * u / (2 * A) : u < 1 - Z ? V * (u - A / 2) : 1 - V * (1 - u) ** 2 / (2 * Z);
     if (H.heave) { const n = Math.max(1, Math.round(sec * 2.7)); o.k -= H.heave / d ** .4 / (TAU * n) * Math.sin(TAU * n * u) * Math.sin(Math.PI * u); } // толчок за толчком
-    const z = 1 - (1 - s) * Z, m = s + Math.max((1 - s) * A * .4, .10 / sec), e = Math.min(z, Math.max(s + (1 - s) * A, m + .10 / sec)), load = H.back * .5 * Math.min(1, s * sec / .09); // и на коротком пути верх отстаёт не рывком, а как тяжёлый
-    o.pitch = far * (t < s ? load * ease(t / s) : t < m ? lerp(load, -H.back, ease((t - s) / (m - s))) : t < e ? lerp(-H.back, H.lean, ease((t - m) / (e - m))) : t < z ? H.lean : lerp(H.lean, H.nod, ease((t - z) / (1 - z))));
-    const rub = t < s ? t / s : Math.max(0, 1 - (t - s) / .25); o.pitch += Math.sin(t * sec * 105) * .0045 * H.m * rub; // упёрлась — камень дрожит, пока не сорвётся
+    o.k = lerp(o.k, 1, j * Math.sin(Math.PI / 2 * Math.min(1, t * sec / .12)));
+    const z = 1 - (1 - s) * Z, m = Math.max(s, .12 / sec), e = Math.min(z, Math.max(s + (1 - s) * A, m + .10 / sec)); // m — верх отстал и держится сзади, пока идёт разгон, e — догнал
+    o.pitch = far * (t < m ? -H.back * ease(t / m) : t < e ? lerp(-H.back, H.lean, ease((t - m) / (e - m))) : t < z ? H.lean : lerp(H.lean, H.nod, ease((t - z) / (1 - z))));
+    const rub = Math.min(1, t * sec / .05) * Math.max(0, 1 - Math.max(0, t - s) / .25); o.pitch += Math.sin(t * sec * 105) * .0045 * H.m * rub; // упёрлась — камень дрожит, пока не пойдёт
     const n = H.per ? Math.max(1, Math.round(d * H.per)) : 0, w = Math.sin(Math.PI * n * u); o.roll = n ? H.roll * far * w * (n > 1 || H.hop ? 1 : Math.cos(Math.PI * u / 2)) : 0; o.hop = n ? H.hop * Math.abs(w) : 0; o.step = n ? Math.floor(n * u) : 0;
     o.yaw = H.twist * far * Math.sin(Math.PI * u) ** 2; return o;
   }
