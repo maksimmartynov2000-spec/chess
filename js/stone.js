@@ -186,7 +186,13 @@ function stone2(side, normal, data) {
         float n1 = vn(op * 9.), n2 = saturate(.5 + gt), n3 = vn(op * 2.3);
         // Глыба: слои и редкие тонкие прожилки идут одним наклоном сквозь всю статую, у каждой со своего места; через лицо и руки не проходят.
         // Поры, сколы на рёбрах, стёртая бронза — из того же шума и зерна. hurt — место, где именно эту статую когда-то задели: рёбра там отбиты
-        float vein = 0., pore = 0., chip = 0., worn = 0., bed = dot(vObj, vec3(.66, 1.02, .42)) + vOwn.x * 5.3 + n3 * .30;
+        float dent = 0., mott = 1., vein = 0., pore = 0., chip = 0., worn = 0., bed = dot(vObj, vec3(.66, 1.02, .42)) + vOwn.x * 5.3 + n3 * .30;
+        vec3 hew = vec3(0.);
+        if (uFine > 0. && nigh > 0.) {   // вблизи гладкое — нагрудник, рукав, щит — тоже камень: то же зерно ещё раз, вчетверо крупнее и наискось, — следы резца, раковины и выщербины. На моделях этого рельефа нет
+          mat2 tw = mat2(.834, .552, -.552, .834); float hs = GRAIN * .47; vec3 hx = texture2D(tGrain, tw * op.zy * hs).rgb - .5, hy = texture2D(tGrain, tw * op.xz * hs).rgb - .5, hz = texture2D(tGrain, tw * op.xy * hs).rgb - .5;
+          hx.xy = hx.xy * tw; hy.xy = hy.xy * tw; hz.xy = hz.xy * tw;
+          float q = nigh * (1. - .85 * skin) * (1. - .8 * bronze) * (1. - .8 * plinth), ht = gw.x * hx.b + gw.y * hy.b + gw.z * hz.b; dent = q * smoothstep(.12, .26, -ht) * smoothstep(.40, .70, n1); mott = 1. + q * ht * .9;
+          hew = gw.x * vec3(0., hx.g, hx.r) + gw.y * vec3(hy.r, 0., hy.g) + gw.z * vec3(hz.r, hz.g, 0.); hew *= q * (1.1 + 2.2 * smoothstep(.46, .74, n1) * smoothstep(.03, .09, length(hew))); }   // пологое — почти ровно, крутое — резко: сколы с краем, а не рябь
         if (uFine > 0.) {
           float bare = 1. - skin, at = vOwn.x * 23., hurt = 1. - smoothstep(.10, .20, length(vObj - vec3(.20 * sin(at), .34 + .5 * fract(at * .37), .20 * cos(at))));
           vein = (1. - smoothstep(.004, .010 + .016 * n1, abs(fract(bed * 1.35) - .5))) * smoothstep(.62, .36, n3) * bare;
@@ -196,13 +202,13 @@ function stone2(side, normal, data) {
         st = mix(st, cVein * (.8 + .4 * n2), vein * uVein);
         st = mix(cDeep, st, smoothstep(0., .86, cav));
         st = mix(st, cDeep, pit * .45);
-        st *= (1. + gt * GRAIN_TONE) * (1. - .45 * pore);
+        st *= (1. + gt * GRAIN_TONE) * (1. - .45 * pore) * (1. - .30 * dent) * mott;
         bronze *= 1. - .75 * worn * (1. - bright);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness - gt * .5 - .26 * smoothstep(.42, .75, n3) * cav + .12 * pore;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(metalness, .62, bronze);')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         if (plinth > 0.) normal = normalize(mix(normal, normalMatrix[1], .7 * smoothstep(.70, .92, on.y)));   // верх постамента ровный: рябь карты вдвое слабее
-        normal = normalize(normal + normalMatrix * gn * GRAIN_BUMP * (1. + 2.2 * chip));
+        normal = normalize(normal + normalMatrix * (gn * GRAIN_BUMP * (1. + 2.2 * chip) + hew * smoothstep(.80, .985, dot(normal, normalize(vNormal)))));   // где резьба и так глубокая, крупного рельефа почти нет: волосы и складки остаются чёткими
         if (dot(vTurn.xyz, vTurn.xyz) > 1e-8) { vec4 q = normalize(vTurn); q.xyz = normalize(normalMatrix * q.xyz) * length(q.xyz); normal += 2. * cross(q.xyz, cross(q.xyz, normal) + q.w * normal); } // рисунок повёрнут вместе с рукой
         vec3 wn = inverseTransformDirection(normal, viewMatrix);
         float dust = saturate(pit * .8 + saturate(wn.y) * .42 * (1. - edge) + (1. - cav) * .3) * (.45 + .55 * n2) * (.7 + .6 * n3);

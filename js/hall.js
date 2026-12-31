@@ -158,6 +158,7 @@ const FLOOR_F = `uniform sampler2D map; uniform sampler2D tGrain; uniform sample
     vec3 R = vec3(vP.x, ${FLOOR.toFixed(2)}, vP.y) - uFrom; float side = sign(R.z), t = (side * 27. - vP.y) / R.z, x = abs(vP.x + R.x * t), y = -R.y * t, b = .35 + .05 * t * abs(R.z);
     float win = smoothstep(b, -b, x - 2.9) * smoothstep(-b, b, y - 1.9) * smoothstep(b, -b, y - 9. + x * x * .42) * (1. - .55 * smoothstep(.45, .1, abs(x - 1.)));
     float graze = 1. - min(1., -R.y / length(R)); c += vec3(.20, .34, .62) * (win * graze * graze * graze * step(0., t) * (.25 + 1.1 * det * slab) * (.55 + .9 * g) * .55);
+    c *= mix(.14, 1., smoothstep(5.6, 6.4, max(abs(vP.x), abs(vP.y))));   // тень ступени на полу
     c *= 1. - .78 * smoothstep(6.4, 12., dot(vP, uFrom.xz) / max(length(uFrom.xz), 1.));   // пол под ногами у зрителя темнее: при низком виде там кнопки
     gl_FragColor = vec4(c, 1.);
     #include <tonemapping_fragment>
@@ -435,7 +436,6 @@ export function buildHall(scene, tex, renderer) {
     const ax = Math.abs(x), az = Math.abs(z);
     let k = az > CROSS + .3 ? mix(.8, .5, sm(az, 8, 26)) * (ax > ARM.face + .5 ? .55 : 1) : ax > NAVE + .2 ? .5 : 1;
     k *= mix(1, .7, sm(y, 7, 18)) * (.68 + .32 * ny);
-    const lid = ny > .5 && y > 2.2 ? .58 : 1; k *= lid;   // верх капителей и полок: снизу его не видно, а в раскрытом зале он светился бы плоским пятном
     let c = 0, w = 0;
     for (const m of moons) {
       const p = m.ax ? z : x, D = m.D, t = (p - m.at) / D[m.ax]; if (t <= .05) continue;
@@ -446,7 +446,8 @@ export function buildHall(scene, tex, renderer) {
     }
     for (const g of glows) { const dx = g[0] - x, dy = g[1] - y, dz = g[2] - z, d2 = dx * dx + dy * dy + dz * dz, d = Math.sqrt(d2) || 1; const f = 1 + d2 / (g[4] * g[4]); c += GLOW * g[3] * Math.max(0, ((nx * dx + ny * dy + nz * dz) / d + .3) / 1.3) / (f * f); }
     for (const f of torches) { const dx = f.p.x - x, dy = f.p.y + .3 - y, dz = f.p.z - z, d2 = dx * dx + dy * dy + dz * dz, d = Math.sqrt(d2) || 1; if (d < 9) w += FIRE * Math.max(0, ((nx * dx + ny * dy + nz * dz) / d + .35) / 1.35) / (1 + d2 * .75) ** 1.6; }   // тепло только рядом с огнём: камень сам холодный
-    c *= lid; w *= lid; out[0] = AMB[0] * k + COOL[0] * c; out[1] = AMB[1] * k + COOL[1] * c; out[2] = AMB[2] * k + COOL[2] * c; out[3] = w / (1 + w * .85);
+    out[0] = AMB[0] * k + COOL[0] * c; out[1] = AMB[1] * k + COOL[1] * c; out[2] = AMB[2] * k + COOL[2] * c; out[3] = w / (1 + w * .85);
+    if (ny > .5 && y > 2.2) { const l = (out[0] + out[1] + out[2]) / 3 * .62; out[0] = l * 1.12; out[1] = l; out[2] = l * .92; out[3] = out[3] * .6 + .05; }   // верх капителей и полок: снизу его не видно, а в раскрытом зале он на виду. Луна до него не достаёт — камень в тени, чуть тёплый от огня внизу, а не синяя плита
   };
 
   const gaze = new V3(0, 9, 9), open = { value: [0, 1, 9, 0] }, eye = { value: [0, 1, 1, 0] }, deep = { value: BEND.tall.slice() };
@@ -481,9 +482,16 @@ export function buildHall(scene, tex, renderer) {
   const step = (hw, y0, y1) => { const g = new T.BoxGeometry(hw * 2, y1 - y0, hw * 2); g.translate(0, (y0 + y1) / 2, 0); st.push(g); };
   step(5.7, FLOOR - .02, FLOOR + .14); step(5.2, FLOOR + .1, FLOOR + .28);
   const dais = new T.Mesh(T.mergeGeometries(strip(st)), new T.MeshStandardMaterial({ map: tex.floor, color: new T.Color(0x77736c).multiplyScalar(.22), roughness: .85, envMapIntensity: .5 })); dais.receiveShadow = true;
-  dais.material.onBeforeCompile = (s) => { s.uniforms.uFire = flick; s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.rgb *= texture2D(map, vMapUv * .81).b * (.55 + .9 * texture2D(map, vMapUv * 4.9).g) * 2.;')
-    .replace('#include <common>', `#include <common>\nvarying vec2 vQ; uniform float uFire;\n${POOL}`).replace('#include <aomap_fragment>', `vec2 a = abs(vQ), t1 = a - vec2(6.1, 0.), t2 = a - vec2(6.2, 5.7); float off = max(a.x, a.y) - 4.5, shade = mix(.22, 1., smoothstep(0., .5, off)), lit = shade * mix(.42, 1.7, pool(vQ)), fire = 1. / (1. + dot(t1, t1) * .7) + .8 / (1. + dot(t2, t2) * .7);
-      reflectedLight.directDiffuse *= lit; reflectedLight.indirectDiffuse *= lit; reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .46, .16) * (fire * fire * shade * 9. * uFire);`);   // у самой доски тень, на помосте — те же лунные пятна и тёплый свет ближних факелов
+  // Две ступени видны и прямо сверху: у каждой светлая стёртая кромка со щербинами, под верхней на нижнюю ложится тень. Свет факелов заходит с пола на камень без границы: он из той же карты
+  dais.material.onBeforeCompile = (s) => { Object.assign(s.uniforms, { uFlick: flick, uDusk: dusk, uWarm: warmC, tLight: { value: lt } }); s.fragmentShader = s.fragmentShader
+    .replace('#include <common>', `#include <common>\nvarying vec2 vQ; uniform float uFlick, uDusk; uniform vec3 uWarm; uniform sampler2D tLight;\n${POOL}`)
+    .replace('#include <map_fragment>', `float det = texture2D(map, vMapUv * 4.9).g; diffuseColor.rgb *= texture2D(map, vMapUv * .81).b * (.55 + .9 * det) * 2.;`)
+    .replace('#include <aomap_fragment>', `vec2 a = abs(vQ); float m = max(a.x, a.y), low = step(5.201, m), up = smoothstep(.4, .7, dot(normal, viewMatrix[1].xyz)), e = mix(5.2, 5.7, low) - m, shade = mix(.22, 1., smoothstep(4.5, 5., m)), lit = shade * mix(.42, 1.7, pool(vQ));
+      // ступень сложена из брусьев: каждый чуть своего тона и чуть глубже или ближе соседа, между ними швы — край не бывает линейкой
+      vec2 q = a.x > a.y ? vec2(vQ.y, vQ.x) : vQ; float run = q.x / mix(1.72, 2.05, low) + .37 * low + 3.7 * step(0., q.y) + 9.4 * step(a.y, a.x), bar = fract(sin(floor(run) * 12.9898) * 43758.5453), seam = min(fract(run), 1. - fract(run)) * 1.8; e -= .075 * bar * bar + .05 * (1. - smoothstep(0., .07, seam)) + (det - .5) * .05;
+      float hole = up * (1. - smoothstep(-.008, .008, e)), lip = up * (1. - hole) * (1. - smoothstep(.03, .08, e + (det - .5) * .10)), crease = up * smoothstep(.05, .10, e) * (1. - smoothstep(.10, .26, e)), under = mix(1., mix(.20, 1., smoothstep(-.02, .30, m - 5.2)), low * up);
+      under *= (1. - .80 * hole) * (.86 + .26 * bar) * mix(1., mix(.45, 1., smoothstep(.0, .035, seam)), up * smoothstep(4.62, 4.9, m)); lit *= under * (1. + 4.2 * lip - .30 * crease) * mix(.62, 1., up); vec4 L = texture2D(tLight, vQ / 72. + .5);
+      reflectedLight.directDiffuse *= lit; reflectedLight.indirectDiffuse *= lit; reflectedLight.indirectDiffuse += diffuseColor.rgb * uWarm * (L.a * L.a * WARM * smoothstep(4.4, 5.6, m) * under * (1. + 2.6 * lip) * uFlick * uDusk);`.replace('WARM', '74.'));
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vQ;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvQ = position.xz;'); }; // плиты и мелкая деталь — в каналах листа камня
   dais.renderOrder = 2; scene.add(dais);
   const board = new T.Mesh(new T.PlaneGeometry(8, 8).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ map: tex.board, normalMap: tex.boardN, roughness: .6, metalness: .02, envMapIntensity: .42 }));
