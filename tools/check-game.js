@@ -21,7 +21,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
   // Отдельная вкладка на каждый случай: moves — партия, с которой начинаем
   async function scene(title, o, fn) {
     const log = []; const ok = (c, t) => { log.push((c ? '  ✓ ' : '  ✗ ') + t); if (!c) fails++; };
-    const ctx = await browser.newContext({ viewport: { width: o.w || 393, height: o.h || 852 }, deviceScaleFactor: o.d || 1, hasTouch: true, serviceWorkers: 'block', reducedMotion: 'reduce' });
+    const ctx = await browser.newContext({ viewport: { width: o.w || 393, height: o.h || 852 }, deviceScaleFactor: o.d || 1, hasTouch: true, serviceWorkers: 'block', reducedMotion: o.motion ? 'no-preference' : 'reduce' });
     const p = await ctx.newPage(); p.setDefaultTimeout(40000); const errs = [];
     p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
     try {
@@ -42,7 +42,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
           };
         });
       };
-      await p.goto(url); await boot(); if (o.moves) await p.evaluate(() => pump());
+      await p.goto(url); await boot(); if (o.moves && !o.motion) await p.evaluate(() => pump());
       const h = {
         p, ok, boot,
         pump: () => p.evaluate(() => pump()),
@@ -445,6 +445,37 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       }
       const r = await h.p.evaluate(async () => { const s = __app.stage; s.still = false; document.querySelector('#openSet').click(); document.querySelector('[data-v="fast"]').click(); document.querySelector('#dlgSet').close(); let done = false, t = 0; __app.go('c3d5').then(() => { done = true; }); await new Promise((q) => setTimeout(q)); for (; t < 20 && !(done && __app.idle); t += 1 / 30) { s.step(1 / 30); await new Promise((q) => setTimeout(q)); } return +t.toFixed(2); });
       h.ok(r > .3 && r < 2.2, `быстрый режим: взятие за ${r} с`); await h.same('статуи на местах');
+    }],
+    ['заставка: три сцены, доска и вид после них прежние', { moves: 'e2e4 d7d5 e4d5 d8d5'.split(' '), store: { settings: { effects: 'full', sound: 'on', eco: 'off', spin: 'off' } } }, async (h) => {
+      for (const [name, skip] of [['smash', 0], ['kings', 0], ['knight', 0], ['smash', .3], ['smash', 1.6], ['smash', 3.6], ['kings', 1], ['knight', 2], ['knight', 3]]) {
+        const r = await h.p.evaluate(async ([name, skip]) => {
+          const s = __app.stage, was = [s.az, s.pol, s.zoom, s.effects, s.sound, s.renderer.toneMappingExposure]; let done = false, noise = 0, t = 0, busy = true, tri = 0; const quiet = s.sound; s.sound = () => { noise++; }; was[4] = s.sound; __app.replay(name).then(() => { done = true; });
+          for (let i = 0; i < 200 && !document.body.classList.contains('opening'); i++) await new Promise((q) => setTimeout(q, 10)); await new Promise((q) => setTimeout(q, 60)); let cut = 0;
+          for (; !done && t < 12; t += 1 / 30) { if (skip && !cut && t >= skip) { cut = t; document.querySelector('#splash').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); await new Promise((q) => setTimeout(q)); } busy = busy && appBusy(); s.step(1 / 30); if (Math.round(t * 30) % 25 === 9) { shot(); tri = Math.max(tri, s.renderer.info.render.triangles); } await new Promise((q) => setTimeout(q)); }
+          const now = [s.az, s.pol, s.zoom, s.effects, s.sound, s.renderer.toneMappingExposure], good = now.every((x, i) => (typeof x === 'number' ? Math.abs(x - was[i]) < 1e-6 : x === was[i])); s.sound = quiet;
+          const b = document.body.classList; return { t: +(t - cut).toFixed(2), busy, tri, noise, view: good, clean: !document.querySelector('#splash') && !b.contains('opening') && !s.lens && s.marks.visible && !s.debris.size && !s.grits.length && !s.moving, idle: __app.idle };
+        }, [name, skip]);
+        const T = `${name}${skip ? `, коснулись на ${skip} с` : ''}`; h.ok(r.busy && r.idle && r.clean && r.view && !r.noise, `${T}: пока идёт, обновляться нельзя; потом ничего лишнего, вид прежний${r.busy && r.idle && r.clean && r.view && !r.noise ? '' : ' — ' + JSON.stringify(r)}`);
+        h.ok(skip ? r.t < .5 : r.t > 3 && r.t < 5.2, `${T}: ${skip ? 'доска через' : 'всего'} ${r.t} с`); h.ok(r.tri > 0 && r.tri < 520000, `${T}: ${Math.round(r.tri / 1000)} тысяч треугольников`); await h.same('статуи на местах');
+      }
+    }],
+    ['заставка: при каждом запуске другая', { motion: true, moves: ['e2e4'] }, async (h) => {
+      const seen = [], now = () => h.p.evaluate(() => [magic.intro, !!document.querySelector('#splash'), appBusy()]);
+      for (let i = 0; i < 4; i++) { if (i) { await h.p.reload(); await h.boot(); } const [name, on, busy] = await now(); seen.push(name); if (!i) h.ok(on && busy, 'идёт — обновляться нельзя'); await h.pump(); if (await h.p.evaluate(() => !!document.querySelector('#splash') || !__app.idle)) h.ok(false, name + ' не закончилась'); }
+      h.ok(seen.join(' ') === 'smash kings knight smash', 'по кругу: ' + seen.join(', ')); await h.same('статуи на местах');
+      await h.p.evaluate(() => { document.querySelector('#openSet').click(); document.querySelector('[data-set=effects] [data-v="off"]').click(); }); await h.p.reload(); await h.boot(); h.ok((await now())[0] !== 'smash', 'разрушение выключено — пешку в заставке не разбивают'); await h.pump(); await h.same('статуи на местах');
+    }],
+    ['заставка: медленная сеть и касание', { motion: true, moves: ['e2e4'], store: { intro: 0 } }, async (h) => {
+      for (const name of ['kings', 'knight', 'smash']) {
+        let free; const wait = new Promise((r) => { free = r; }); await h.p.route('**/models/queen.bin', async (r) => { await wait; await r.continue(); }); await h.p.reload(); await h.p.waitForFunction(() => { const e = [...document.querySelectorAll('#splash img')]; return e.length && e.every((x) => x.complete && x.naturalWidth); }); await h.p.waitForTimeout(1500);
+        const o = await h.p.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), i = r('#splash img'), b = r('#load'); return [magic.intro, !__app.stage, i.height >= innerHeight && i.width >= innerWidth, b.width > 100 && b.bottom < innerHeight, appBusy()]; }); await h.p.screenshot({ path: path.join(WORK, `game-zastavka-${name}.png`) });
+        h.ok(o.join() === [name, true, true, true, true].join(), `${name}: пока грузится, видна картинка во весь экран и полоса`); free(); await h.boot(); await h.p.unroute('**/models/queen.bin');
+        await h.p.touchscreen.tap(200, 400); h.ok(await h.until('__app.idle && !document.querySelector("#splash")'), `${name}: коснулись — доска`); h.ok(await h.moves() === 'e2e4' && !await h.p.evaluate(() => __app.stage.sel), 'касание не задело фигуры'); await h.same('статуи на местах');
+      }
+    }],
+    ['заставка: «Уменьшение движения»', { moves: ['e2e4'] }, async (h) => {
+      const o = []; for (let i = 0; i < 3; i++) { if (i) { await h.p.reload(); await h.boot(); } o.push(await h.p.evaluate(() => { const e = document.querySelector('#splash'); return [magic.intro, !e || e.classList.contains('still'), document.body.classList.contains('opening')].join(); })); await h.pump(); }
+      h.ok(o.join(' ') === 'kings,true,false smash,true,false kings,true,false', 'только неподвижная картинка: ' + o.join(' '));
     }],
     ['чёткий кадр в покое', { moves: ['e2e4'], d: 3 }, async (h) => {
       const at = (sharp) => h.p.waitForFunction((k) => __app.stage.sharp === k && (!k || !__app.stage.raf), sharp, { timeout: 20000 }).then(() => h.p.evaluate(() => __app.stage.canvas.width), () => 0);

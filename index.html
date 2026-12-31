@@ -2,8 +2,8 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2026-12-31·ed1f2162">
-<meta name="app-version" content="15">
+<meta name="app-build" content="2026-12-31·62f226a4">
+<meta name="app-version" content="16">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070d1c">
@@ -103,16 +103,24 @@
   .kino #call { top: 84%; }
   #call.on { opacity: 1; transform: translate(-50%, -50%) scale(1); transition: opacity .25s, transform .25s; }
 
-  #splash { position: fixed; inset: 0; z-index: 10; background: radial-gradient(ellipse at 50% 38%, #16234a, #070d1c 62%); display: grid; place-items: center; transition: opacity .7s; }
+  #splash { position: fixed; inset: 0; z-index: 10; overflow: hidden; background: radial-gradient(ellipse at 50% 38%, #16234a, #070d1c 62%); text-align: center; transition: opacity .7s; touch-action: none; }
   #splash.go { opacity: 0; pointer-events: none; }
-  .frame { position: absolute; inset: calc(14px + env(safe-area-inset-top)) 14px calc(14px + env(safe-area-inset-bottom)); border: 2px solid var(--gold); border-radius: 18px; pointer-events: none; }
-  .frame::after { content: ""; position: absolute; inset: 6px; border: 1px solid rgba(201, 160, 90, .4); border-radius: 12px; }
-  .intro { text-align: center; padding: 20px; width: 100%; }
-  .intro .ic { font-size: 108px; color: var(--gold2); filter: drop-shadow(0 4px 22px rgba(210, 167, 95, .35)); }
-  .intro h1 { margin: 22px 0 26px; font-size: clamp(19px, 5.4vw, 32px); }
-  #load { width: min(240px, 60%); height: 4px; margin: 0 auto; border-radius: 2px; background: rgba(201, 160, 90, .2); overflow: hidden; }
+  #splash.gone { visibility: hidden; }
+  #splash img { position: absolute; left: 50%; top: 50%; width: max(100vw, 100vh); height: max(100vw, 100vh); width: max(100vw, 100dvh); height: max(100vw, 100dvh); max-width: none; transform: translate(-50%, -50%); }
+  #splash .l, #splash .r { position: absolute; top: 0; width: 50%; height: 100%; overflow: hidden; } /* две половины лица */
+  #splash .l { left: 0; transform-origin: 100% 40%; } #splash .r { right: 0; transform-origin: 0 40%; }
+  #splash .l img { left: 100%; } #splash .r img { left: 0; }
+  #splash .on, #splash .seam { opacity: 0; } #splash.still .on { opacity: 1; }
+  #splash .seam { position: absolute; left: 50%; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; background: linear-gradient(transparent, #ffd58a 20%, #fff1c8 50%, #ffd58a 80%, transparent); box-shadow: 0 0 18px 5px rgba(255, 170, 70, .75), 0 0 60px 18px rgba(255, 130, 40, .35); }
+  #splash .shot { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #splash .name { position: absolute; left: 0; right: 0; top: 77%; margin: 0; font-size: clamp(19px, 5.4vw, 32px); }
+  #splash.smash:not(.still) .name { clip-path: inset(50%); } /* название сложится из осколков */
+  #splash .low { position: absolute; left: 0; right: 0; bottom: calc(7% + env(safe-area-inset-bottom)); padding: 0 20px; transition: opacity .3s; }
+  .opening #top, .opening #bottom, .opening #shade { opacity: 0 !important; }
+  .opened #top, .opened #bottom, .opened #shade { transition: opacity .5s; }
+  #load { width: min(240px, 60%); height: 4px; margin: 0 auto; border-radius: 2px; background: #0b1328; box-shadow: 0 0 0 3px rgba(7, 13, 28, .6); overflow: hidden; }
   #load i { display: block; height: 100%; width: 100%; background: var(--gold); transform-origin: 0 0; transform: scaleX(0); transition: transform .25s; }
-  #oops { margin-top: 18px; color: var(--muted); }
+  #oops:not(:empty) { display: inline-block; max-width: 460px; margin-bottom: 18px; padding: 14px 18px; border-radius: 14px; background: rgba(7, 13, 28, .88); }
 
   dialog { width: min(560px, calc(100% - 24px)); max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); border: 2px solid var(--gold); border-radius: 18px; padding: 22px 20px 20px; background: linear-gradient(#121c3a, #0b1329); color: var(--text); overflow: auto; overscroll-behavior: contain; box-shadow: 0 20px 70px rgba(0, 0, 0, .7), inset 0 0 0 5px #0d1530, inset 0 0 0 6px rgba(201, 160, 90, .3); }
   dialog::backdrop { background: rgba(3, 6, 16, .55); }
@@ -247,13 +255,9 @@
 </div>
 
 <div id="splash">
-  <div class="frame"></div>
-  <div class="intro">
-    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" id="splashIcon" d=""/></svg>
-    <h1><span class="ribbon">Волшебные шахматы</span></h1>
-    <div id="load"><i></i></div>
-    <div id="oops"></div>
-  </div>
+  <div class="art"></div>
+  <h1 class="name"><span class="ribbon">Волшебные шахматы</span></h1>
+  <div class="low"><div id="oops"></div><div id="load"><i></i></div></div>
 </div>
 
 <script>
@@ -277,6 +281,18 @@
   // Игра (js/app.js) загружается следом и дописывает сюда busy, save и restore
   const magic = window.magic = { store, $, toast };
   magic.ready = new Promise((r) => { magic.opened = r; });
+
+  // ---------- заставка: при каждом запуске другая сцена, её картинка видна сразу, пока грузится зал. Движение — в js/intro.js ----------
+  magic.dress = (el, name, still) => {
+    const pic = (n, c) => `<img src="img/intro-${n}.webp" alt="" fetchpriority="high"${c ? ` class="${c}"` : ''}>`;
+    el.className = name + (still ? ' still' : '');
+    el.querySelector('.art').innerHTML = name === 'kings' ? ['l', 'r'].map((c) => `<div class="${c}">${pic('kings')}${pic('kings-lit', 'on')}</div>`).join('') + '<div class="seam"></div>' : name ? pic(name, 'poster') : '';
+  };
+  if (!window.appUpdated) {
+    const still = !!window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches, n = store.get('intro', 0) | 0; // без движения — только картинка; в темноте у факела смотреть не на что
+    const list = still ? ['kings', 'smash'] : (store.get('settings', 0) || {}).effects === 'off' ? ['kings', 'knight'] : ['smash', 'kings', 'knight'];
+    magic.intro = list[n % list.length]; magic.dress($('#splash'), magic.intro, still); store.set('intro', (n + 1) % 6);
+  } else $('#splash').querySelector('.name').style.visibility = $('#splash').querySelector('.low').style.visibility = 'hidden'; // после обновления — без заставки
 
   // ---------- что приложение сообщает обновлению ----------
   window.appBusy = window.appBusy || (() => !magic.busy || magic.busy());

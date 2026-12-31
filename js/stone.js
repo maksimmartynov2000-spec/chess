@@ -62,7 +62,7 @@ const SIDES = {
   b: { stone: 0x6a7f9c, deep: 0x0a0f1b, edge: 0xc4d4e8, gild: 0x9a5a26, raw: 0x5c6880, metal: .42, rough: .42, rim: 0xff7a2c, rimK: .5, env: 1.2 },
 };
 
-const NOISE = `
+export const NOISE = `
 #define GRAIN 3.2
 #define GRAIN_TONE .55
 #define GRAIN_BUMP 1.2
