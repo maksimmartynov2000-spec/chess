@@ -276,16 +276,22 @@ def chips():
     return [(np.array([.372 * np.cos(np.radians(a)), .372 * np.sin(np.radians(a)), TOP - z]), r) for a, r, z in ((205, .034, .012), (318, .026, .012), (95, .020, .062))]
 
 
+def cut():
+    """Тяжёлая модель, разрезанная на тело и правую руку: в игре королева бьёт наотмашь."""
+    H, B = need('high'), need('body'); k = float(H['k'])
+    return split_heavy(H, arm_mask(H, B, 'R', PID['sleeve'], (PID['skin'], PID['under'], PID['cuff']), k), [(*ball(fig(B['j_upperarm01.R'], k), .046), PID['sleeve'])])
+
+
 def solid():
     """Сплошной камень с выщербинами на кромке постамента."""
-    return stone_solid(need('high'), chips())
+    return split_solid(need('cut'), chips(), close=.006)
 
 
 def low():
     """Лёгкая модель: поверхность сплошного камня, упрощённая до бюджета, с развёрткой. Лицу, кистям и короне — больше треугольников и места на карте."""
-    B, S, k = need('body'), need('solid')['d'], float(need('high')['k'])
+    B, k = need('body'), float(need('high')['k'])
     g = Grid()
-    Vf, T = g.mesh(S)
+    Vf, T, nb, hid = split_mesh(need('solid'))
     V = fig(Vf, 1 / k)                                              # приметы тела заданы в размерах сборки
     top = float(B['j_headtop'][2])
     hands = (B['j_finger3-1.L'] + B['j_finger3-1.R']) / 2
@@ -298,14 +304,13 @@ def low():
     keep = np.clip(.10 - .08 * (V[:, 2] < TOP - .004) + .45 * face + .35 * lips + .8 * hand + .45 * crown_ + .6 * shoulder, 0, .9)
     front = smooth(V[:, 1], -.05, .05)
     dense = 1 + 1.6 * face + 2.2 * lips + 1.0 * hand + .3 * crown_ + .9 * front * smooth(V[:, 2], .93, 1.0) * smooth(1.32 - V[:, 2], 0, .04) - .35 * (V[:, 2] < TOP - .004) - .3 * (1 - front) * (V[:, 2] < 1.2)
-    log('поверхность камня: треугольников', len(T))
-    v, t, uv = decimate_uv(Vf, T, TRIS, keep, dense, keep_factor=.35)
-    return {'V': v, 'T': t, 'UV': uv}
+    v, t, uv = decimate_uv(Vf, T, TRIS, keep * (1 - hid), dense * (1 - .65 * hid), keep_factor=.35, overlap=True)
+    return {'V': v, 'T': t, 'UV': uv, 'mov': split_who(Vf, nb, v, t)}
 
 
 def gbuf():
     """Места точек карты на тяжёлой модели."""
-    return bake_places(need('low'), need('high'), need('solid')['d'], NMAP, PID, MISS)
+    return split_places(need('low'), need('cut'), need('solid'), NMAP, PID, MISS)
 
 
 def relief(P, pid, par, D, B):
@@ -386,13 +391,27 @@ def bake():
                      worn=[(pid == PID['dress']) & skirt, pid == PID['sleeve'], pid == PID['cloak']], face=(pid == PID['skin']) & (P[:, 2] > B['j_neck01'][2] + .03), blend=.013)
 
 
+def arm_weights(P, mov):
+    """Плечо у королевы поворачивается дважды: вокруг вертикали (взмах в сторону) и вокруг оси вбок (подъём); третий сустав — локоть. Накидка над рукой отчасти идёт за ней."""
+    B, k = need('body'), float(need('high')['k'])
+    C, E, W = (fig(B[f'j_{b}.R'], k) for b in ('upperarm01', 'lowerarm01', 'wrist'))
+    if not mov:
+        w = near_arm(P, C, E, .5)[:, 0]
+        return np.stack([.6 * w, w, 0 * w], 1)
+    return np.stack([np.ones(len(P)), np.ones(len(P)), smooth((P - E) @ unit(unit(W - E) + unit(E - C)), -.04, .04)], 1)
+
+
 def pack_():
     """Файлы для сайта: models/queen.bin с обломками и две карты."""
-    return write_statue(NAME, need('low'), need('bake'), need('solid')['d'], DMAP, SHARDS)
+    L, S, B, k = need('low'), need('solid'), need('body'), float(need('high')['k'])
+    C, E, W, K_ = (fig(B[f'j_{b}.R'], k) for b in ('upperarm01', 'lowerarm01', 'wrist', 'finger3-1'))
+    return write_statue(NAME, L, need('bake'), S['d'], DMAP, SHARDS, arm=robe_arm(
+        B, k, L, S, arm_weights, waist=(.42, .93), neck=(1.335, 1.40), nape=(0, .0, 1.375), eye=(.0155, .0105), brow=(1.55, .075), joints=[C, C, E], axes=[(0, 0, 1), (1, 0, 0), (0, 0, 1)],
+        tips=[(K_ + unit(K_ - W) * .04, .050), (W, .045)], shards=[SHARDS - 4, 4], tris=[2180, 420], more=[B['j_lowerarm01.L'], B['j_lowerarm01.R']]))
 
 
-MAKE = {'body': body, 'bodygrid': bodygrid, 'dress': dress, 'g1': g1, 'sleeves': sleeves, 'cloak': cloak, 'g3': g3, 'hair': hair, 'crown': crown, 'high': high, 'solid': solid, 'low': low, 'gbuf': gbuf, 'bake': bake, 'pack': pack_}
-DEPS = {'bodygrid': ['body'], 'dress': ['bodygrid'], 'g1': ['dress'], 'sleeves': ['g1'], 'hair': ['sleeves'], 'g3': ['hair'], 'cloak': ['g3'], 'crown': ['body'], 'high': ['cloak', 'crown'], 'solid': ['high'], 'low': ['solid'], 'gbuf': ['low'], 'bake': ['gbuf'], 'pack': ['bake']}
+MAKE = {'body': body, 'bodygrid': bodygrid, 'dress': dress, 'g1': g1, 'sleeves': sleeves, 'cloak': cloak, 'g3': g3, 'hair': hair, 'crown': crown, 'high': high, 'cut': cut, 'solid': solid, 'low': low, 'gbuf': gbuf, 'bake': bake, 'pack': pack_}
+DEPS = {'bodygrid': ['body'], 'dress': ['bodygrid'], 'g1': ['dress'], 'sleeves': ['g1'], 'hair': ['sleeves'], 'g3': ['hair'], 'cloak': ['g3'], 'crown': ['body'], 'high': ['cloak', 'crown'], 'cut': ['high'], 'solid': ['cut'], 'low': ['solid'], 'gbuf': ['low'], 'bake': ['gbuf'], 'pack': ['bake']}
 need = steps(NAME + ('' if FINE else '-draft'), MAKE, DEPS, FORCE, '--only' in sys.argv)
 
 

@@ -461,6 +461,32 @@ def groups():
     return G
 
 
+ARM_R = ('pauldron1R', 'pauldron2R', 'pauldron3R', 'armR', 'couterR', 'foreR', 'cuffR', 'fistR')       # что идёт за правой рукой; верхняя пластина наплечника остаётся на плече
+
+
+def halves(G):
+    """Те же части, разделённые на тело и правую руку с мечом: в игре рука поднимается и рубит. Номера частей общие, чего нет — None.
+    Поддоспешник режется трубкой вдоль руки: внутри неё он идёт за рукой, снаружи остаётся на теле."""
+    B = need('rider')
+    sh, el, wr = (B[f'j_{b}.R'].astype(F32) for b in ('upperarm01', 'lowerarm01', 'wrist'))
+    under = FR['under']
+
+    def tube_(p):
+        d = np.full(len(p), 9., F32)
+        for a, b in ((sh, el), (el, wr)):
+            e = b - a; t = np.clip(((p - a) @ e) / (e @ e), 0, 1)
+            d = np.minimum(d, np.linalg.norm(p - a - t[:, None] * e, axis=1))
+        return d - F32(.056)
+    out = {}
+    for k in ('body', 'arm'):
+        S = Shape().add(Fn(lambda p, sg=F32(1 if k == 'arm' else -1): np.maximum(under(p), sg * tube_(p)), under.lo, under.hi))
+        for name, prim, r in FR['plates']:
+            if (name in ARM_R) == (k == 'arm'):
+                S.add(prim, r)
+        out[k] = {n: S if n == 'armor' else p if (n == 'sword') == (k == 'arm') else None for n, p in G.items()}
+    return out
+
+
 def near(prim, lo, hi):
     """То же тело, но только из частей, которые достают до ящика lo…hi: так формулы считаются быстро."""
     if isinstance(prim, Placed):
@@ -490,7 +516,7 @@ def union(G, P, block=.07):
         idx = o[a:b]
         if ks[a] not in cache:
             lo = key[idx[0]] * block
-            cache[ks[a]] = [(i, q) for i, q in ((i, near(prim, lo - .004, lo + block + .004)) for i, prim in enumerate(G.values())) if q is not None]
+            cache[ks[a]] = [(i, q) for i, q in ((i, near(prim, lo - .004, lo + block + .004)) for i, prim in enumerate(G.values()) if prim is not None) if q is not None]
         for i, q in cache[ks[a]]:
             v = q(P[idx])
             m = v < d[idx]
@@ -554,30 +580,36 @@ def solid():
     g = Grid()
     G = groups()
     lo = g.lo + g.h / 2; hi = lo + (g.n - 1) * g.h
-    d = None
-    for i, (name, prim) in enumerate(G.items()):
-        f = field(prim, lo, hi, g.h)[:g.n[0], :g.n[1], :g.n[2]]
-        d = f if d is None else np.minimum(d, f)
-        log('  поле', name)
-    occ = g.filled(d < 0, close=.006)
-    for k, (c, r) in enumerate(chips()):
-        occ = g.chip(occ, c, r, seed=50 + k)
-    e = g.sdf(occ)
-    far = np.abs(e - d) > .004
-    S = np.where(far, e, d).astype(F32)
+    F = {}
+    for part, Gp in halves(G).items():                              # тело и рука порознь; вся фигура — их объединение
+        d = None
+        for name, prim in Gp.items():
+            if prim is not None:
+                f = field(prim, lo, hi, g.h)[:g.n[0], :g.n[1], :g.n[2]]
+                d = f if d is None else np.minimum(d, f)
+        F[part] = d
+        log('  поле', part)
+    F['d'] = np.minimum(F['body'], F['arm'])
+    out = {}
+    for part, d in F.items():
+        occ = g.filled(d < 0, close=.006)
+        for k, (c, r) in enumerate(chips() if part != 'arm' else ()):
+            occ = g.chip(occ, c, r, seed=50 + k)
+        e = g.sdf(occ)
+        far = np.abs(e - d) > .004
+        out[part] = np.where(far, e, d).astype(F32)
     I = np.nonzero(occ[:, :, int((TOP + .01 - g.lo[2]) / g.h):])
     r = np.hypot((I[0] + .5) * g.h + g.lo[0], (I[1] + .5) * g.h + g.lo[1])
     zt = (np.nonzero(occ.any((0, 1)))[0].max() + 1) * g.h + g.lo[2]
     log('сплошной камень: радиус', round(float(r.max()), 4), 'высота', round(float(zt), 4))
-    return {'d': S}
+    return out
 
 
 def low():
     """Лёгкая модель: поверхность сплошного камня, упрощённая до бюджета, с развёрткой. Треугольники — силуэту: голове и шее коня, ногам, шлему, мечу."""
-    B, S = need('rider'), need('solid')['d']
-    g = Grid()
+    B = need('rider')
     G = groups()
-    V, T = g.mesh(S)
+    V, T, nb, hid = split_mesh(need('solid'))
     J = HORSE.J
     pts = [(hs(HORSE.hd(.2, 0, -.03)), .17, .8)] + [(hs((J[a + s] + J[b + s]) / 2), .11, .55) for s in 'RL' for a, b in (('knee', 'fcor'), ('hock', 'hcor'), ('elbow', 'knee'))]
     pts += [((B['j_head'] + B['j_headtop']) / 2, .10, .7), (B['j_wrist.R'], .07, .5), (B['j_wrist.L'], .07, .3)]
@@ -603,20 +635,30 @@ def low():
     keep[on] = np.maximum(keep[on], .45 * (e_ < .012))
     keep = np.where((pid == names.index('rock')) | (V[:, 2] < TOP - .004), keep * .35, keep)
     dense = 1 + 1.2 * np.exp(-(np.linalg.norm(V - pts[0][0], axis=1) / .17) ** 2) + .8 * np.exp(-(np.linalg.norm(V - pts[-3][0], axis=1) / .12) ** 2) - .4 * (V[:, 2] < TOP - .004) - .3 * (pid == names.index('rock'))
-    log('поверхность камня: треугольников', len(T))
-    v, t, uv = decimate_uv(V, T, TRIS, np.clip(keep, 0, .9), dense, keep_factor=.35)
-    return {'V': v, 'T': t, 'UV': uv}
+    v, t, uv = decimate_uv(V, T, TRIS, np.clip(keep, 0, .9) * (1 - hid), dense * (1 - .65 * hid), keep_factor=.35, overlap=True)
+    return {'V': v, 'T': t, 'UV': uv, 'mov': split_who(V, nb, v, t)}
 
 
 def gbuf():
     """Для каждой точки карты — место на точной поверхности (по формулам), её нормаль и часть. Точка лёгкой модели сдвигается к формуле
     не дальше чем на REACH; не дошла (залитая щель, выщербина) — промах: нормаль сплошного камня, простой камень."""
-    L, S = need('low'), need('solid')['d']
-    g = Grid()
+    L, F = need('low'), need('solid')
     G = groups()
     tri, bar = raster(L['UV'], NMAP)
     mask = tri >= 0
     P0 = np.einsum('nk,nkj->nj', bar[mask], L['V'][L['T'][tri[mask]]])
+    on = L['mov'][tri[mask]]                                        # точки руки ищутся на руке, точки тела — на теле
+    out = [places(Gp, F[k], P0[on == (k == 'arm')], k) for k, Gp in halves(G).items()]
+    res = {}
+    for q in out[0]:
+        res[q] = np.zeros((len(P0),) + out[0][q].shape[1:], out[0][q].dtype)
+        res[q][~on], res[q][on] = out[0][q], out[1][q]
+    return {'mask': mask, **res}
+
+
+def places(G, S, P0, what):
+    """Места точек P0 на точной поверхности частей G; S — поле сплошного камня из этих частей."""
+    g = Grid(); union.cache = {}
     Ng = g.grad(S, P0, .004)
     P = P0.astype(F32).copy()
     REACH = .007
@@ -633,11 +675,12 @@ def gbuf():
     N = np.where(hit[:, None], N, Ng)
     P = np.where(hit[:, None], P, P0)
     names = list(G)
-    log('запекание по частям: точек карты, промахов, доля')
+    log('запекание по частям:', what, '— точек карты, промахов, доля')
+    union.cache = {}
     for i in list(np.unique(pid)) + [None]:
         m = pid == i if i is not None else np.ones(len(pid), bool)
         log(f'  {names[i] if i is not None else "всего":8s} {int(m.sum()):8d} {int((~hit[m]).sum()):7d} {float((~hit[m]).mean()):.4f}')
-    return {'mask': mask, 'P': P.astype(F32), 'N': N.astype(F32), 'pid': pid, 'hit': hit}
+    return {'P': P.astype(F32), 'N': N.astype(F32), 'pid': pid, 'hit': hit}
 
 
 def strands(P, chains, width=.011, twist=.6):
@@ -876,9 +919,48 @@ def bake():
     return {'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}
 
 
+def arm_weights(P, mov):
+    """Рука идёт за плечом, за налокотником — ещё и за локтем, меч с кулаком — ещё и за кистью: так клинок ложится вперёд, а не остаётся торчком. Тело стоит."""
+    B = need('rider')
+    C, E, W = (B[f'j_{b}.R'] for b in ('upperarm01', 'lowerarm01', 'wrist'))
+    f = unit(W - E)
+    return np.stack([np.ones(len(P)), smooth((P - E) @ unit(f + unit(E - C)), -.026, .026), smooth((P - W) @ f, -.006, .010) * (np.linalg.norm(P - C, axis=1) > .09)], 1) * mov
+
+
+# суставы: всадник поворачивается в седле, откидывается, шлем вбок и вверх, рука с мечом; последний — голова и шея коня вверх
+BONES = ['yaw', 'pitch', 'hy', 'hp', 'a0', 'a1', 'a2', 'n0']
+NECK0, NECK1 = np.array([.58, 0, 1.0]), np.array([.80, 0, 1.53])       # основание шеи и затылок, в осях коня
+
+
+def weights(P, k):
+    """Веса ожившей фигуры. Что чьё, решают сами части: торс всадника — над седлом, левая кисть лежит на холке и стоит, щит жёсткий (один вес на весь),
+    шлем с плюмажем — за головой; голова коня целиком, шея — всё сильнее от основания к затылку."""
+    G = GR['g']; names = list(G)
+    P = np.asarray(P, float); w = np.zeros((len(P), len(BONES))); w[:, 4:7] = arm_weights(P, bool(k))
+    if k:
+        w[:, :2] = 1; return w
+    pid = union(G, P)[1]; is_ = lambda *n: np.isin(pid, [names.index(x) for x in n])
+    w[is_('armor'), :2] = smooth(P[is_('armor'), 2], .995, 1.085)[:, None]; on = shield_prim(need('rider'))[0](P.astype(F32)) < .012; w[on | is_('shield'), :2] = .35; w[is_('helmet', 'plume'), :2] = 1
+    w[is_('helmet', 'plume'), 2:4] = 1
+    horse = is_('horse', 'mane', 'chanfron', 'cloth', 'strap'); was = horse.copy(); c = ((P[horse] - O3) @ RH3.T / SC); up = unit(NECK1 - NECK0)
+    H = Shape(exact=True); HORSE.head(H); d = H(c.astype(F32))
+    horse &= ~on; c = c[~on[was]]; d = d[~on[was]]
+    w[horse, 7] = np.maximum(smooth((c - NECK0) @ up, .10, .42), (1 - smooth(d, .006, .050)) * smooth(c[:, 2], .98, 1.06))
+    return w
+
+
+GR = {}
+
+
 def pack_():
     """Файлы для сайта: models/knight.bin с обломками и моделью для тени и две карты."""
-    return write_statue(NAME, need('low'), need('bake'), need('solid')['d'], DMAP, SHARDS)
+    L, S, B = need('low'), need('solid'), need('rider')
+    _, D = sword_prim(B); GR['g'] = groups(); hc = FR['hc']; W = B['j_spine03'] * [1, 1, 0] + [0, 0, 1.02]; N = hs(NECK0 + (NECK1 - NECK0) * .25)
+    eyes = [(hc + UP * .006 + LEFT * x + FWD * .070, .017) for x in (.022, -.022)] + [(e + unit(e - hs(HORSE.hd(.14, 0, .008))) * .026, .016) for e in (hs(HORSE.hd(.14, sg * .062, .008)) for sg in (-1, 1))]  # в прорези шлема; у коня — посередине бронзовой чашки, которая закрывает глаз
+    dust = [B['j_upperarm01.' + q] + UP * .06 for q in 'LR'] * 2 + [hc + UP * .09, hc + UP * .06 - FWD * .06] + [hs(NECK0 + (NECK1 - NECK0) * t - np.array([.10, 0, 0])) for t in (.5, .75, 1)] + [hs(HORSE.hd(.02, 0, .03))]
+    return write_statue(NAME, L, need('bake'), S['d'], DMAP, SHARDS, arm={'mov': L['mov'], 'S': [S['body'], S['arm']], 'shards': [SHARDS - 4, 4], 'tris': [2180, 420], 'weights': weights, 'names': BONES,
+                        'joints': [W, W, B['j_neck01'], B['j_neck01']] + [B[f'j_{b}.R'] for b in ('upperarm01', 'lowerarm01', 'wrist')] + [N], 'axes': [UP, -LEFT, UP, -LEFT] + [-LEFT] * 4,
+                        'tips': [(D['g0'] + D['a'] * D['L'] * s, .030) for s in (.75, .92, .58, .42, .26)], 'tipw': [1, 1, 0, 0, 1, 1, 1, 0], 'eyes': eyes, 'shed': dust})
 
 
 MAKE = {'rider': rider, 'armor': armor, 'solid': solid, 'low': low, 'gbuf': gbuf, 'bake': bake, 'pack': pack_}
