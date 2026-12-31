@@ -307,15 +307,9 @@ def chips():
     return c
 
 
-def side(H, m):
-    """Часть тяжёлой модели: треугольники m."""
-    return {**H, 'T': H['T'][m], 'pid': H['pid'][m]}
-
-
 def solid():
-    """Сплошной камень: d — вся фигура (по нему тени в складках), body и arm — тело и правая рука с булавой порознь, каждая замкнута."""
-    H = need('high'); g = Grid()
-    S = {'d': stone_solid(H, chips(), close=.0045)['d'], 'body': stone_solid(side(H, ~H['mov']), chips(), close=.0045)['d'], 'arm': stone_solid(side(H, H['mov']), close=.0045)['d']}
+    """Сплошной камень: вся фигура, тело и правая рука с булавой порознь."""
+    S = split_solid(need('high'), chips()); g = Grid()
     assert S['d'][:, :, int((HEIGHT + .008 - g.lo[2]) / g.h):].min() > 0, 'над шлемом столбик камня'
     return S
 
@@ -323,10 +317,7 @@ def solid():
 def low():
     """Лёгкая модель: поверхность сплошного камня, упрощённая до бюджета, с развёрткой. Треугольники — зубцам короны и карниза, наплечникам, кромке щита,
     булаве и рукавицам; место на карте — спине и верху (их видит игрок), постаменту — немного."""
-    S = need('solid'); g = Grid()
-    (V, T), (Va, Ta) = g.mesh(S['body']), g.mesh(S['arm'])
-    nb = len(V); V = np.concatenate([V, Va]); T = np.concatenate([T, Ta + nb])
-    hid = smooth(-g.at(S['d'], V), .006, .014)                       # спрятано под наплечником: видно, только пока рука поднята
+    V, T, nb, hid = split_mesh(need('solid'))
     x, y, z = V.T
     r = np.hypot(x, y)
     crown = smooth(z, CR_Z0 - .012, CR_Z0 + .01) * (np.hypot(x, y - H_C[1]) > CR_IN - .012)
@@ -345,29 +336,13 @@ def low():
     up = smooth(z, .60, .75)
     dense = np.where(ped, .40 * np.where(z < .003, .4, 1), 1 + .30 * back + .25 * up + .5 * helm_ + .4 * (crown > .5) + .3 * (sh & (w > 0)))
     keep, dense = keep * (1 - hid), dense * (1 - .65 * hid)
-    log('поверхность камня: треугольников', len(T), 'из них рука', len(Ta))
-    v_, t_, uv = decimate_uv(V, T, TRIS, keep, dense, keep_factor=.35)
-    from scipy.spatial import cKDTree
-    from scipy.sparse import coo_matrix
-    from scipy.sparse.csgraph import connected_components
-    c = connected_components(coo_matrix((np.ones(t_.size), (t_.ravel(), np.roll(t_, 1, 1).ravel())), shape=(len(v_), len(v_))), directed=False)[1]
-    a = cKDTree(V).query(v_, workers=3)[1] >= nb                    # чья это поверхность: решает большинство вершин связного куска
-    mov = (np.bincount(c, a) / np.bincount(c) > .5)[c][t_[:, 0]]
-    log('рука: треугольников', int(mov.sum()), 'кусков', len(np.unique(c)))
-    return {'V': v_, 'T': t_, 'UV': uv, 'mov': mov}
+    v_, t_, uv = decimate_uv(V, T, TRIS, keep, dense, keep_factor=.35, overlap=True)
+    return {'V': v_, 'T': t_, 'UV': uv, 'mov': split_who(V, nb, v_, t_)}
 
 
 def gbuf():
     """Места точек карты на тяжёлой модели."""
-    L, H, S = need('low'), need('high'), need('solid')
-    out = {}
-    for k, m, n in (('body', ~L['mov'], ~H['mov']), ('arm', L['mov'], H['mov'])):      # порознь: луч к руке не должен попасть в плечо под ней
-        G = bake_places({'V': L['V'], 'T': L['T'][m], 'UV': L['UV'][m]}, side(H, n), S[k], NMAP, PID, MISS)
-        for q in ('P', 'N', 'par', 'pid', 'hit'):
-            a = np.zeros(G['mask'].shape + G[q].shape[1:], G[q].dtype); a[G['mask']] = G[q]
-            out[q] = np.where(G['mask'].reshape(G['mask'].shape + (1,) * (a.ndim - 2)), a, out[q]) if q in out else a
-        out['mask'] = out['mask'] | G['mask'] if 'mask' in out else G['mask']
-    return {'mask': out['mask'], **{q: out[q][out['mask']] for q in ('P', 'N', 'par', 'pid', 'hit')}}
+    return split_places(need('low'), need('high'), need('solid'), NMAP, PID, MISS)
 
 
 # ---------- резьба ----------
@@ -588,17 +563,17 @@ def bake():
     return {'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}
 
 
-def arm_weights(P):
-    """Вес вершин руки: вся рука идёт за плечом, за налокотником — ещё и за локтем; на шаре налокотника переход плавный."""
+def arm_weights(P, mov):
+    """Вес вершин руки: вся рука идёт за плечом, за налокотником — ещё и за локтем; на шаре налокотника переход плавный. Тело стоит."""
     C, E, W, _ = ARM[1]
-    return np.stack([np.ones(len(P)), smooth((P - E) @ unit(unit(W - E) + unit(E - C)), -.045, .045)], 1)
+    return np.stack([np.ones(len(P)), smooth((P - E) @ unit(unit(W - E) + unit(E - C)), -.045, .045)], 1) * mov
 
 
 def pack_():
     """Файлы для сайта: models/rook.bin с обломками и моделью для тени и две карты."""
     L, S = need('low'), need('solid')
     return write_statue(NAME, L, need('bake'), S['d'], DMAP, SHARDS, shadow=SHADOW, arm={'mov': L['mov'], 'S': (S['body'], S['arm']), 'shards': 5, 'tris': 560,
-                        'weights': arm_weights, 'joints': ARM[1][:2], 'tip': (M_HEAD, M_R)})
+                        'weights': arm_weights, 'joints': ARM[1][:2], 'tips': [(M_HEAD, M_R)]})
 
 
 MAKE = {'parts': parts, 'high': high, 'solid': solid, 'low': low, 'gbuf': gbuf, 'bake': bake, 'pack': pack_}

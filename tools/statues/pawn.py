@@ -1,6 +1,6 @@
 """Пешка: пехотинец XIII–XIV века на посту. Шлем с полями, кольчужный капюшон с оплечьем, стёганка, щит на левой руке, правая ладонь на мече остриём вниз.
   python tools/statues/pawn.py --mpfb ПУТЬ/mpfb2/src/mpfb/data [шаг …]
-Шаги: body gambeson soft frames hard belt high solid low gbuf bake pack. Без шагов — всё по порядку; готовое берётся из .work/cache.
+Шаги: body gambeson soft frames hard belt high cut solid low gbuf bake pack. Без шагов — всё по порядку; готовое берётся из .work/cache.
 --draft — грубые оболочки для примерки, --show — снимки шага в .work/t, --only — не пересчитывать то, что от шага зависит, --look — только показать готовое."""
 import sys
 from pathlib import Path
@@ -470,9 +470,20 @@ def chips():
     return [(np.array([(PR + .002) * np.cos(np.radians(a)), (PR + .002) * np.sin(np.radians(a)), PTOP - z]), r) for a, r, z in ((150, .026, .010), (290, .021, .010), (40, .016, .048))]
 
 
+def cut():
+    """Тяжёлая модель, разрезанная на тело и правую руку с мечом: в игре рука поднимается и рубит. Рукав у плеча пустой — туда шар, чтобы под оплечьем не было дыры."""
+    from scipy.spatial import cKDTree
+    H, B = need('high'), need('body')
+    c = H['V'][H['T']].mean(1); pid = H['pid']
+    arm = (B['w_armR'] + B['w_handR'])[cKDTree(B['V']).query(c, workers=3)[1]] > .5
+    mov = (pid == PID['sword']) | ((pid == PID['sleeve']) & (c[:, 0] > 0)) | ((pid == PID['skin']) & arm)
+    v, t = sdf_mesh(lambda p: np.linalg.norm(p, axis=1) - .050, (-.06,) * 3, (.06,) * 3, HH)
+    return split_heavy(H, mov, [(v + B['j_upperarm01.R'], t, PID['sleeve'])])
+
+
 def solid():
-    """Сплошной камень: все части вместе, пустоты и узкие щели залиты."""
-    S = stone_solid(need('high'), chips(), close=.0045)
+    """Сплошной камень: вся фигура, тело и правая рука с мечом порознь; пустоты и узкие щели залиты."""
+    S = split_solid(need('cut'), chips())
     g = Grid()
     assert S['d'][:, :, int((HEIGHT + .008 - g.lo[2]) / g.h):].min() > 0, 'над шлемом столбик камня: сетка основы у рта не замкнута (см. shell)'
     return S
@@ -481,8 +492,8 @@ def solid():
 def low():
     """Лёгкая модель: поверхность сплошного камня, упрощённая до бюджета, с развёрткой. Треугольники — силуэту: шлем, плечи, щит, клинок, кисть;
     место на карте — лицу и переду; постаменту — немного, его низу и задней стороне — ещё меньше."""
-    S, Fr, M, B = need('solid')['d'], need('frames'), marks(), need('body')
-    V, T = Grid().mesh(S)
+    Fr, M, B = need('frames'), marks(), need('body')
+    V, T, nb, hid = split_mesh(need('solid'))
     z = V[:, 2]
     face = np.exp(-(np.linalg.norm((V - [0, M['hy1'] - .02, M['eye'] - .02]) / [.055, .05, .065], axis=1)) ** 2)
     hand = np.exp(-(np.linalg.norm((V - Fr['s_top']) / [.06, .06, .06], axis=1)) ** 2)
@@ -498,14 +509,13 @@ def low():
     keep = np.clip(.10 - .08 * ped + .55 * knee + .5 * face + .7 * hand + .5 * helm + .45 * blade + .45 * rim + .4 * shoulder, 0, .9)
     front = smooth(V[:, 1], -.05, .05)
     dense = np.where(ped, .42 * (.55 + .45 * front) * np.where(z < .003, .4, 1), 1 + 1.6 * face + .7 * hand + .25 * helm + .25 * (1 - front) + .3 * (sh & ~ped) + .5 * knee)      # спина — главный вид: ей места на карте больше, чем переду
-    log('поверхность камня: треугольников', len(T))
-    v, t, uv = decimate_uv(V, T, TRIS, keep, dense, keep_factor=.35)
-    return {'V': v, 'T': t, 'UV': uv}
+    v, t, uv = decimate_uv(V, T, TRIS, keep * (1 - hid), dense * (1 - .65 * hid), keep_factor=.35, overlap=True)
+    return {'V': v, 'T': t, 'UV': uv, 'mov': split_who(V, nb, v, t)}
 
 
 def gbuf():
     """Места точек карты на тяжёлой модели."""
-    return bake_places(need('low'), need('high'), need('solid')['d'], NMAP, PID, MISS)
+    return split_places(need('low'), need('cut'), need('solid'), NMAP, PID, MISS)
 
 
 def arm_coord(P, B):
@@ -660,13 +670,26 @@ def grow(P):
     return np.stack([P[:, 0] * k, P[:, 1] * k, PTOP + (P[:, 2] - PTOP) * k], 1)
 
 
+def arm_weights(P, mov):
+    """Рука идёт за плечом, ниже локтя — ещё и за локтем. Оплечье кольчуги на плече наполовину идёт за рукой, как наплечник: иначе рука прошла бы сквозь него."""
+    B, M = need('body'), marks()
+    C, E, W = (B[f'j_{b}.R'] for b in ('upperarm01', 'lowerarm01', 'wrist'))
+    if mov:
+        return np.stack([np.ones(len(P)), smooth((P - E) @ unit(unit(W - E) + unit(E - C)), -.028, .028)], 1)
+    w = .7 * smooth(P[:, 0], C[0] - .055, C[0] + .010) * smooth(P[:, 2] - mantle_hem(P[:, 0], P[:, 1], M), -.012, .004) * (1 - smooth(P[:, 2], C[2] + .035, C[2] + .055))       # поля шлема стоят
+    return np.stack([w, np.zeros(len(P))], 1)
+
+
 def pack_():
     """Файлы для сайта: models/pawn.bin с обломками и моделью для тени и две карты."""
-    return write_statue(NAME, need('low'), need('bake'), need('solid')['d'], DMAP, SHARDS, shadow=SHADOW, warp=grow)
+    L, S, B, Fr = need('low'), need('solid'), need('body'), need('frames')
+    at = lambda s: Fr['s_top'] + Fr['s_b'] * float(Fr['s_len']) * s
+    return write_statue(NAME, L, need('bake'), S['d'], DMAP, SHARDS, shadow=SHADOW, warp=grow, arm={'mov': L['mov'], 'S': (S['body'], S['arm']), 'shards': 4, 'tris': 380,
+                        'weights': arm_weights, 'joints': [B['j_upperarm01.R'], B['j_lowerarm01.R']], 'tips': [(at(s), .030) for s in (.78, .92, .62, .46, .30)]})
 
 
-MAKE = {'body': body, 'bodygrid': bodygrid, 'gambeson': gambeson, 'soft': soft, 'frames': frames, 'hard': hard, 'belt': belt, 'high': high, 'solid': solid, 'low': low, 'gbuf': gbuf, 'bake': bake, 'pack': pack_}
-DEPS = {'bodygrid': ['body'], 'gambeson': ['bodygrid'], 'soft': ['gambeson'], 'frames': ['body'], 'hard': ['frames'], 'belt': ['gambeson'], 'high': ['soft', 'hard', 'belt'], 'solid': ['high'], 'low': ['solid'],
+MAKE = {'body': body, 'bodygrid': bodygrid, 'gambeson': gambeson, 'soft': soft, 'frames': frames, 'hard': hard, 'belt': belt, 'high': high, 'cut': cut, 'solid': solid, 'low': low, 'gbuf': gbuf, 'bake': bake, 'pack': pack_}
+DEPS = {'bodygrid': ['body'], 'gambeson': ['bodygrid'], 'soft': ['gambeson'], 'frames': ['body'], 'hard': ['frames'], 'belt': ['gambeson'], 'high': ['soft', 'hard', 'belt'], 'cut': ['high'], 'solid': ['cut'], 'low': ['solid'],
         'gbuf': ['low'], 'bake': ['gbuf'], 'pack': ['bake']}
 need = steps(NAME + ('' if FINE else '-draft'), MAKE, DEPS, FORCE, '--only' in sys.argv)
 COL = np.array([(.62, .58, .54), (.45, .47, .52), (.50, .52, .58), (.47, .50, .57), (.5, .4, .3), (.40, .43, .5), (.5, .53, .6), (.52, .5, .46), (.6, .6, .65), (.5, .5, .55), (.36, .33, .3), (.4, .42, .46)])

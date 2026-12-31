@@ -1,7 +1,7 @@
 """Король: старый, прямой, тяжёлый. Меч остриём вниз, обе ладони на навершии; борода цельной массой, мантия с меховым воротником,
 корона с дугами и крестом. Тело из основы человека, ткань симуляцией, резьба в картах — тот же путь, что у королевы.
   python tools/statues/king.py --mpfb ПУТЬ/mpfb2/src/mpfb/data [шаг …]
-Шаги: body bodygrid dress g1 sleeves hair g3 cloak fur beard crown sword high solid low gbuf bake pack. Без шагов — всё по порядку; готовое берётся
+Шаги: body bodygrid dress g1 sleeves hair g3 cloak fur beard crown sword high cut solid low gbuf bake pack. Без шагов — всё по порядку; готовое берётся
 из .work/cache, названный шаг и всё, что от него зависит, считаются заново (называть самый ранний изменённый). Полная сборка — около 6,5 минуты.
 --draft — грубая ткань для примерки, --show — картинки шага в .work/t, --only — пересчитать только названные шаги."""
 import sys
@@ -589,9 +589,16 @@ def chips():
     return [(np.array([.372 * np.cos(np.radians(a)), .372 * np.sin(np.radians(a)), TOP - z]), r) for a, r, z in ((150, .030, .012), (285, .034, .012), (40, .022, .062))]
 
 
+def cut():
+    """Тяжёлая модель, разрезанная на тело и обе руки с мечом: в игре король поднимает меч двумя руками. Руки — одна подвижная часть: оси плеч и локтей у них общие."""
+    H, B = need('high'), need('body'); k = float(H['k'])
+    mov = arm_mask(H, B, 'LR', PID['sleeve'], (PID['skin'], PID['under'], PID['cuff']), k) | np.isin(H['pid'], (PID['hilt'], PID['blade']))
+    return split_heavy(H, mov, [(*ball(fig(B['j_upperarm01.' + s], k), .046), PID['sleeve']) for s in 'LR'])
+
+
 def solid():
     """Сплошной камень с выщербинами на кромке постамента."""
-    S = stone_solid(need('high'), chips())
+    S = split_solid(need('cut'), chips(), close=.006)
     g = Grid()
     assert S['d'][:, :, int((DESIGN + .012 - g.lo[2]) / g.h):].min() > 0, 'над крестом столбик камня: какая-то часть не замкнута'
     return S
@@ -599,9 +606,9 @@ def solid():
 
 def low():
     """Лёгкая модель: поверхность сплошного камня, упрощённая до бюджета, с развёрткой. Лицу, кистям с рукоятью, короне и кресту — больше треугольников и места на карте."""
-    B, S, k = need('body'), need('solid')['d'], float(need('high')['k'])
+    B, k = need('body'), float(need('high')['k'])
     g = Grid()
-    Vf, T = g.mesh(S)
+    Vf, T, nb, hid = split_mesh(need('solid'))
     V = fig(Vf, 1 / k)                                              # приметы тела заданы в размерах сборки
     top = float(B['j_headtop'][2])
     hands = (B['j_finger3-1.L'] + B['j_finger3-1.R']) / 2
@@ -615,14 +622,13 @@ def low():
     keep = np.clip(.10 - .08 * (V[:, 2] < TOP - .004) + .45 * face + .7 * hand + .40 * crown_ + .3 * cross + .5 * shoulder + .35 * blade, 0, .9)
     front = smooth(V[:, 1], -.05, .05)
     dense = 1 + 1.6 * face + 1.0 * hand + .3 * crown_ + .7 * front * smooth(V[:, 2], 1.08, 1.14) * smooth(top - .14 - V[:, 2], 0, .04) - .35 * (V[:, 2] < TOP - .004) - .3 * (1 - front) * (V[:, 2] < 1.25)
-    log('поверхность камня: треугольников', len(T))
-    v, t, uv = decimate_uv(Vf, T, TRIS, keep, dense, keep_factor=.35, overlap=True)
-    return {'V': v, 'T': t, 'UV': uv}
+    v, t, uv = decimate_uv(Vf, T, TRIS, keep * (1 - hid), dense * (1 - .65 * hid), keep_factor=.35, overlap=True)
+    return {'V': v, 'T': t, 'UV': uv, 'mov': split_who(Vf, nb, v, t)}
 
 
 def gbuf():
     """Места точек карты на тяжёлой модели."""
-    return bake_places(need('low'), need('high'), need('solid')['d'], NMAP, PID, MISS if FINE else (1, 1))      # в черновике решётки грубые, щелей больше
+    return split_places(need('low'), need('cut'), need('solid'), NMAP, PID, MISS if FINE else (1, 1))      # в черновике решётки грубые, щелей больше
 
 
 def relief(P, pid, par, D, B, Sw):
@@ -769,15 +775,31 @@ def grow(P):
     return np.stack([P[:, 0] * k, P[:, 1] * k, TOP + (P[:, 2] - TOP) * k], 1)
 
 
+def arm_weights(P, mov):
+    """Обе руки идут за плечами, предплечья — ещё и за локтями, меч — ещё и за кистями: оси общие, вбок. Мантия над руками отчасти идёт за ними."""
+    B, k = need('body'), float(need('high')['k'])
+    C, E, W = (fig((B[f'j_{b}.L'] * [-1, 1, 1] + B[f'j_{b}.R']) / 2, k) for b in ('upperarm01', 'lowerarm01', 'wrist'))
+    Q = np.asarray(P) * [1, 1, 1]; Q[:, 0] = np.abs(Q[:, 0])
+    if not mov:
+        return near_arm(Q, C, E, .5)
+    sw = np.abs(P[:, 0]) < .012 + .1 * (P[:, 2] < W[2] - .12)
+    sw = (sw & (P[:, 1] > W[1] - .02)) & (P[:, 2] < W[2] + .02)       # меч: от навершия вниз
+    return np.stack([np.ones(len(P)), np.maximum(smooth((Q - E) @ unit(unit(W - E) + unit(E - C)), -.04, .04), sw), sw * smooth(W[2] - .02 - P[:, 2], 0, .03)], 1)
+
+
 def pack_():
     """Файлы для сайта: models/king.bin с обломками и моделью для тени и две карты."""
-    return write_statue(NAME, need('low'), need('bake'), need('solid')['d'], DMAP, SHARDS, shadow=SHADOW, warp=grow)
+    L, S, B, k = need('low'), need('solid'), need('body'), float(need('high')['k'])
+    C, E = (fig((B[f'j_{b}.L'] * [-1, 1, 1] + B[f'j_{b}.R']) / 2 * [0, 1, 1], k) for b in ('upperarm01', 'lowerarm01'))
+    Sw = need('sword'); top, low_ = float(Sw['V'][:, 2].max()), float(Sw['V'][:, 2].min()); at = lambda s: fig([0, SWORD_Y, top + (low_ - top) * s], k)
+    return write_statue(NAME, L, need('bake'), S['d'], DMAP, SHARDS, shadow=SHADOW, warp=grow, arm={'mov': L['mov'], 'S': (S['body'], S['arm']), 'shards': 6, 'tris': 700, 'weights': arm_weights,
+                        'joints': [C, E, at(.03)], 'tips': [(at(s), .035) for s in (.78, .92, .64, .5, .36)]})
 
 
 MAKE = {'body': body, 'bodygrid': bodygrid, 'dress': dress, 'g1': g1, 'sleeves': sleeves, 'hair': hair, 'g3': g3, 'cloak': cloak, 'fur': fur, 'beard': beard, 'crown': crown, 'sword': sword,
-        'high': high, 'solid': solid, 'low': low, 'gbuf': gbuf, 'bake': bake, 'pack': pack_}
+        'high': high, 'cut': cut, 'solid': solid, 'low': low, 'gbuf': gbuf, 'bake': bake, 'pack': pack_}
 DEPS = {'bodygrid': ['body'], 'dress': ['bodygrid'], 'g1': ['dress'], 'sleeves': ['g1'], 'hair': ['sleeves'], 'g3': ['hair'], 'cloak': ['g3'], 'fur': ['cloak'], 'beard': ['sleeves'],
-        'crown': ['bodygrid'], 'sword': ['body'], 'high': ['cloak', 'fur', 'beard', 'crown', 'sword'], 'solid': ['high'], 'low': ['solid'], 'gbuf': ['low'], 'bake': ['gbuf'], 'pack': ['bake']}
+        'crown': ['bodygrid'], 'sword': ['body'], 'high': ['cloak', 'fur', 'beard', 'crown', 'sword'], 'cut': ['high'], 'solid': ['cut'], 'low': ['solid'], 'gbuf': ['low'], 'bake': ['gbuf'], 'pack': ['bake']}
 need = steps(NAME + ('' if FINE else '-draft'), MAKE, DEPS, FORCE, '--only' in sys.argv)
 
 COL = np.array([(.62, .6, .58), (.45, .5, .58), (.42, .47, .56), (.5, .46, .55), (.5, .42, .32), (.6, .5, .3), (.6, .5, .3), (.6, .5, .3), (.55, .5, .35), (.4, .42, .46), (.3, .3, .34), (.45, .5, .58),

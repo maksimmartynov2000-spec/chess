@@ -7,7 +7,7 @@ export const LETTER = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'quee
 // Формат .bin описан в tools/models/build.py и tools/statues/common.py: длина заголовка, JSON, дальше куски — места, развёртка, номера вершин.
 // look в заголовке — вид камня: нет — прежний (формулы), 2 — резной (статуи из tools/statues).
 // shadow в заголовке (может не быть) — грубая сетка только для теней: места и номера вершин, без развёртки
-// bend в заголовке (может не быть) — рука с оружием, которая поднимается и бьёт: веса вершин (плечо, локоть), суставы и середина оружия tip
+// bend в заголовке (может не быть) — рука с оружием, которая поднимается и бьёт: веса вершин (плечо, локоть, кисть), суставы, их оси и точки оружия tips
 function parse(buf) {
   const n = new DataView(buf).getUint32(0, true);
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
@@ -33,9 +33,9 @@ function parse(buf) {
   }
   const body = geo(head.body, head.body.c), b = head.bend; let bend = null;
   if (b) {
-    const w = (from, n) => new T.BufferAttribute(new Uint8Array(buf, base + b.at + from * 2, n * 2), 2, true);
+    const w = (from, n) => new T.BufferAttribute(new Uint8Array(buf, base + b.at + from * b.n, n * b.n), b.n, true), v3 = (q) => new T.Vector3(...q);
     body.setAttribute('bend', w(0, head.body.v)); shadow.setAttribute('bend', w(head.body.v, head.shadow.v));
-    bend = { C: new T.Vector3(...b.joints[0]), E: new T.Vector3(...b.joints[1]), tip: new T.Vector3(...b.tip), r: b.tip[3] };
+    bend = { J: b.joints.map(v3), A: b.axes.map(v3), tips: b.tips.map((q) => ({ at: v3(q.slice(0, 3)), r: q[3] })) };
   }
   return {
     height: head.height, radius: head.radius, look: head.look || 1, body, shadow, bend,
@@ -112,19 +112,22 @@ function stone2(side, normal, data) {
   const u = {
     tData: { value: data }, cStone: { value: new T.Color(c.stone) }, cDeep: { value: new T.Color(c.deep) }, cDust: { value: new T.Color(c.dust) }, cEdge: { value: new T.Color(c.edge) },
     cGild: { value: new T.Color(c.gild) }, cRim: { value: new T.Color(c.rim) }, uRim: { value: c.rimK }, uFire: shared.fire, uFireDir: shared.fireDir, uGlow: { value: 0 }, tGrain: shared.grain,
-    uBend: { value: new T.Vector2() }, uShoulder: { value: new T.Vector2() }, uElbow: { value: new T.Vector2() }, // рука с оружием: углы плеча и локтя, места суставов (y, z)
+    uBend: { value: new T.Vector3() }, uJoint: { value: [0, 1, 2].map(() => new T.Vector3()) }, uAxis: { value: [0, 1, 2].map(() => new T.Vector3(1, 0, 0)) }, // рука с оружием: углы плеча, локтя и кисти, места и оси суставов
   };
   m.userData.u = u;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-        varying vec3 vObj; varying float vTurn; attribute vec2 bend; uniform vec2 uBend, uShoulder, uElbow;
-        vec2 turn(vec2 p, vec2 c, float a) { float k = cos(a), s = sin(a); p -= c; return c + vec2(p.x * k - p.y * s, p.x * s + p.y * k); }`)
+        varying vec3 vObj; varying vec4 vTurn; attribute vec3 bend; uniform vec3 uBend, uJoint[3], uAxis[3];`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vObj = position; vec2 ba = uBend * bend; vTurn = ba.x + ba.y;
-        transformed.yz = turn(turn(transformed.yz, uElbow, ba.y), uShoulder, ba.x); // сначала локоть, потом плечо; ось — вбок`);
+        vObj = position; vTurn = vec4(0., 0., 0., 1.);
+        if (uBend != vec3(0.)) for (int i = 2; i >= 0; i--) { // сначала кисть, потом локоть, потом плечо; повороты копятся кватернионом
+          float a = uBend[i] * bend[i] * .5; vec4 q = vec4(uAxis[i] * sin(a), cos(a)); vec3 o = transformed - uJoint[i];
+          transformed = uJoint[i] + o + 2. * cross(q.xyz, cross(q.xyz, o) + q.w * o);
+          vTurn = vec4(q.w * vTurn.xyz + vTurn.w * q.xyz + cross(q.xyz, vTurn.xyz), q.w * vTurn.w - dot(q.xyz, vTurn.xyz));
+        }`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vObj; varying float vTurn; uniform sampler2D tData, tGrain; uniform vec3 cStone, cDeep, cDust, cEdge, cGild, cRim, uFireDir; uniform float uRim, uFire, uGlow;\n${NOISE}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vObj; varying vec4 vTurn; uniform sampler2D tData, tGrain; uniform vec3 cStone, cDeep, cDust, cEdge, cGild, cRim, uFireDir; uniform float uRim, uFire, uGlow;\n${NOISE}`)
       .replace('#include <color_fragment>', `
         vec3 dm = texture2D(tData, vNormalMapUv).rgb;
         float cav = dm.r, bronze = smoothstep(.16, .7, dm.g), bright = smoothstep(.86, .97, dm.g), edge = smoothstep(.57, .88, dm.b), pit = 1. - smoothstep(.18, .46, dm.b);
@@ -143,7 +146,7 @@ function stone2(side, normal, data) {
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(metalness, .62, bronze);')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         normal = normalize(normal + normalMatrix * gn * GRAIN_BUMP);
-        if (vTurn != 0.) { vec3 ax = normalize(normalMatrix * vec3(1., 0., 0.)); float tc = cos(vTurn); normal = normal * tc + cross(ax, normal) * sin(vTurn) + ax * dot(ax, normal) * (1. - tc); } // рисунок повёрнут вместе с рукой
+        if (dot(vTurn.xyz, vTurn.xyz) > 1e-8) { vec4 q = normalize(vTurn); q.xyz = normalize(normalMatrix * q.xyz) * length(q.xyz); normal += 2. * cross(q.xyz, cross(q.xyz, normal) + q.w * normal); } // рисунок повёрнут вместе с рукой
         vec3 wn = inverseTransformDirection(normal, viewMatrix);
         float dust = saturate(pit * .7 + saturate(wn.y) * .42 * (1. - edge) + (1. - cav) * .25) * (.55 + .45 * n2);
         st = mix(st, cDust * (.6 + .4 * cav), dust * .42);

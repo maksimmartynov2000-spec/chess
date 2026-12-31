@@ -1,6 +1,6 @@
 """Слон: старый епископ в митре, с посохом в правой руке и книгой у груди. Тело из основы человека, облачение — общие части, резьба в картах.
   python tools/statues/bishop.py --mpfb ПУТЬ/mpfb2/src/mpfb/data [шаг …]
-Шаги: body bodygrid dress g1 sleeves g3 cloak hard high solid low gbuf bake pack. Без шагов — всё по порядку; готовое берётся из .work/cache.
+Шаги: body bodygrid dress g1 sleeves g3 cloak hard high cut solid low gbuf bake pack. Без шагов — всё по порядку; готовое берётся из .work/cache.
 --draft — грубая ткань и решётки для примерки, --show — снимки шага в .work/t, --only — не пересчитывать то, что от шага зависит, --look — только показать."""
 import sys
 from pathlib import Path
@@ -443,16 +443,23 @@ def chips():
     return [(np.array([.372 * np.cos(np.radians(a)), .372 * np.sin(np.radians(a)), TOP - z]), r) for a, r, z in ((150, .030, .012), (262, .026, .014), (20, .020, .060))]
 
 
+def cut():
+    """Тяжёлая модель, разрезанная на тело и правую руку с посохом: в игре рука поднимает посох и бьёт его верхом."""
+    H, B = need('high'), need('body'); k = float(H['k'])
+    mov = arm_mask(H, B, 'R', PID['sleeve'], (PID['skin'], PID['under'], PID['cuff']), k) | np.isin(H['pid'], (PID['staff'], PID['crook']))
+    return split_heavy(H, mov, [(*ball(fig(B['j_upperarm01.R'], k), .046), PID['sleeve'])])
+
+
 def solid():
     """Сплошной камень с выщербинами на кромке постамента."""
-    return stone_solid(need('high'), chips())
+    return split_solid(need('cut'), chips(), close=.006)
 
 
 def low():
     """Лёгкая модель: поверхность сплошного камня, упрощённая до бюджета, с развёрткой. Лицу, кистям, митре и посоху — больше треугольников и места на карте."""
-    B, S, k = need('body'), need('solid')['d'], float(need('high')['k'])
+    B, k = need('body'), float(need('high')['k'])
     g = Grid()
-    Vf, T = g.mesh(S)
+    Vf, T, nb, hid = split_mesh(need('solid'))
     V = fig(Vf, 1 / k)                                              # приметы тела заданы в размерах сборки
     hv = B['V'][B['w_head'] > .5]; top = hv[:, 2].max()
     (xs, ys), e, zc = staff_place(B)
@@ -465,14 +472,13 @@ def low():
     bk = near(book_frame(B)[0], [.09, .06, .10])
     keep = np.clip(.10 - .08 * (V[:, 2] < TOP - .004) + .45 * face + .7 * hand + .4 * mit + .7 * crook + .45 * shaft + .3 * bk, 0, .9)
     dense = 1 + 1.6 * face + 1.0 * hand + .5 * mit + .4 * crook + .4 * bk - .35 * (V[:, 2] < TOP - .004)
-    log('поверхность камня: треугольников', len(T))
-    v, t, uv = decimate_uv(Vf, T, TRIS, keep, dense, keep_factor=.35)
-    return {'V': v, 'T': t, 'UV': uv}
+    v, t, uv = decimate_uv(Vf, T, TRIS, keep * (1 - hid), dense * (1 - .65 * hid), keep_factor=.35, overlap=True)
+    return {'V': v, 'T': t, 'UV': uv, 'mov': split_who(Vf, nb, v, t)}
 
 
 def gbuf():
     """Места точек карты на тяжёлой модели."""
-    return bake_places(need('low'), need('high'), need('solid')['d'], NMAP, PID, MISS)
+    return split_places(need('low'), need('cut'), need('solid'), NMAP, PID, MISS)
 
 
 def relief(P, pid, par, D, B):
@@ -556,15 +562,31 @@ def bake():
     return {'n': M['n'], 'd': d}
 
 
+def arm_weights(P, mov):
+    """Рука с рукавом идёт за плечом, предплечье — ещё и за локтем, посох с кистью — ещё и за кистью. Плащ над рукой отчасти идёт за ней: иначе рукав прошёл бы сквозь него."""
+    B, k = need('body'), float(need('high')['k'])
+    C, E, W = (fig(B[f'j_{b}.R'], k) for b in ('upperarm01', 'lowerarm01', 'wrist'))
+    if not mov:
+        return near_arm(P, C, E, .55)
+    f = unit(W - E); (xs, ys), _, _ = staff_place(B); s = fig([xs, ys, 1], k)
+    st = (np.hypot(P[:, 0] - s[0], P[:, 1] - s[1]) < RS * 1.6) | (P[:, 2] > C[2] + .10)      # древко и завиток
+    return np.stack([np.ones(len(P)), np.maximum(smooth((P - E) @ unit(f + unit(E - C)), -.03, .03), st), np.maximum(smooth((P - W) @ f, -.012, .012) * (P[:, 2] > W[2] - .06), st)], 1)
+
+
 def pack_():
     """Файлы для сайта: models/bishop.bin с обломками и тенью, две карты."""
-    return write_statue(NAME, need('low'), need('bake'), need('solid')['d'], DMAP, SHARDS, shadow=SHADOW)
+    L, S, B, k = need('low'), need('solid'), need('body'), float(need('high')['k'])
+    (xs, ys), e, zc = staff_place(B); c = np.array([xs, ys, zc])
+    tips = [(c + e * R0, .065), (c - [0, 0, .06], .035), (c - [0, 0, .16], .030), (c - [0, 0, .26], .030)]
+    return write_statue(NAME, L, need('bake'), S['d'], DMAP, SHARDS, shadow=SHADOW, arm={'mov': L['mov'], 'S': (S['body'], S['arm']), 'shards': 5, 'tris': 480, 'weights': arm_weights,
+                        'joints': [fig(B[f'j_{b}.R'], k) for b in ('upperarm01', 'lowerarm01')] + [fig([xs, ys, B['j_finger3-1.R'][2]], k)],
+                        'axes': [(1, 0, 0), (1, 0, 0), (.95, .3, 0)], 'tips': [(fig(q, k), r) for q, r in tips]})      # посох наклоняется чуть к середине: низ уходит наружу, мимо плаща
 
 
-MAKE = {'body': body, 'bodygrid': bodygrid, 'dress': dress, 'g1': g1, 'sleeves': sleeves, 'g3': g3, 'cloak': cloak, 'hard': hard, 'high': high, 'solid': solid, 'low': low,
+MAKE = {'body': body, 'bodygrid': bodygrid, 'dress': dress, 'g1': g1, 'sleeves': sleeves, 'g3': g3, 'cloak': cloak, 'hard': hard, 'high': high, 'cut': cut, 'solid': solid, 'low': low,
         'gbuf': gbuf, 'bake': bake, 'pack': pack_}
 DEPS = {'bodygrid': ['body'], 'dress': ['bodygrid'], 'g1': ['dress'], 'sleeves': ['g1'], 'g3': ['sleeves'], 'cloak': ['g3'], 'hard': ['body'], 'high': ['cloak', 'hard'],
-        'solid': ['high'], 'low': ['solid'], 'gbuf': ['low'], 'bake': ['gbuf'], 'pack': ['bake']}
+        'cut': ['high'], 'solid': ['cut'], 'low': ['solid'], 'gbuf': ['low'], 'bake': ['gbuf'], 'pack': ['bake']}
 need = steps(NAME + ('' if FINE else '-draft'), MAKE, DEPS, FORCE, '--only' in sys.argv)
 
 
