@@ -963,8 +963,7 @@ export class Stage {
       this.sharp = true; this.density(); this.step(0); this.last = 0; return;
     }
     this.raf = requestAnimationFrame((t) => this.loop(t));
-    if (!busy && raw_ < 30) return;        // живой фон — 30 кадров в секунду
-    if (this.eco && raw_ < 30) return;     // экономный режим — всегда 30
+    if (known && raw_ < 30 && (!busy || this.eco)) return; // живой фон и экономный режим — 30 кадров в секунду; первый кадр после остановки (known — нет) рисуем всегда, иначе last так и останется нулём и сцена замрёт
     if (this.sharp && (moving || !busy)) { this.sharp = false; this.frames = []; this.density(); }
     this.last = now;
     if (moving && known && raw_ < 1000 && !this.show) { this.pacing.push(raw_); if (this.pacing.length > 600) this.pacing.shift(); }
