@@ -51,12 +51,12 @@ function run(c, pv, n = 12) {
 // Чем хорош вариант pv для того, чей сейчас ход. base — чем для него кончилось бы дело без этого приёма (по фигурам). → { kind, v: сколько он выигрывает, hit: кто бьёт, prey: кого } или null. Фигуры — на клетках до первого хода варианта
 const LONG = new Set(['b', 'r', 'q']);
 function trick(c, pv, base = 0, wait = 4, other_ = []) { // wait — через сколько полуходов ещё считается «просто взять»: про свой ход говорим только о нём самом. other_ — его же взятия, если играть иначе
-  const a = find(c, pv[0]); if (!a) return null; const me = c.turn(), foe = other(me), R = run(c, pv), mid = pv.length > 6 ? run(c, pv, 6).end : R.end, net = R.end - base, keep = (v) => net >= v * .6;
+  const a = find(c, pv[0]); if (!a) return null; const me = c.turn(), foe = other(me), R = run(c, pv), top_ = pv.length > 6 ? Math.max(R.end, run(c, pv, 6).end) : R.end, net = R.end - base, keep = (v) => net >= v * .6;
   // просто взять: сразу или после промежуточного хода; из двух взятий называем то, что заметно дороже
   let got = null; for (const j of [0, 2, 4]) {
     const x = R.s[j]; if (j > wait || !x || !x.got || x.up) continue; let from = x.from; for (let i = j - 2; i >= 0; i -= 2) if (R.s[i].to === from) from = R.s[i].from;
     const was = c.get(from), prey = c.get(x.to); if (!was || was.color !== me || !prey || prey.color === me || prey.type !== x.got || R.s.slice(0, j).some((y) => y.to === x.to)) continue;
-    const v = hit(c, from, x.to); if (v < 80 || (got && v < got.v * 1.5) || other_.some((y) => y.got === x.got && y.to === x.to) || !(keep(v) || (!j && Math.max(R.end, mid) >= v * .6 && R.end >= v * .3 && net >= v * .6 - 200))) continue; // при лучшем ходе эту фигуру не взяли бы, и к концу варианта её не отыграть; 200 — на то, что варианты обрываются посреди игры
+    const v = hit(c, from, x.to); if (v < 80 || (got && v < got.v * 1.5) || other_.some((y) => y.got === x.got && y.to === x.to) || !(keep(v) || (!j && top_ >= v * .6 && R.end >= v * .3 && top_ - base >= v * .6 - 200))) continue; // при лучшем ходе эту фигуру не взяли бы, и к концу варианта её не отыграть; 200 — на то, что варианты обрываются посреди игры
     const one = all(c).find((m) => m.from === from && m.to === x.to);
     got = { kind: 'take', v, at: j, hit: { t: was.type, sq: from }, prey: [{ t: prey.type, sq: x.to }], free: play(c, one, () => !c.attackers(x.to, foe).length) };
   }
@@ -76,7 +76,7 @@ function trick(c, pv, base = 0, wait = 4, other_ = []) { // wait — через 
     if (!man.by.includes(a.to)) return null; const stuck = all(c).filter((x) => x.from === man.sq).every((x) => play(c, x, () => swap(c, x.to) - worth(x)) >= 80);
     return { kind: 'trap', v, hit: G, prey: [P(man)], stuck };
   });
-  const top = t && (!got || t.v > got.v) ? t : got, big = top && top.v >= 300; // фигуру отдают раньше, чем пешка дойдёт
+  const top = t && !(got && (got.v >= t.v || (!got.at && got.v >= 300))) ? t : got, big = top && top.v >= 300; // фигуру берут прямо сейчас — это и скажем, без вилок и пешек, которые будут потом
   const up = R.s.findIndex((x, i) => !(i % 2) && x.up === 'q'); // пешка проходит
   if (up >= 0 && net >= 300 && R.end >= 300 && (!up || !big)) { let at = R.s[up].from; for (let i = up - 2; i >= 0; i -= 2) if (R.s[i].to === at) at = R.s[i].from; const p = c.get(at); if (p && p.type === 'p' && p.color === me) return { kind: 'pass', v: net, hit: { t: 'p', sq: at }, prey: [], now: up === 0, to: R.s[up].to }; }
   return top;
@@ -184,9 +184,9 @@ function saidCalm(P, a) {
 const line_ = (l) => ({ cp: l.cp, pv: l.pv && l.pv.length ? l.pv : [l.uci] });
 const cut = (cp) => Math.max(-1000, Math.min(1000, cp));
 // Почему ход таков. line — вариант движка, pv[0] — сам ход, cp — оценка глазами того, кто ходит.
-// Без best — чем ход хорош (подсказка); сказать нечего — null. С best (лучший вариант из той же позиции) — чем он плох; не доказано — вид 'edge'. plain — без догадок, сразу 'edge'. prev — прошлый ход соперника, как в chess.history({ verbose: true }): взятие в ответ называется иначе.
+// Без best — чем ход хорош (подсказка); сказать нечего — null. С best (лучший вариант из той же позиции) — чем он плох; не доказано — вид 'edge'. plain — без догадок, сразу 'edge'; wait — 0: говорить только о первом же ответе соперника. prev — прошлый ход соперника, как в chess.history({ verbose: true }): взятие в ответ называется иначе.
 // → { kind, text, from: клетка того, о ком речь, by: клетка виновника, squares: что подсветить, on: 'before' | 'after' — на доске до хода или после него }
-export function why(fen, line, { best = null, prev = null, plain = false } = {}) {
+export function why(fen, line, { best = null, prev = null, plain = false, wait = 4 } = {}) {
   let P; try { P = new Chess(fen); } catch (e) { return null; } line = line_(line); const m = find(P, line.pv[0]); if (!m) return null;
   if (!best) { const own = line.cp > 9000 && saidMyMate(P, line, true); if (own) return own; const t = trick(P, line.pv, 0, 0); return t ? saidHint(t, prev) : saidCalm(P, m); }
   best = line_(best); const Q = new Chess(fen); Q._makeMove(m.m);
@@ -197,7 +197,7 @@ export function why(fen, line, { best = null, prev = null, plain = false } = {})
   const theirs = line.cp < -9000 ? saidMate(P, m, Q, line) : null, ours = best.cp > 9000 && line.cp < 9000 ? saidMyMate(P, best) : null;
   if (theirs && theirs.kind !== 'mateN') return theirs; if (ours && ours.kind !== 'missMateN') return ours;
   // фигуры: что отдали и что не взяли. Причина должна объяснять бо́льшую часть потери, а лучший ход — её избегать
-  const L = run(P, line.pv), B = run(P, best.pv), drop = cut(best.cp) - cut(line.cp), fits = (r) => r && r.v >= Math.min(drop * (r.at === 0 ? .22 : .3), 500), foe = trick(Q, line.pv.slice(1), worth(m) - B.end, 4, B.s.filter((_, i) => i % 2)), own = trick(P, best.pv, L.end, 0, L.s.filter((_, i) => !(i % 2)));
+  const L = run(P, line.pv), B = run(P, best.pv), drop = cut(best.cp) - cut(line.cp), fits = (r) => r && r.v >= Math.min(drop * (r.at === 0 ? .22 : .3), 500), foe = trick(Q, line.pv.slice(1), worth(m) - B.end, wait, B.s.filter((_, i) => i % 2)), own = trick(P, best.pv, L.end, 0, L.s.filter((_, i) => !(i % 2)));
   const l = fits(foe) && !(foe.kind === 'take' && foe.v < worth(m) + 80) && foe, o = fits(own) && !(m.got && own.prey.some((x) => x.sq === m.to)) && own; // размен поровну — не «отдали»; взяли ту же фигуру — не «не взяли»
   const top = l && (!o || l.v >= o.v) ? l : o, far = theirs || ours; if (far && (!top || top.v < 500)) return far; // дальний мат важнее мелочи, но потерянную ладью или ферзя понять проще
   if (top) return top === l ? saidLost(P, m, Q, l) : saidMissed(o, prev);
@@ -249,6 +249,7 @@ export async function review(engine, { moves, me = 'w', mode = 'bot', won, z }, 
     let top = null; for (const x of list.sort((a, b) => a.v - b.v)) {
       const act = x.w.by + x.w.from, c = new Chess(fens[i + 1]), y = find(c, act) || find(c, act + 'q'); if (!GRAB.has(x.w.kind) || (x.l.pv[1] || '').startsWith(act) || (!y && x.w.kind === 'open')) { top = x; break; } // вскрытый удар начинают другим ходом
       if (!y) continue; c._makeMove(y.m); const d = await think(c.fen(), { depth: 12, ms: 200 }); if (d.lines[0] && chance(A.cp) - chance(d.lines[0].cp) >= loss * .6) { top = x; break; }
+      const w = why(fens[i], x.l, { best: x.a, prev, wait: 0 }); if (w && w.kind !== 'edge') { top = { ...x, w }; break; } // не оно: что даёт первый же ответ
     }
     if (!top && list.length) { const { l, a } = list[0]; top = { l, a, w: why(fens[i], l, { best: a, plain: true }) }; }
     if (!top) return (deep[i] = null); return (deep[i] = { ply: i, side: step[i].side, uci: u, before: Math.round(chance(A.cp)), after: Math.round(chance(-Z.cp)), loss: Math.round(loss), why: top.w, line: top.l.pv, best: { uci: top.a.uci, line: top.a.pv, why: why(fens[i], top.a, { prev }) } });
