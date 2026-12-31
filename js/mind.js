@@ -151,7 +151,7 @@ export function decide(hero, skill, fen, lines, again = () => 0, rnd = Math.rand
   // know — одинокого короля и слабый теснит уверенно: этому учат на первых уроках, и партия не тянется без конца
   const top = lines[0].cp, eased = won ? .3 : Math.abs(top) > 500 ? .6 : 1, know = won ? Math.max(skill, 800) : skill, dim = fog(know) * (1 + 1.1 * late) * eased * (hero.end ? mix(men, [[1500, .5], [4500, 1.15]]) : 1) * (opening ? mix(skill, [[250, 1], [800, .6]]) : 1) * (hero.wise ? (opening ? .7 : 1.15) : 1), feel = sense(know) * (1 - .6 * late), taste_ = mix(skill, [[400, 95], [1400, 55], [2000, 26], [2400, 10]]) * eased;
   let last = null; if (old.length) { let f = -1, t = -1; for (let i = 0; i < 64; i++) { const was = old[0].b[i], now = desk.b[i], mine_ = (q) => q && q.c === desk.turn; if (mine_(was) && !mine_(now)) f = f < 0 || was.t === 'k' ? i : f; if (mine_(now) && !(mine_(was) && was.t === now.t)) t = t < 0 || now.t === 'k' ? i : t; } if (f >= 0 && t >= 0) last = [f, t]; }
-  const aim = won ? 0 : mix(skill, [[300, 85], [900, 60], [1400, 30], [1900, 10], [2200, 0]]) * eased; // чем слабее, тем больше ходит «по смыслу», а не по расчёту
+  const aim = won ? 0 : mix(skill, [[300, 85], [800, 60], [1100, 22], [1400, 0]]) * eased; // чем слабее, тем больше ходит «по смыслу», а не по расчёту
   let best = null; const view = [];
   for (const { l, r } of all) {
     const q = l.uci[4] && l.uci[4] !== 'q' && all.find((x) => x.l.uci === l.uci.slice(0, 4) + 'q'); if (q && q.l.cp > l.cp - 150) continue; // превращают в ферзя, если слабая фигура не нужна всерьёз

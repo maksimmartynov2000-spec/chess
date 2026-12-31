@@ -78,15 +78,17 @@ function result() {
 }
 const won = (r) => (r.win === null ? 'Ничья' : game.mode === 'friend' ? `Победили ${NAME[r.win].toLowerCase()}` : r.win === game.me ? 'Вы победили!' : `${bot().name} побеждает`);
 
+const low = () => (stage && Math.cos(stage.az) < 0 ? 'b' : 'w'); // чьи фигуры сейчас внизу экрана: вдвоём доска поворачивается, и подписи — вместе с ней
 function render() {
-  const friend = game.mode === 'friend', me = friend ? 'w' : game.me, foe = other(me), turn = chess.turn(), end = over();
+  const friend = game.mode === 'friend', me = friend ? low() : game.me, foe = other(me), turn = chess.turn(), end = over();
   $('#foeFace').className = 'face ' + foe; $('#foeFace').innerHTML = svg(friend ? 'king' : game.bot);
   $('#foeName').textContent = friend ? NAME[foe] : bot().name;
   $('#foeInfo').textContent = !friend && thinking && !end ? 'думает…' : friend ? (turn === foe && !end ? 'сейчас их ход' : 'ждут') : `${bot().title} · ${game.rate}`;
   const check = !end && chess.isCheck();
-  $('#status').textContent = end ? won(result()) : friend ? `Ход: ${NAME[turn].toLowerCase()}` + (check ? ' — шах!' : '') : turn === game.me ? (check ? 'Вам шах! Ваш ход' : 'Ваш ход') : `Ходит ${bot().name}`;
+  $('#status').textContent = end ? won(result()) : friend ? (check ? `Шах ${turn === 'w' ? 'белым' : 'чёрным'}! Их ход` : `Ход: ${NAME[turn].toLowerCase()}`) : turn === game.me ? (check ? 'Вам шах! Ваш ход' : 'Ваш ход') : `Ходит ${bot().name}`;
   const sum = material();
-  for (const [id, c] of [['#foeWon', foe], ['#myWon', me]]) { const t = taken(c), adv = (c === 'w' ? 1 : -1) * sum; $(id).className = 'won ' + t.foe; $(id).innerHTML = t.got.map((k, i) => `<s${k === t.got[i - 1] ? '' : ' class="g"'}>${svg(LETTER[k])}</s>`).join('') + (adv > 0 ? `<i>+${adv}</i>` : ''); }
+  if (!playing) for (const [id, c] of [['#foeWon', foe], ['#myWon', me]]) { // пока идёт показ, взятая фигура ещё на доске
+    const t = taken(c), adv = (c === 'w' ? 1 : -1) * sum; $(id).className = 'won ' + t.foe; $(id).innerHTML = t.got.map((k, i) => `<s${k === t.got[i - 1] ? '' : ' class="g"'}>${svg(LETTER[k])}</s>`).join('') + (adv > 0 ? `<i>+${adv}</i>` : ''); }
   const h = chess.history({ verbose: true }); let s = '';
   for (let i = 0; i < h.length; i += 2) s += `<span>${i / 2 + 1}.&nbsp;<b${i === h.length - 1 ? ' class="now"' : ''}>${ruSan(h[i])}</b>${h[i + 1] ? ` <b${i + 1 === h.length - 1 ? ' class="now"' : ''}>${ruSan(h[i + 1])}</b>` : ''}</span> `;
   $('#moves').innerHTML = s.trim();
@@ -98,16 +100,17 @@ function render() {
 // Вид на доску: свой человек настраивает пальцами, игра его помнит (eye — поворот от своего места, наклон, приближение); кнопка возвращает обычный
 let eye = store.get('view', null); if (!eye || ![eye.az, eye.pol, eye.zoom].every(Number.isFinite)) eye = null;
 const seat = (white) => (white ? 0 : Math.PI) + (eye ? eye.az : 0);
+const home = () => (game.mode === 'bot' ? (game.me === 'w' ? 0 : Math.PI) : set.spin === 'on' && !over() ? (chess.turn() === 'w' ? 0 : Math.PI) : Math.round(stage.az / Math.PI) * Math.PI); // обычное место: свои фигуры всегда снизу, как бы ни закрутили доску
 const viewName = (home) => { $('#viewTxt').textContent = home ? 'Вид сверху' : 'Обычный вид'; };
 function keepView() {
   const v = stage.view(); eye = stage.isHome ? null : { az: v.az - Math.round(v.az / Math.PI) * Math.PI, pol: v.pol, zoom: v.zoom };
-  store.set('view', eye); store.set('top', false); viewName(stage.isHome);
+  store.set('view', eye); store.set('top', false); viewName(stage.isHome); if (game.mode === 'friend') render();
 }
 function marks() {
   if (!stage) return;
   const l = [], h = chess.history({ verbose: true }), last = h[h.length - 1];
   if (last) l.push(['last', last.from], ['last', last.to]);
-  if (chess.isCheck() && !playing) { const k = chess.board().flat().find((p) => p && p.type === 'k' && p.color === chess.turn()); if (k) l.push(['check', k.square]); }
+  if (chess.isCheck() && !playing) { const k = chess.board().flat().find((p) => p && p.type === 'k' && p.color === chess.turn()); if (k) l.push(['check', k.square], ['alarm', k.square]); }
   if (sel) { l.push(['sel', sel]); const seen = new Set(), k = myTurn() ? '' : '2'; for (const m of legal(sel)) if (!seen.has(m.to)) { seen.add(m.to); l.push([(m.captured ? 'hit' : 'dot') + k, m.to]); } }
   if (tip.uci && tip.f === chess.fen() && !playing) l.push(['best', sel === tip.uci.slice(0, 2) ? tip.uci.slice(2, 4) : tip.uci.slice(0, 2)]); // подсказка: сначала фигура, коснулись её — клетка
   stage.setMarks(l);
@@ -194,7 +197,7 @@ function askPromo(c) {
     const d = $('#dlgPromo'); let got = null;
     $('#promo').innerHTML = ['q', 'n', 'r', 'b'].map((k) => `<button type="button" data-k="${k}" aria-label="${{ q: 'Ферзь', n: 'Конь', r: 'Ладья', b: 'Слон' }[k]}">${svg(LETTER[k])}</button>`).join('');
     $('#promo').onclick = (e) => { const b = e.target.closest('[data-k]'); if (b) { got = b.dataset.k; d.close(); } };
-    d.addEventListener('close', () => res(got), { once: true }); d.showModal();
+    d.addEventListener('close', () => res(got), { once: true }); open_('#dlgPromo');
   });
 }
 
@@ -230,7 +233,7 @@ async function go(uci, gift = false) {
   if (over()) { if (next) next.catch(() => {}); if (stage) await stage.calm(); if (g === gen) finish(); return; }
   if (c) c.say(); say(...remark(m, byBot, !!c, gift));
   render(); if (later && stage) useLater();
-  if (game.mode === 'friend' && set.spin === 'on' && stage) stage.look({ az: seat(chess.turn() === 'w'), zoom: eye ? eye.zoom : 1, sec: .9 });
+  if (game.mode === 'friend' && set.spin === 'on' && stage) stage.look({ az: seat(chess.turn() === 'w'), zoom: eye ? eye.zoom : 1, sec: .9 }).then(() => { if (g === gen) render(); });
   if (next) answer(next, g);
 }
 function nextBot() {
@@ -256,16 +259,18 @@ async function answer(next, g) {
 }
 function wakeBot() { const n = nextBot(); if (n) answer(n, gen); }
 
-const canUndo = () => { const n = game.moves.length; return game.mode === 'friend' ? n > 0 : n > (game.me === 'w' ? 0 : 1); };
+const canUndo = () => { const n = game.moves.length; if (game.over) return true; return game.mode === 'friend' ? n > 0 : n > (game.me === 'w' ? 0 : 1); };
 function reset() { gen++; playing = thinking = false; sel = null; engine.stop(); if (stage) stage.select(null); }
 function undo() {
   if (!canUndo()) return;
-  reset(); game.over = null; if (game.mode === 'bot') game.u = true;
-  do { chess.undo(); game.moves.pop(); } while (game.mode === 'bot' && chess.turn() !== game.me);
+  const gave = !!game.over; reset(); game.over = null; if (game.mode === 'bot') game.u = true;
+  // сдачу и ничью отменяем саму, ходы остаются
+  if (!gave) do { chess.undo(); game.moves.pop(); } while (game.mode === 'bot' && chess.turn() !== game.me);
   save(); sound.play('step', 'r');
   if (stage) stage.setPosition(boardMap(), set.effects === 'off');
   render();
-  if (game.mode === 'friend' && set.spin === 'on' && stage) stage.look({ az: seat(chess.turn() === 'w'), zoom: eye ? eye.zoom : 1, sec: .9 });
+  if (game.mode === 'friend' && set.spin === 'on' && stage) stage.look({ az: seat(chess.turn() === 'w'), zoom: eye ? eye.zoom : 1, sec: .9 }).then(render);
+  if (gave) wakeBot(); // сдались, пока соперник думал, — пусть додумает
 }
 
 function newGame(mode, id, side, rate = 0) {
@@ -294,12 +299,13 @@ async function finish() {
   await figs.shut; if (g === gen) showEnd();
 }
 // ---------- подсказка и ничья ----------
+// tip.line — вариант движка. Словами, почему ход хорош, пока не говорим: причину будет считать одна функция на двоих — подсказку и разбор партий (docs/razbor.md), из f и line
 async function hint() {
   if (over() || playing || thinking) { toast(over() ? 'Партия окончена.' : 'Подсказка будет, когда ваш ход.'); return; }
   const f = chess.fen(), g = gen; if (tip.f === f && tip.uci) { choose(tip.uci.slice(0, 2)); return; } // вторая подсказка подряд — сразу куда
-  let r = null; try { r = await engine.think(f, { depth: 14, ms: 1500 }); } catch (e) { r = null; } if (g !== gen || chess.fen() !== f) return;
+  toast('Смотрю на доску…', 1600); let r = null; try { r = await engine.think(f, { depth: 14, ms: 1500 }); } catch (e) { r = null; } if (g !== gen || chess.fen() !== f) return;
   if (!r || !r.best) { toast('Подсказка не получилась. Попробуйте ещё раз.'); return; }
-  tip = { f, uci: r.best }; game.s = (game.s || 0) + 1; save(); choose(null); sound.play('tap'); toast('Походите этой фигурой. Коснитесь её — увидите куда.', 4000);
+  tip = { f, uci: r.best, line: r.lines[0] || null }; game.s = (game.s || 0) + 1; save(); choose(null); sound.play('tap'); toast('Походите этой фигурой. Коснитесь её — увидите куда.', 4000);
 }
 let peace = { id: '', n: 0 }; // в какой партии и на каком полуходе уже просили ничью
 async function offer() {
@@ -321,14 +327,22 @@ function rateLine() { // что стало с рейтингом после эт
 function showEnd() {
   const r = result(), quick = chess.isCheckmate() && game.moves.length <= 40, last = game.mode === 'bot' ? line(r.win === null ? 'draw' : r.win === game.me ? (quick ? 'stung' : 'end') : quick ? 'swift' : 'win', true) : ''; $('#hEnd').textContent = won(r);
   const say_ = game.mode === 'bot' ? ` ${bot().name}: «${last}»` : '';
-  $('#endText').textContent = r.why + say_; $('#endRate').innerHTML = rateLine(); open_('#dlgEnd');
+  const was = shelves.past(shelves.on).p.find((x) => x.i === game.id), kept = was && was.r !== (r.win || '') ? ' В счёте остался прежний итог этой партии.' : ''; // закончилась, отменили и доиграли иначе
+  $('#endText').textContent = r.why + say_ + kept; $('#endRate').innerHTML = rateLine(); open_('#dlgEnd'); endGen = gen;
 }
+let endGen = -1;
 
 // ---------- окна ----------
-const open_ = (id) => { const d = $(id); if (!d.open) d.showModal(); };
+// Доска отвечает, когда палец поднят, а браузер следом шлёт click в ту же точку. Окно, которое за это мгновение открылось, такой click закрыл бы или нажал бы в нём кнопку.
+// Поэтому в окне считается только нажатие, начатое после его открытия; а если окно открыла доска — не раньше чем через треть секунды: второй удар двойного касания тоже не для него
+let press = { t: 0, up: 0, board: false, out: false }, opened = 0;
+addEventListener('pointerdown', (e) => { press = { t: performance.now(), up: 0, board: e.target.id === 'hall', out: e.target.nodeName === 'DIALOG' }; }, true);
+addEventListener('pointerup', () => { press.up = performance.now(); }, true);
+addEventListener('click', (e) => { if (e.detail && press.t < opened && performance.now() - press.up < 700) { e.stopPropagation(); e.preventDefault(); } }, true); // detail 0 — с клавиатуры; давно не касались — нажал голосовой помощник
+const open_ = (id) => { const d = $(id); if (!d.open) { const now = performance.now(); opened = now + (press.board && (!press.up || now - press.up < 400) ? 350 : 0); d.showModal(); } };
 document.querySelectorAll('dialog').forEach((d) => {
   d.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => d.close()));
-  d.addEventListener('click', (e) => { if (e.target === d) { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } });
+  d.addEventListener('click', (e) => { if (e.target === d && press.out) { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } });
 });
 const seg = (box, v, cb) => { box.querySelectorAll('button').forEach((b) => { b.setAttribute('aria-pressed', String(b.dataset.v === v)); if (cb) b.onclick = () => { seg(box, b.dataset.v); cb(b.dataset.v); }; }); };
 
@@ -336,9 +350,10 @@ const seg = (box, v, cb) => { box.querySelectorAll('button').forEach((b) => { b.
 let pick = { mode: 'bot', bot: 'fitil', side: 'w', ...store.get('pick', {}) }; pick.bot = botById(pick.bot).id;
 if (!okRate(pick.rate)) { pick.rate = store.get('pick', null) ? botById(pick.bot).rate : 600; pick.auto = !store.get('pick', null); }
 let asked = false; // окно новой партии уже показывали
+const LEVEL = [[600, 'новичок'], [1050, 'любитель'], [1500, 'крепкий любитель'], [1950, 'сильный'], [9999, 'мастер']]; // число ничего не говорит тому, кто не играл на рейтинг
 function drawFoe(score, slide) { // кто выбран: карточка, лента и ползунок показывают одно и то же
-  const b = botById(pick.bot), c = $('#foeCard'), s = score[b.id]; $('#rate').value = pick.rate; $('#rate').setAttribute('aria-valuetext', `${pick.rate}, ${b.name}`);
-  c.querySelector('.face').innerHTML = svg(b.id); c.querySelector('b').textContent = b.name; c.querySelector('em').textContent = b.title; c.querySelector('strong').textContent = pick.rate;
+  const b = botById(pick.bot), c = $('#foeCard'), s = score[b.id]; $('#rate').value = pick.rate; $('#rate').setAttribute('aria-valuetext', `${pick.rate}, ${LEVEL.find((x) => pick.rate <= x[0])[1]}, ${b.name}`);
+  c.querySelector('.face').innerHTML = svg(b.id); c.querySelector('b').textContent = b.name; c.querySelector('em').textContent = b.title; c.querySelector('strong').innerHTML = `${pick.rate}<i>${LEVEL.find((x) => pick.rate <= x[0])[1]}</i>`;
   c.querySelector('p').textContent = b.about + (s ? ` Счёт ${s[0]} : ${s[2]}${s[1] ? `, ничьих ${s[1]}` : ''}.` : '');
   $('#foes').querySelectorAll('button').forEach((x) => { const on = x.dataset.id === b.id; x.setAttribute('aria-pressed', String(on)); if (on) $('#foes').scrollTo({ left: x.offsetLeft - ($('#foes').clientWidth - x.clientWidth) / 2, behavior: slide ? 'smooth' : 'auto' }); });
   $('#fit').setAttribute('aria-pressed', String(!!pick.auto));
@@ -355,7 +370,8 @@ function openNew() {
   const mode = (v) => { pick.mode = v; $('#botBox').classList.toggle('hid', v === 'friend'); $('#sideBox').classList.toggle('hid', v === 'friend'); $('#pairBox').classList.toggle('hid', v !== 'friend'); if (v !== 'friend') drawFoe(score); };
   seg($('#mode'), pick.mode, mode); seg($('#side'), pick.side, (v) => { pick.side = v; }); open_('#dlgNew'); mode(pick.mode); $('#dlgNew').scrollTop = 0;
 }
-$('#start').onclick = () => { sound.unlock(); $('#dlgNew').close(); store.set('pick', pick); newGame(pick.mode, pick.bot, pick.side, pick.rate); };
+let began = false; $('#dlgNew').addEventListener('close', () => { if (!began && !game.moves.length && !game.over) newGame(pick.mode, pick.bot, pick.side, pick.rate); began = false; }); // закрыли крестиком, а партии ещё нет — за доской тот, кого видели в окне
+$('#start').onclick = () => { began = true; sound.unlock(); $('#dlgNew').close(); store.set('pick', pick); newGame(pick.mode, pick.bot, pick.side, pick.rate); };
 $('#menu').onclick = () => {
   $('#resign').parentNode.classList.toggle('hid', over() || !game.moves.length); $('#openMoves').disabled = !game.moves.length; open_('#dlgMenu');
 };
@@ -366,16 +382,18 @@ $('#openMoves').onclick = () => {
   leave(); open_('#dlgMoves'); $('#dlgMoves').scrollTop = 1e6; // последние ходы — сразу перед глазами
 };
 $('#toNew').onclick = () => { leave(); openNew(); };
-$('#resign').onclick = () => {
-  leave(); if (over()) return;
+$('#resign').onclick = () => { leave(); if (!over()) open_('#dlgQuit'); };
+$('#quit').onclick = () => {
+  $('#dlgQuit').close(); if (over()) return;
   const who = mine(); reset(); if (stage) stage.setPosition(boardMap(), true); game.over = who; save(); finish();
 };
+$('#dlgEnd').addEventListener('close', () => { if (endGen === gen && over() && stage) stage.setPosition(boardMap(), true); }); // gen — та же ли партия: событие close приходит не сразу // осмотреть доску: разбитый король снова стоит на своей клетке, позиция целая
 $('#again').onclick = () => { $('#dlgEnd').close(); newGame(game.mode, game.bot, pick.side === 'r' ? 'r' : other(game.me), game.rate); };
 $('#other').onclick = () => { $('#dlgEnd').close(); openNew(); };
 $('#undo').onclick = () => { sound.unlock(); undo(); };
 $('#view').onclick = () => {
   leave(); if (!stage) return; const top = stage.isHome; eye = null; store.set('view', null); store.set('top', top); viewName(!top);
-  stage.look({ top, az: Math.round(stage.az / Math.PI) * Math.PI, zoom: 1, sec: .9 }).then(render);
+  stage.look({ top, az: home(), zoom: 1, sec: .9 }).then(render);
 };
 $('#turn').onclick = () => { leave(); if (stage) stage.look({ az: Math.round(stage.az / Math.PI) * Math.PI + Math.PI + (eye ? eye.az : 0), sec: 1.0 }); };
 $('#openSet').onclick = () => {

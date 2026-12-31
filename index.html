@@ -137,7 +137,7 @@
   #foes .face { width: 54px; height: 54px; margin: 0 auto 4px; font-size: 30px; opacity: .72; } #foes button[aria-pressed="true"] { color: var(--gold2); } #foes button[aria-pressed="true"] .face { opacity: 1; box-shadow: 0 0 0 3px #0d1530, 0 0 0 5px var(--gold); }
   #foeCard { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 14px; align-items: center; min-height: 172px; align-content: center; background: var(--card2); border-radius: 14px; padding: 12px 14px; }
   #foeCard .face { width: 58px; height: 58px; font-size: 34px; } #foeCard b { display: block; font: 600 22px/1.2 var(--serif); } #foeCard em { font: normal 16px/1.3 var(--sans); color: var(--gold2); }
-  #foeCard strong { font: 600 28px/1 var(--serif); color: var(--gold2); } #foeCard p { grid-column: 1 / -1; margin: 6px 0 0; font-size: 17px; line-height: 1.4; color: var(--text); }
+  #foeCard strong { font: 600 28px/1 var(--serif); color: var(--gold2); text-align: right; } #foeCard strong i { display: block; margin-top: 5px; max-width: 86px; font: normal 15px/1.2 var(--sans); color: var(--muted); } #foeCard p { grid-column: 1 / -1; margin: 6px 0 0; font-size: 17px; line-height: 1.4; color: var(--text); }
   #rateBox { display: flex; align-items: center; gap: 14px; margin: 8px 0 0; font-size: 17px; color: var(--muted); }
   #rate { flex: 1; min-width: 0; height: 48px; margin: 0; padding: 0; border: 0; background: none; -webkit-appearance: none; appearance: none; touch-action: pan-y; }
   #rate::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, #3a4a86, var(--gold)); } #rate::-moz-range-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, #3a4a86, var(--gold)); }
@@ -226,7 +226,7 @@
   <div id="botBox">
     <div id="foes" role="group" aria-label="Соперники, от слабого к сильному"></div>
     <div id="foeCard" aria-live="polite"><span class="face b"></span><div><b></b><em></em></div><strong></strong><p></p></div>
-    <label id="rateBox"><span>Сила</span><input type="range" id="rate" min="400" max="2400" step="50"></label>
+    <label id="rateBox"><span>Сила</span><input type="range" id="rate" aria-label="Сила" min="400" max="2400" step="50"></label>
     <div id="fitBox"><p></p><button type="button" class="chip" id="fit">Подобрать</button></div>
   </div>
   <div id="sideBox"><h3>За кого играете</h3>
@@ -247,6 +247,14 @@
     <button type="button" id="openMoves"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.500 6h.01M4.500 12h.01M4.500 18h.01"/></svg><span>Все ходы</span></button>
   </div>
   <div class="apart pair"><button type="button" class="btn sec" id="draw">Предложить ничью</button><button type="button" class="btn sec" id="resign">Сдаться</button></div>
+</dialog>
+
+<dialog id="dlgQuit" aria-labelledby="hQuit">
+  <div class="head"><h2 id="hQuit" tabindex="-1" autofocus>Сдаться?</h2>
+  <button type="button" class="icon x" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <p>Партия закончится, победа достанется сопернику.</p>
+  <button type="button" class="btn" data-close>Играть дальше</button>
+  <button type="button" class="btn sec" id="quit">Сдаюсь</button>
 </dialog>
 
 <dialog id="dlgDraw" aria-labelledby="hDraw">
@@ -359,7 +367,7 @@
   const $ = (s) => document.querySelector(s);
   let toastTm = 0;
   function toast(text, ms) {
-    const el = $('#say'); el.textContent = text; el.style.top = $('#top').getBoundingClientRect().bottom + 10 + 'px';
+    const el = $('#say'); el.textContent = text; el.style.top = Math.max($('#top').getBoundingClientRect().bottom, $('#foeWon').getBoundingClientRect().bottom) + 10 + 'px';
     el.classList.add('on'); clearTimeout(toastTm); toastTm = setTimeout(() => el.classList.remove('on'), ms || 2600);
   }
   // Игра (js/app.js) загружается следом и дописывает сюда busy, save и restore

@@ -130,18 +130,27 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       const drag = async (a, x, y, end = true) => { const [ax, ay] = await at(a); await send('touchStart', ax, ay - 6); for (let i = 1; i <= 6; i++) { await send('touchMove', ax + (x - ax) * i / 6, ay - 6 + (y - ay + 6) * i / 6); } await step(); const v = await st(); if (end) { await send('touchEnd'); await h.p.waitForTimeout(30); } return v; };
       await h.p.evaluate(() => { __app.engine.start = async () => {}; __app.engine.think = () => new Promise((r) => { window.reply = (u) => r({ best: u, lines: [{ uci: u, cp: 0, pv: [u] }] }); }); }); // соперник ходит, когда скажем
       const reply = async (u) => { await h.p.evaluate((u) => reply(u), u); h.ok(await h.until(`__app.game.moves[__app.game.moves.length - 1] === '${u}' && __app.idle`), 'соперник ответил ' + u); };
-      const v0 = await st(); let [x, y] = await at('f3'), v = await drag('g1', x, y + 34);
-      h.ok(v.held === 'g1' && v.to === 'f3' && v.aim && v.y > .5, 'повели коня: поднялся, клетка над пальцем подсвечена — ' + v.to); h.ok(v.az === v0.az && v.pol === v0.pol, 'доска при этом не крутится');
+      const v0 = await st(); let [x, y] = await at('f3'), v = await drag('g1', x, y);
+      h.ok(v.held === 'g1' && v.to === 'f3' && v.aim && v.y > .5, 'повели коня: поднялся, клетка под пальцем подсвечена — ' + v.to); h.ok(v.az === v0.az && v.pol === v0.pol, 'доска при этом не крутится');
       await h.p.evaluate(() => pump(() => !__app.stage.moving)); h.ok((await h.moves()).endsWith('g1f3'), 'отпустили — ход сделан'); await h.same('конь стоит ровно на клетке');
-      [x, y] = await at('d5'); v = await drag('b1', x, y + 34); h.ok(v.held === 'b1' && !v.to && v.dots > 3, 'соперник думает: фигуру можно взять, видно, куда она пойдёт, но хода нет'); await h.p.evaluate(() => pump(() => !__app.stage.moving)); h.ok((await h.moves()).endsWith('g1f3'), 'ход не сделан'); await h.same('конь вернулся');
+      [x, y] = await at('d5'); v = await drag('b1', x, y); h.ok(v.held === 'b1' && !v.to && v.dots > 3, 'соперник думает: фигуру можно взять, видно, куда она пойдёт, но хода нет'); await h.p.evaluate(() => pump(() => !__app.stage.moving)); h.ok((await h.moves()).endsWith('g1f3'), 'ход не сделан'); await h.same('конь вернулся');
       await reply('g8f6');
-      [x, y] = await at('a6'); v = await drag('e4', x, y + 34); h.ok(v.held === 'e4' && !v.to && !v.aim, 'мимо возможных клеток — подсветки нет'); await h.p.evaluate(() => pump(() => !__app.stage.moving)); await h.same('пешка вернулась'); h.ok((await st()).sel === 'e4', 'и осталась выбранной');
-      [x, y] = await at('d5'); v = await drag('e4', x, y + 34); h.ok(v.to === 'd5', 'взятие: клетка жертвы подсвечена'); await h.p.evaluate(() => pump(() => !__app.stage.moving)); h.ok((await h.moves()).endsWith('e4d5'), 'взяли');
+      [x, y] = await at('a6'); v = await drag('e4', x, y); h.ok(v.held === 'e4' && !v.to && !v.aim, 'мимо возможных клеток — подсветки нет'); await h.p.evaluate(() => pump(() => !__app.stage.moving)); await h.same('пешка вернулась'); h.ok((await st()).sel === 'e4', 'и осталась выбранной');
+      [x, y] = await at('d5'); v = await drag('e4', x, y); h.ok(v.to === 'd5', 'взятие: клетка жертвы подсвечена'); await h.p.evaluate(() => pump(() => !__app.stage.moving)); h.ok((await h.moves()).endsWith('e4d5'), 'взяли');
       await reply('f6d5'); await h.same('после показов все на местах');
       const a0 = await st(); [x, y] = await at('e4'); await drag('e5', x + 60, y); await step(); h.ok(Math.abs((await st()).az - a0.az) > .05, 'повели от пустой клетки — вид повернулся'); await h.p.evaluate(() => __app.stage.look({ az: 0, top: false, sec: 0 }));
       [x, y] = await at('d4'); const [bx, by] = await at('d8'); const b0 = await st(); await drag('d8', bx + 60, by + 5); await step(); h.ok(Math.abs((await st()).az - b0.az) > .05, 'повели от чужой фигуры — тоже вид'); await h.p.evaluate(() => __app.stage.look({ az: 0, top: false, sec: 0 }));
       v = await drag('f1', x, y, false); h.ok(v.held === 'f1', 'слон в руке'); await h.shot('drag'); await h.p.evaluate(() => __app.stage.drop_()); await send('touchEnd'); await h.p.evaluate(() => pump(() => !__app.stage.moving)); await h.same('сброшен посреди пути — вернулся');
     }],
+    ...[['iPhone', 393, 852], ['iPhone лёжа', 852, 393], ['iPad', 744, 1133], ['iPhone, вид сверху', 393, 852, true]].map(([name, w, H, top]) => [`Фигура идёт на ту клетку, где палец: ${name}`, { moves: 'e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 d2d4 e5d4 h2h4 h7h5 h1h3 a8b8'.split(' '), mode: 'friend', set: { spin: 'off' }, w, h: H }, async (h) => { // палец — в середину каждой возможной клетки
+      if (top) { await h.menu('#view'); await h.until('__app.stage.isTop && !__app.stage.moving'); }
+      const c = await h.p.context().newCDPSession(h.p), send = (type, x, y) => c.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] }), at = (q, y = .02) => h.p.evaluate(([q, y]) => __app.stage.screen(q, y), [q, y]);
+      const all = await h.p.evaluate(() => { const o = {}; for (const m of __app.chess.moves({ verbose: true })) (o[m.from] = o[m.from] || new Set()).add(m.to); return Object.entries(o).map(([a, b]) => [a, [...b]]); }); let n = 0, slow = 0, raised = 0; const miss = [];
+      for (const [from, list] of all) { const [ax, ay] = await at(from); await send('touchStart', ax, ay - 4); await send('touchMove', ax + 6, ay - 20); await send('touchMove', ax + 10, ay - 30);
+        for (const to of list) { const [x, y] = await at(to); await send('touchMove', x, y); n++; const quick = await h.p.evaluate(async () => { for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r)); return __app.stage.held && __app.stage.held.to; }); /* движение пальца браузер отдаёт раз в кадр */ if (quick !== to) slow++; const v = await h.p.evaluate(() => { const s = __app.stage; for (let i = 0; i < 10; i++) s.step(1 / 30); return s.held && { to: s.held.to, up: s.held.p.g.position.y, halo: s.halo.visible }; }); if (!v || v.to !== to) miss.push(`${from}-${to}: ${v && v.to}`); else if (v.up > .5 && v.halo) raised++; }
+        await h.p.evaluate(() => __app.stage.drop_()); await send('touchEnd'); await h.p.evaluate(() => pump(() => !__app.stage.moving)); }
+      h.ok(n > 25 && !miss.length, `${n} клеток, мимо — ${miss.length}${miss.length ? ': ' + miss.slice(0, 4).join(', ') : ''}`); h.ok(!slow, 'клетка верная сразу, а не через мгновение: ' + slow); h.ok(raised === n, 'фигура приподнята, вокруг клетки кольцо'); await h.same('все вернулись на места');
+    }]),
     ['Показ взятия по значению', { moves: 'e2e4 d7d5'.split(' '), set: { spin: 'off', kino: 'hits' } }, async (h) => { // weight: 2 — всегда целиком, 1 — целиком, если показа только что не было, 0 — коротко
       const r = await h.p.evaluate(() => [
         ['первое взятие в партии', 'e2e4 d7d5 e4d5', 2],
@@ -213,6 +222,36 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       for (const u of ['d8d6', 'b1c3', 'd6d2', 'c1d2', 'b8c6', 'c3b5', 'a6b5', 'f1b5']) { await h.p.evaluate((x) => { __app.go(x); }, u); await h.pump(); } await h.same('ферзь, слон, конь, пешка бьют — после каждого все на местах');
       h.ok(await h.p.evaluate(() => document.querySelectorAll('#foeWon .ic, #myWon .ic').length) === 6, 'шесть сбитых показаны'); h.ok(await h.p.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), a = r('#foeWon'), t = r('#top'), b = r('#myWon'); return a.height < 40 && b.height < 40 && a.right < innerWidth - 10 && a.top >= t.top && b.right < innerWidth - 10 && __app.stage.inset.top < r('#foeFace').bottom + 10; }), 'взятые — одним рядом, доску не сдвигают'); await h.shot('taken');
     }],
+    // Всё, что делает палец, — настоящим касанием: после него браузер шлёт ещё и click, вызов функции этого не заметит
+    ...[['белые', 393, 852, 'h2h4 g7g5 h4g5 h7h6 g5h6 g8f6 h6h7 h8g8', 'h7', 'h8', 'g8', 'QRBN'], ['чёрные', 393, 852, 'a2a3 h7h5 g2g4 h5g4 h2h3 g4h3 g1f3 h3h2 h1g1', 'h2', 'h1', 'g1', 'qrbn'], ['белые, 320×640', 320, 640, 'h2h4 g7g5 h4g5 h7h6 g5h6 g8f6 h6h7 h8g8', 'h7', 'h8', 'g8', 'QRBN'], ['чёрные, лёжа 667×375', 667, 375, 'a2a3 h7h5 g2g4 h5g4 h2h3 g4h3 g1f3 h3h2 h1g1', 'h2', 'h1', 'g1', 'qrbn']].map(([who, w, H, moves, from, step, take, all]) => [`Превращение настоящим касанием: ${who}`, { moves: moves.split(' '), set: { spin: 'off', kino: 'off' }, w, h: H }, async (h) => {
+      const c = await h.p.context().newCDPSession(h.p), n = moves.split(' ').length, open = () => h.p.evaluate(() => document.querySelector('#dlgPromo').open), at = (q, y) => h.p.evaluate(([q, y]) => __app.stage.screen(q, y), [q, y]);
+      const HOW = {
+        касание: async (x, y) => h.p.touchscreen.tap(x, y), мышь: async (x, y) => h.p.mouse.click(x, y), двойное: async (x, y) => { await h.p.touchscreen.tap(x, y); await h.p.touchscreen.tap(x, y); },
+        долгое: async (x, y) => { await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await h.p.waitForTimeout(900); await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); },
+      };
+      const pick = async () => { for (let i = 0; i < 3 && !(await h.p.evaluate((q) => __app.stage.sel && __app.stage.sel.sq === q, from)); i++) await h.tap(from, .45); };
+      const VIEW = { обычный: () => __app.stage.look({ az: 0, sec: 0 }), 'с другой стороны': () => __app.stage.look({ az: Math.PI, sec: 0 }), сверху: () => __app.stage.look({ top: true, az: 0, sec: 0 }) }; let k = 0;
+      for (const [view, f] of Object.entries(VIEW)) { await h.p.evaluate(f); await h.p.evaluate(() => { for (let i = 0; i < 40; i++) __app.stage.step(1 / 30); });
+        for (const how of Object.keys(HOW)) {
+          const to = k % 2 ? step : take, i = k++ % 4; await pick(); const [x, y] = await at(to, view === 'сверху' ? .02 : .2); await HOW[how](x, y); await h.p.waitForTimeout(500); const ok = await open();
+          if (ok) { const b = await h.p.locator(`#promo [data-k="${'qrbn'[i]}"]`).boundingBox(), X = b.x + b.width / 2, Y = b.y + b.height / 2; if (how === 'мышь') await h.p.mouse.click(X, Y); else await h.p.touchscreen.tap(X, Y); await h.until(`__app.game.moves.length === ${n + 1}`); }
+          await h.pump(); const got = await h.p.evaluate((q) => { const p = __app.chess.get(q); return p && (p.color === 'w' ? p.type.toUpperCase() : p.type); }, to);
+          h.ok(ok && got === all[i], `${view}, ${how}: ${to === take ? 'со взятием' : 'вперёд'} — ${got}`); if (got === all[i]) { await h.p.click('#undo'); await h.pump(); }
+        } }
+      await h.p.evaluate(VIEW.обычный); await h.p.evaluate(() => { for (let i = 0; i < 40; i++) __app.stage.step(1 / 30); });
+      for (const how of Object.keys(HOW)) { // клетка — ровно под кнопкой фигуры: то же касание не должно её нажать
+        await pick(); const [x, y] = await at(take, .2); await h.p.evaluate(([x, y]) => { const d = document.querySelector('#dlgPromo'); d.style.transform = ''; d.showModal(); const b = d.querySelector('[data-k="n"]').getBoundingClientRect(); d.close(); d.style.transform = `translate(${x - b.left - b.width / 2}px, ${y - b.top - b.height / 2}px)`; }, [x, y]);
+        await HOW[how](x, y); await h.p.waitForTimeout(500); const v = await h.p.evaluate(([x, y]) => { const b = document.elementFromPoint(x, y).closest('[data-k]'); return [b && b.dataset.k, document.querySelector('#dlgPromo').open, __app.game.moves.length]; }, [x, y]);
+        h.ok(v.join() === `n,true,${n}`, `${how}, клетка под кнопкой «конь»: окно ждёт, ничего не выбрано — ${v}`); await h.p.keyboard.press('Escape'); await h.p.evaluate(() => { document.querySelector('#dlgPromo').style.transform = ''; }); await h.p.waitForTimeout(60);
+      }
+      await pick(); await h.p.touchscreen.tap(...await at(take, .2)); await h.p.waitForTimeout(600); await h.p.touchscreen.tap(8, 8); await h.p.waitForTimeout(100); h.ok(!(await open()) && await h.p.evaluate((n) => __app.game.moves.length === n, n), 'касание мимо окна его закрывает, хода нет');
+      await h.same('статуи на местах');
+    }]),
+    ['После мата касание доски не начинает новую партию', { moves: 'f2f3 e7e5 g2g4 d8h4'.split(' '), set: { spin: 'off' } }, async (h) => {
+      const end = () => h.p.evaluate(() => document.querySelector('#dlgEnd').open), look = async () => { const b = await h.p.locator('#dlgEnd [data-close]').boundingBox(); await h.p.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); await h.p.waitForTimeout(100); };
+      if (await end()) await look(); h.ok(!(await end()), '«Осмотреть доску» — окна нет');
+      for (const q of ['d5', 'e4', 'd4', 'e3', 'c6']) for (const twice of [false, true]) { const [x, y] = await h.p.evaluate((q) => __app.stage.screen(q, .02), q); await h.p.touchscreen.tap(x, y); if (twice) await h.p.touchscreen.tap(x, y); await h.p.waitForTimeout(500); const ok = await end() && await h.p.evaluate(() => __app.game.moves.length === 4); h.ok(ok, `${twice ? 'двойное касание' : 'касание'} ${q} — окно итога на месте, партия та же`); if (ok) await look(); }
+    }],
     ['Превращение', { moves: 'a2a4 b7b5 a4b5 a7a6 b5a6 c8b7 a6b7 h7h6'.split(' '), set: { spin: 'off' } }, async (h) => {
       await h.p.evaluate(() => __app.onPick({ floor: 'b7', bodies: ['b7'], off: 0 })); await h.p.evaluate(() => __app.onPick({ floor: 'a8', bodies: ['a8'], off: 0 })); await h.shot('promo');
       h.ok(await h.p.evaluate(() => document.querySelector('#dlgPromo').open), 'спрашивает, кем стать'); await h.p.click('#promo [data-k="n"]'); await h.until('__app.game.moves.length === 9 && __app.idle');
@@ -234,7 +273,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
     ['Сверху, сдача, настройки', { moves: 'e2e4 e7e5'.split(' '), mode: 'bot', bot: 'garda', w: 744, h: 1133 }, async (h) => {
       await h.menu('#view'); h.ok(await h.until('__app.stage.isTop && __app.stage.badgeOn > .99'), 'вид сверху: медальоны видны'); await h.move('g1', 'f3'); h.ok(await h.until('__app.game.moves.length === 4 && __app.idle'), 'ход касанием сверху'); await h.shot('top');
       await h.menu('#openSet'); await h.shot('settings'); await h.p.click('#more summary'); await h.p.click('#smash [data-v="off"]'); await h.p.click('[data-set="eco"] [data-v="on"]'); h.ok(await h.p.evaluate(() => __app.stage.effects === 'off' && __app.stage.eco), 'настройки действуют сразу'); await h.p.click('#openAbout'); h.ok(/GPL/.test(await h.text('#dlgAbout')), 'лицензия движка указана'); await h.p.click('#dlgAbout [data-close]');
-      await h.menu('#resign'); h.ok(await h.until("document.querySelector('#dlgEnd').open"), 'сдались'); h.ok(/Гарда побеждает/.test(await h.text('#hEnd')), await h.text('#hEnd'));
+      await h.menu('#resign'); h.ok(await h.p.evaluate(() => document.querySelector('#dlgQuit').open && !__app.game.over), 'сдаться — сначала вопрос'); await h.p.click('#dlgQuit [data-close]:not(.x)'); h.ok(await h.p.evaluate(() => !__app.game.over && !document.querySelector('#dlgQuit').open), 'играем дальше'); await h.menu('#resign'); await h.p.click('#quit'); h.ok(await h.until("document.querySelector('#dlgEnd').open"), 'сдались'); h.ok(/Гарда побеждает/.test(await h.text('#hEnd')), await h.text('#hEnd'));
     }],
     ['удобный вид и свой вид', { moves: ['e2e4', 'e7e5'] }, async (h) => { // доска важнее зала: клетки не мельче пальца; свой вид игра помнит, кнопка возвращает обычный
       const cell = () => h.p.evaluate(() => { const s = __app.stage, q = (a, b) => s.screen(b)[0] - s.screen(a)[0], y = (a, b) => s.screen(a)[1] - s.screen(b)[1]; return [q('a8', 'h8') / 7, q('a1', 'h1') / 7, y('a1', 'a8') / 7 * 8]; });
