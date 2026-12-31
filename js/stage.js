@@ -62,14 +62,14 @@ function bent({ J, A, move }, v, ang, w, turn) {
 const wrap = (x) => Math.atan2(Math.sin(x), Math.cos(x));
 
 // Как бьёт рукой каждая фигура. Углы — плечо, локоть, кисть: вперёд и вверх — плюс. up — замах, low — конец удара; lag — во сколько раз сустав быстрее плеча;
-// even — в замахе суставы идут вместе, иначе локоть и кисть чуть позже плеча; twist — доворот корпуса в замахе; lean и push — наклон и подача вперёд в замахе и в ударе; sec — замах, пауза, удар, пронос, возврат
+// even — в замахе суставы идут вместе, иначе локоть и кисть чуть позже плеча; twist — доворот корпуса в замахе; round — ещё и отвернуться посреди замаха: клинок, пока поднимается, идёт сбоку, а не сквозь жертву; shot — свой ракурс кино (off — угол от взгляда нападающего); lean и push — наклон и подача вперёд в замахе и в ударе; sec — замах, пауза, удар, пронос, возврат
 const BLOW = {
   r: { up: [2.45, 1.45, 0], low: [.55, .1, 0], lag: [1, 1.7, 1], twist: -.28, lean: [-.07, .15], push: [-.10, .06], sec: [.46, .1, .17, .16, .42] },
   n: { up: [.8, .35, .3], low: [.35, -.3, -2.0], lag: [1, 1.2, 1.25] }, // рубит в прыжке, см. charge
   b: { up: [1.25, .35, -1.45], low: [.5, 0, -2.3], lag: [1, 1.5, 1.1], even: true, twist: -.2, lean: [-.06, .14], push: [-.08, .08], sec: [.5, .1, .2, .16, .46] }, // третий угол — посох: верхом вперёд
-  k: { up: [1.55, .1, 1.75], low: [.6, 0, 0], lag: [1, 1, 1.5], twist: 0, lean: [-.08, .15], push: [-.10, .06], sec: [.75, .2, .26, .2, .6] }, // двумя руками, медленно и тяжело
-  q: { up: [.45, 1.0, .45], low: [-.55, .35, -1.6], lag: [1.1, 1.5, 1.2], twist: .4, aim: 0, lean: [-.05, .22], push: [-.04, .14], sec: [.42, .1, .2, .14, .45] }, // наотмашь: плечо вокруг вертикали, подъём, локоть
-  p: { up: [2.5, 1.2, 0], low: [.55, .15, 0], lag: [1, 1.7, 1], twist: -.3, lean: [-.08, .16], push: [-.08, .08], sec: [.42, .08, .16, .15, .4] },
+  k: { up: [1.55, .1, 1.75], low: [.6, 0, 0], lag: [1, 1, 1.5], twist: 0, round: -.95, lean: [-.08, .15], push: [-.10, .06], sec: [.75, .2, .26, .2, .6] }, // двумя руками, медленно и тяжело
+  q: { up: [.45, 1.0, .45], low: [-.55, .35, -1.6], lag: [1.1, 1.5, 1.2], twist: .4, aim: 0, shot: { off: [1.45, 1.8] }, lean: [-.05, .22], push: [-.04, .14], sec: [.42, .1, .2, .14, .45] }, // наотмашь: плечо вокруг вертикали, подъём, локоть
+  p: { up: [2.5, 1.2, 0], low: [.55, .15, 0], lag: [1, 1.7, 1], twist: -.3, round: -.55, lean: [-.08, .16], push: [-.08, .08], sec: [.42, .08, .16, .15, .4] },
 };
 
 // Как статуя просыпается перед взятием (только в кино). Кто бьёт: rise, yaw, pitch — торс в замахе и в конце удара: приподняться, довернуться, откинуться (плюс — назад);
@@ -304,7 +304,7 @@ export class Stage {
   shootHit(p, v, a, b, dir, len, ep) {
     const wakes = p.kind !== 'n' && !!(p.K.bend && p.K.bend.eyes);
     const gap = p.K.radius + v.K.radius + .03;
-    return this.shoot({ p, v, a, b, wakes, stand: p.kind === 'n' ? b.clone().addScaledVector(dir, -STAND) : ep ? b : b.clone().addScaledVector(dir, -Math.min(gap, len)) });
+    return this.shoot({ p, v, a, b, wakes, view: 1, ...(BLOW[p.kind] || 0).shot, stand: p.kind === 'n' ? b.clone().addScaledVector(dir, -STAND) : ep ? b : b.clone().addScaledVector(dir, -Math.min(gap, len)) });
   }
 
   // Каменный шаг: дрогнула, пошла, встала. Стоит ровно там, где была, и останавливается ровно в центре клетки.
@@ -521,7 +521,7 @@ export class Stage {
     this.sound('slide', p.kind, .42 / R, .5); let fell = 0;
     if (v.life) this.tween((T[0] + T[1]) / R, (t) => this.guard(v, ease(clamp(t * 1.25 - .15, 0, 1))));
     await this.tween(T[0] / R, (t) => {
-      const k = ease(t), e = ease(clamp(t * 1.5 - .5, 0, 1)); pose(M.up.map((u, i) => u * (i && !M.even ? e : k)), M.twist * k, M.lean[0] * k, M.push[0] * k, lerp(STIR, 1, k));
+      const k = ease(t), e = ease(clamp(t * 1.5 - .5, 0, 1)); pose(M.up.map((u, i) => u * (i && !M.even ? e : k)), M.twist * k + (M.round || 0) * Math.sin(Math.PI * ease(clamp(t * 1.1, 0, 1))), M.lean[0] * k, M.push[0] * k, lerp(STIR, 1, k));
       if (L && t - fell > .16) { fell = t; this.shed(p, 5); }
     });
     await this.tween(T[1] / R, () => {});

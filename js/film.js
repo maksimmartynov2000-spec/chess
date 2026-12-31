@@ -32,10 +32,10 @@ export class Film {
       this.mid = o.stand.clone().lerp(o.v.g.position, .6); this.top = Math.max(o.p.K.height, o.v.K.height) * (o.p.kind === 'n' || o.p.K.bend ? 1.15 : 1); this.mid.y = this.top * .46;
       this.low = lerp(.04, .05, this.tall);
       let best = null;
-      // m = 1 — справа от нападающего: там рука с оружием
+      // m = 1 — справа от нападающего, view — с какой стороны виднее его рука
       for (const m of [1, -1]) for (const e of [0, .25, .5, .75, 1]) {
-        const off = lerp(SHOT.off[0], SHOT.off[1], e) * m, shot = { az: face + off, pol: SHOT.pol, turn: SHOT.turn * m }, size = this.frame(shot.az) * SHOT.wide, far = Math.abs(near(stage.az, shot.az) - stage.az);
-        const cost = this.rate(shot, size) + this.cover(off) + (o.p.K.bend && m < 0 ? 2 : 0) + .5 * far + (far > CUT ? .5 : 0) + Math.random() * .35; // чуть случайности, чтобы стороны менялись
+        const off = lerp(...(o.off || SHOT.off), e) * m, shot = { az: face + off, pol: SHOT.pol, turn: SHOT.turn * m }, size = this.frame(shot.az) * SHOT.wide, far = Math.abs(near(stage.az, shot.az) - stage.az);
+        const cost = this.rate(shot, size) + this.cover(off) + (o.p.K.bend && m !== o.view ? 2 : 0) + .5 * far + (far > CUT ? .5 : 0) + Math.random() * .35; // чуть случайности, чтобы стороны менялись
         if (!best || cost < best.cost) best = { cost, far, shot, size };
       }
       this.shot = best.shot; this.size = best.size; this.cut = best.far > CUT;
