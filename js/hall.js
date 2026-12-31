@@ -432,7 +432,7 @@ export function buildHall(scene, tex, renderer) {
 
   // рамка с золотыми буквами: рисуется целым квадратом, а в видеопамять идут только четыре её планки, одна под другой
   const N = 1024, u = N / (2 * EDGE), fc = document.createElement('canvas'); fc.width = fc.height = N;
-  { const x = fc.getContext('2d'), rnd = (() => { let s = 5; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+  const face = (nums) => { const x = fc.getContext('2d'), rnd = (() => { let s = 5; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
     x.fillStyle = '#1a2234'; x.fillRect(0, 0, N, N);
     for (let i = 0; i < 9000; i++) { x.fillStyle = rnd() < .5 ? 'rgba(120,145,190,.10)' : 'rgba(0,0,10,.16)'; const r = rnd() * 7; x.fillRect(rnd() * N, rnd() * N, r, r * rnd()); }
     const box = (o, w, c) => { x.strokeStyle = c; x.lineWidth = w; x.strokeRect(o * u, o * u, N - 2 * o * u, N - 2 * o * u); };
@@ -441,11 +441,12 @@ export function buildHall(scene, tex, renderer) {
     for (let i = 0; i < 8; i++) {
       const p = (EDGE - 4 + .5 + i) * u, e = .295 * u; // ближе к полю: на телефоне внешний край каймы уходит за экран, а буквы видны
       const put = (t, a, b, r) => { x.save(); x.translate(a, b); x.rotate(r); x.fillText(t, 0, 2); x.restore(); };
-      put('abcdefgh'[i], p, N - e, 0); put('abcdefgh'[i], p, e, Math.PI); put(String(8 - i), e, p, 0); put(String(8 - i), N - e, p, Math.PI);
-    } }
+      put('abcdefgh'[i], p, N - e, 0); put('abcdefgh'[i], p, e, Math.PI); if (nums) { put(String(8 - i), e, p, 0); put(String(8 - i), N - e, p, Math.PI); }
+    } };
   const R = EDGE, fg = [], Z0 = 3.97, SH = Math.ceil((R + .01 - Z0) * u), sc = document.createElement('canvas'); sc.width = N; sc.height = 4 * SH;
-  { const x = sc.getContext('2d');
-    for (let i = 0; i < 4; i++) { x.save(); x.beginPath(); x.rect(0, i * SH, N, SH); x.clip(); x.translate(N / 2, i * SH - Z0 * u); x.rotate(i * Math.PI / 2); x.drawImage(fc, -N / 2, -N / 2); x.restore(); } }
+  const lay4 = () => { const x = sc.getContext('2d');
+    for (let i = 0; i < 4; i++) { x.save(); x.beginPath(); x.rect(0, i * SH, N, SH); x.clip(); x.translate(N / 2, i * SH - Z0 * u); x.rotate(i * Math.PI / 2); x.drawImage(fc, -N / 2, -N / 2); x.restore(); } }; face(true); lay4();
+  const numbers = (on) => { face(on); lay4(); ft.needsUpdate = true; }; // цифры на кайме: на стоящем телефоне её края за экраном, там они в клетках
   const ft = new T.CanvasTexture(sc); ft.colorSpace = T.SRGBColorSpace; ft.anisotropy = 4;
   for (let i = 0; i < 4; i++) { // четыре планки, скошенные углы
     const g = new T.BufferGeometry(), y = .015, o = R, n = 4;
@@ -511,7 +512,7 @@ export function buildHall(scene, tex, renderer) {
   };
   // есть ли в кадре живой огонь
   const spot = new T.Vector3(), lit = (cam) => flames.some((m) => m.visible && (spot.copy(m.position).project(cam), Math.abs(spot.x) < 1.05 && Math.abs(spot.y) < 1.1 && spot.z < 1));
-  return { look, lit, flames, warm, fill, update: (dt) => upd.forEach((f) => f(dt)), key, shafts: shm, board, stoneMat: dais.material };
+  return { look, lit, flames, warm, fill, update: (dt) => upd.forEach((f) => f(dt)), key, shafts: shm, board, numbers, stoneMat: dais.material };
 }
 
 // Маленький «зал» для отражений в камне: холодный верх, окна, тёплые огни

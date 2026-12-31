@@ -20,8 +20,8 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
 
   // Отдельная вкладка на каждый случай: moves — партия, с которой начинаем
   async function scene(title, o, fn) {
-    const log = []; const ok = (c, t) => { log.push((c ? '  ✓ ' : '  ✗ ') + t); if (!c) fails++; };
-    const ctx = await browser.newContext({ viewport: { width: o.w || 393, height: o.h || 852 }, deviceScaleFactor: o.d || 1, hasTouch: true, serviceWorkers: 'block', reducedMotion: o.motion ? 'no-preference' : 'reduce' });
+    const log = []; const ok = (c, t) => { if (process.env.LIVE) console.log(c ? '  ✓' : '  ✗', t); log.push((c ? '  ✓ ' : '  ✗ ') + t); if (!c) fails++; };
+    const ctx = await browser.newContext({ viewport: { width: o.w || 393, height: o.h || 852 }, deviceScaleFactor: o.d || +process.env.DPR || 1, hasTouch: true, serviceWorkers: 'block', reducedMotion: o.motion ? 'no-preference' : 'reduce' });
     const p = await ctx.newPage(); p.setDefaultTimeout(40000); const errs = [];
     p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
     try {
@@ -113,6 +113,24 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       h.ok(await h.moves() === '', 'отмена посреди движения: ход снят, запоздалый ответ бота не пришёл'); await h.same('статуи на местах');
       await h.move('g1', 'f3'); await h.until('__app.game.moves.length === 2 && __app.idle'); const m = await h.moves();
       await h.p.reload(); await h.boot(); await h.pump(); h.ok(await h.moves() === m, 'перезагрузили — партия на месте: ' + m); await h.same('статуи на местах');
+    }],
+    ['Перетаскивание', { moves: 'e2e4 d7d5'.split(' '), mode: 'bot' }, async (h) => { // палец: касания идут настоящими событиями экрана
+      const c = await h.p.context().newCDPSession(h.p), at = (q) => h.p.evaluate((q) => __app.stage.screen(q, .02), q), send = (type, x, y) => c.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] }), step = () => h.p.evaluate(() => { for (let i = 0; i < 12; i++) __app.stage.step(1 / 30); });
+      const st = () => h.p.evaluate(() => { const s = __app.stage, H = s.held; return { held: H && H.sq, to: H && H.to, y: H ? H.p.g.position.y : 0, aim: s.aim.visible, az: s.az, pol: s.pol, sel: s.sel && s.sel.sq, dots: s.marks.children.length }; });
+      const drag = async (a, x, y, end = true) => { const [ax, ay] = await at(a); await send('touchStart', ax, ay - 6); for (let i = 1; i <= 6; i++) { await send('touchMove', ax + (x - ax) * i / 6, ay - 6 + (y - ay + 6) * i / 6); } await step(); const v = await st(); if (end) { await send('touchEnd'); await h.p.waitForTimeout(30); } return v; };
+      await h.p.evaluate(() => { __app.engine.start = async () => {}; __app.engine.think = () => new Promise((r) => { window.reply = (u) => r({ best: u, lines: [{ uci: u, cp: 0, pv: [u] }] }); }); }); // соперник ходит, когда скажем
+      const reply = async (u) => { await h.p.evaluate((u) => reply(u), u); h.ok(await h.until(`__app.game.moves[__app.game.moves.length - 1] === '${u}' && __app.idle`), 'соперник ответил ' + u); };
+      const v0 = await st(); let [x, y] = await at('f3'), v = await drag('g1', x, y + 34);
+      h.ok(v.held === 'g1' && v.to === 'f3' && v.aim && v.y > .5, 'повели коня: поднялся, клетка над пальцем подсвечена — ' + v.to); h.ok(v.az === v0.az && v.pol === v0.pol, 'доска при этом не крутится');
+      await h.p.evaluate(() => pump(() => !__app.stage.moving)); h.ok((await h.moves()).endsWith('g1f3'), 'отпустили — ход сделан'); await h.same('конь стоит ровно на клетке');
+      [x, y] = await at('d5'); v = await drag('b1', x, y + 34); h.ok(v.held === 'b1' && !v.to && v.dots > 3, 'соперник думает: фигуру можно взять, видно, куда она пойдёт, но хода нет'); await h.p.evaluate(() => pump(() => !__app.stage.moving)); h.ok((await h.moves()).endsWith('g1f3'), 'ход не сделан'); await h.same('конь вернулся');
+      await reply('g8f6');
+      [x, y] = await at('a6'); v = await drag('e4', x, y + 34); h.ok(v.held === 'e4' && !v.to && !v.aim, 'мимо возможных клеток — подсветки нет'); await h.p.evaluate(() => pump(() => !__app.stage.moving)); await h.same('пешка вернулась'); h.ok((await st()).sel === 'e4', 'и осталась выбранной');
+      [x, y] = await at('d5'); v = await drag('e4', x, y + 34); h.ok(v.to === 'd5', 'взятие: клетка жертвы подсвечена'); await h.p.evaluate(() => pump(() => !__app.stage.moving)); h.ok((await h.moves()).endsWith('e4d5'), 'взяли');
+      await reply('f6d5'); await h.same('после показов все на местах');
+      const a0 = await st(); [x, y] = await at('e4'); await drag('e5', x + 60, y); await step(); h.ok(Math.abs((await st()).az - a0.az) > .05, 'повели от пустой клетки — вид повернулся'); await h.p.evaluate(() => __app.stage.look({ az: 0, top: false, sec: 0 }));
+      [x, y] = await at('d4'); const [bx, by] = await at('d8'); const b0 = await st(); await drag('d8', bx + 60, by + 5); await step(); h.ok(Math.abs((await st()).az - b0.az) > .05, 'повели от чужой фигуры — тоже вид'); await h.p.evaluate(() => __app.stage.look({ az: 0, top: false, sec: 0 }));
+      v = await drag('f1', x, y, false); h.ok(v.held === 'f1', 'слон в руке'); await h.shot('drag'); await h.p.evaluate(() => __app.stage.drop_()); await send('touchEnd'); await h.p.evaluate(() => pump(() => !__app.stage.moving)); await h.same('сброшен посреди пути — вернулся');
     }],
     ['Рокировки', { moves: 'e2e4 e7e5 g1f3 b8c6 f1c4 d7d6 d2d3 c8g4 c1e3 d8d7 b1c3'.split(' '), set: { spin: 'off' } }, async (h) => {
       await h.p.evaluate(() => { __app.go('e8c8'); }); await h.pump(); h.ok((await h.fen()).startsWith('2kr1bnr/'), 'длинная у чёрных'); await h.same('статуи на местах');
