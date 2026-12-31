@@ -148,7 +148,7 @@ function stone2(side, normal, data, kind) {
   const c = SIDES2[side];
   const m = new T.MeshStandardMaterial({ color: 0xffffff, normalMap: normal, normalMapType: T.ObjectSpaceNormalMap, roughness: c.rough, metalness: c.metal, envMapIntensity: c.env });
   const u = {
-    tData: { value: data }, cStone: { value: new T.Color(c.stone) }, cDeep: { value: new T.Color(c.deep) }, cDust: { value: new T.Color(c.dust) }, cEdge: { value: new T.Color(c.edge) }, cVein: { value: new T.Color(c.vein) }, uVein: { value: c.vk }, uThin: { value: c.thin }, uMoon: { value: c.moon }, uLift: { value: c.lift }, uFace: { value: c.face }, uWear: { value: c.wear }, uSoft: { value: kind === 'queen' ? 1 : kind === 'king' ? .6 : 0 },   // uSoft — ткань вместо лат: россыпь раковин на ней похожа на пузырьки, поэтому камень ровнее, а сколы редкие
+    tData: { value: data }, cStone: { value: new T.Color(c.stone) }, cDeep: { value: new T.Color(c.deep) }, cDust: { value: new T.Color(c.dust) }, cEdge: { value: new T.Color(c.edge) }, cVein: { value: new T.Color(c.vein) }, uVein: { value: c.vk }, uThin: { value: c.thin }, uMoon: { value: c.moon }, uLift: { value: c.lift }, uFace: { value: c.face }, uWear: { value: c.wear }, uSoft: { value: kind === 'queen' ? 1 : kind === 'king' ? .8 : 0 },   // uSoft — ткань вместо лат: россыпь раковин на ней похожа на пузырьки, поэтому камень ровнее, а сколы редкие
     cGild: { value: new T.Color(c.gild) }, cRim: { value: new T.Color(c.rim) }, uRim: { value: c.rimK }, uFire: shared.fire, uFireDir: shared.fireDir, uGlow: { value: 0 }, tGrain: shared.grain, uPool: shared.pool, uFine: shared.fine,
     uLive: { value: 0 }, uAng: { value: Array(8).fill(0) }, uJoint: { value: Array.from({ length: 8 }, () => new T.Vector3()) }, uAxis: { value: new Float32Array(32) }, // подвижные части: углы, места и оси суставов
     uEyes: { value: 0 }, uEye: { value: new Float32Array(16).fill(-9) }, uSlit: { value: [1, 1, 1, 1] }, cEye: { value: new T.Color(c.eye) }, // глаза: яркость, места и радиусы, во сколько раз сплющены, цвет
@@ -182,15 +182,16 @@ function stone2(side, normal, data, kind) {
         vec3 gn = vec3(0.), hew = gn, op = vObj + vOwn.x * vec3(17.3, 9.1, 13.7);   // у каждой статуи свой кусок породы
         // С места игрока зерно мельче точки экрана, а стоит трети всей статуи: читаем его только вблизи и только с тех сторон, что видны.
         // hew, ht — то же зерно ещё раз, вдвое крупнее и наискось: вблизи гладкое (нагрудник, рукав, щит) тоже камень — следы резца, раковины, мелкие сколы. На моделях этого рельефа нет
+        // наклон в карте записан сверху вниз, а загруженная картинка перевёрнута: без g.y = -g.y раковины освещены снизу и кажутся пузырьками
         const mat2 TW = mat2(.834, .552, -.552, .834);
-        #define SIDE(w, q, put) if (w > 0.) { vec3 g = texture2D(tGrain, vObj.q * gs).rgb - .5; gt += w * g.b; gn += w * put; if (uFine > 0.) { g = texture2D(tGrain, TW * op.q * (GRAIN * .47)).rgb - .5; g.xy = g.xy * TW; ht += w * g.b; hew += w * put; } }
+        #define SIDE(w, q, put) if (w > 0.) { vec3 g = texture2D(tGrain, vObj.q * gs).rgb - .5; g.y = -g.y; gt += w * g.b; gn += w * put; if (uFine > 0.) { g = texture2D(tGrain, TW * op.q * (GRAIN * .47)).rgb - .5; g.y = -g.y; g.xy = g.xy * TW; ht += w * g.b; hew += w * put; } }
         if (nigh > 0.) { SIDE(gw.x, zy, vec3(0., g.g, g.r)) SIDE(gw.y, xz, vec3(g.r, 0., g.g)) SIDE(gw.z, xy, vec3(g.r, g.g, 0.)) gt *= ga; gn *= ga; }
         float n1 = vn(op * 9.), n2 = saturate(.5 + gt), n3 = vn(op * 2.3);
         // Глыба: слои и редкие тонкие прожилки идут одним наклоном сквозь всю статую, у каждой со своего места; через лицо и руки не проходят.
         // Поры, сколы на рёбрах, стёртая бронза — из того же шума и зерна. hurt — место, где именно эту статую когда-то задели: рёбра там отбиты
         float dent = 0., mott = 1., vein = 0., pore = 0., chip = 0., worn = 0., bed = dot(vObj, vec3(.66, 1.02, .42)) + vOwn.x * 5.3 + n3 * .30;
         if (uFine > 0. && nigh > 0.) { float q = nigh * (1. - .85 * skin) * (1. - .8 * bronze) * (1. - .8 * plinth), sp = mix(smoothstep(.36, .70, n1), smoothstep(.46, .66, n1) * smoothstep(.07, .15, -ht), uSoft); dent = q * smoothstep(.12, .26, -ht) * sp; mott = 1. + q * ht * 1.3;
-          hew *= q * (mix(1.5, .55, uSoft) + mix(1.8, 2.6, uSoft) * sp * smoothstep(.03, .09, length(hew))); }   // пологое — почти ровно, крутое — резко: сколы с краем, а не рябь
+          hew *= q * (mix(1.5, .55, uSoft) + mix(1.8, 2., uSoft) * sp * smoothstep(.03, .09, length(hew))); }   // пологое — почти ровно, крутое — резко: сколы с краем, а не рябь
         if (uFine > 0.) {
           float bare = 1. - skin, at = vOwn.x * 23., hurt = 1. - smoothstep(.10, .20, length(vObj - vec3(.20 * sin(at), .34 + .5 * fract(at * .37), .20 * cos(at))));
           vein = (1. - smoothstep(.004, .010 + .016 * n1, abs(fract(bed * 1.35) - .5))) * smoothstep(.62, .36, n3) * bare;
@@ -200,7 +201,7 @@ function stone2(side, normal, data, kind) {
         st = mix(st, cVein * (.8 + .4 * n2), vein * uVein);
         st = mix(cDeep, st, smoothstep(0., .86, cav));
         st = mix(st, cDeep, pit * .45);
-        st *= (1. + gt * GRAIN_TONE) * (1. - .45 * pore) * (1. - .30 * dent) * mott;
+        st *= (1. + gt * GRAIN_TONE) * (1. - .45 * pore) * (1. - mix(.30, .55, uSoft) * dent) * mott;
         bronze *= 1. - .75 * worn * (1. - bright);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness - gt * .5 - .26 * smoothstep(.42, .75, n3) * cav + .12 * pore;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(metalness, .62, bronze);')
@@ -257,6 +258,7 @@ export function raw(side, crumb) {
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 w3 = abs(cross(dFdx(vObj), dFdy(vObj))) + 1e-12; w3 /= max(w3.x, max(w3.y, w3.z)); w3 *= w3; w3 *= w3; w3 /= w3.x + w3.y + w3.z;   // карта ложится с трёх сторон: на косой грани не тянется
         vec3 gx = texture2D(tGrain, vObj.zy * 5.6).rgb - .5, gy = texture2D(tGrain, vObj.xz * 5.6).rgb - .5, gz = texture2D(tGrain, vObj.xy * 5.6).rgb - .5;
+        gx.r = -gx.r; gy.r = -gy.r; gz.r = -gz.r;   // fell ждёт подъём, а в карте спуск; по вертикали карта и так перевёрнута загрузкой, поэтому знак меняется только у r: иначе ямки наполовину освещены как бугорки
         float gt = dot(w3, vec3(gx.b, gy.b, gz.b)), px = length(fwidth(vObj)) * ${k}, near = uFine * (1. - smoothstep(.012, .035, px)); vec3 gn = w3.x * vec3(0., gx.g, gx.r) + w3.y * vec3(gy.r, 0., gy.g) + w3.z * vec3(gz.rg, 0.);
         vec3 op = vObj * ${k}; op += .010 * sin(op.yzx * 43.) + .005 * sin(op.zxy * 101.); vec4 A = scallop(op * 7., 26.), B = near > 0. ? scallop(op * 27. + 5., 11.) : vec4(0., 0., 0., .5);
         float edge = min(vRim.x, min(vRim.y, vRim.z)), rimK = (1. - smoothstep(.004, .012 + .022 * B.w + .03 * gt, edge)) * smoothstep(.0, .012, .03 - px);
