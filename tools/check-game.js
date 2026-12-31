@@ -209,7 +209,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       h.ok((await v())[2] === 'Вид сверху', 'сначала — обычный вид');
       await h.p.mouse.move(110, 480); await h.p.mouse.down(); await h.p.mouse.move(110, 450, { steps: 4 }); await h.p.mouse.move(110, 410, { steps: 6 }); await h.p.waitForTimeout(90); await h.p.mouse.up(); await h.p.evaluate(() => { for (let i = 0; i < 90; i++) __app.stage.step(1 / 30); });
       const a = await v(); h.ok(!a[0] && a[1] > .7 && a[2] === 'Обычный вид' && a[3] !== 'null', 'наклонили пальцем: ' + a.join(', '));
-      await h.p.reload(); await h.boot(); const b = await v(); h.ok(Math.abs(b[1] - a[1]) < .02 && b[2] === 'Обычный вид', 'после перезапуска вид тот же: ' + b[1]);
+      await h.p.reload(); await h.boot(); await h.pump(); const b = await v(); h.ok(Math.abs(b[1] - a[1]) < .02 && b[2] === 'Обычный вид', 'после перезапуска вид тот же: ' + b[1]);
       await h.menu('#view'); h.ok(await h.until('__app.stage.isHome'), 'кнопка вернула обычный вид'); const e = await v(); h.ok(e[2] === 'Вид сверху' && e[3] === 'null', 'в меню снова «Вид сверху»');
     }],
     ['iPad боком', { moves: 'd2d4 d7d5 c2c4 d5c4'.split(' '), w: 1133, h: 744 }, async (h) => { await h.shot('ipad'); const o = await h.p.evaluate(() => { const s = __app.stage, r = s.renderer.info.render; s.shadows = true; shot(); return [r.calls, r.triangles]; }); h.ok(o[0] < 120 && o[1] < 520000, `кадр: ${o[0]} вызовов, ${Math.round(o[1] / 1000)} тысяч треугольников вместе с тенями`); }],
