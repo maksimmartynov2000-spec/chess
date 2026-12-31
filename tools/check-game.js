@@ -204,10 +204,10 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
     }],
     ['удобный вид и свой вид', { moves: ['e2e4', 'e7e5'] }, async (h) => { // доска важнее зала: клетки не мельче пальца; свой вид игра помнит, кнопка возвращает обычный
       const cell = () => h.p.evaluate(() => { const s = __app.stage, q = (a, b) => s.screen(b)[0] - s.screen(a)[0], y = (a, b) => s.screen(a)[1] - s.screen(b)[1]; return [q('a8', 'h8') / 7, q('a1', 'h1') / 7, y('a1', 'a8') / 7 * 8]; });
-      const c = await cell(); h.ok(c[0] >= 40 && c[0] / c[1] >= .85 && c[2] >= 290, `клетка вдали ${c[0].toFixed(1)}, вблизи ${c[1].toFixed(1)}, поле в высоту ${c[2].toFixed(0)}`);
+      const c = await cell(); h.ok(c[0] >= 44 && c[0] / c[1] >= .85 && c[2] >= 290, `клетка вдали ${c[0].toFixed(1)}, вблизи ${c[1].toFixed(1)}, поле в высоту ${c[2].toFixed(0)}`);
       const v = () => h.p.evaluate(() => { const s = __app.stage; return [s.isHome, +s.pol.toFixed(2), document.querySelector('#viewTxt').textContent, localStorage.getItem('app--:view')]; });
       h.ok((await v())[2] === 'Вид сверху', 'сначала — обычный вид');
-      await h.p.mouse.move(200, 500); await h.p.mouse.down(); await h.p.mouse.move(200, 470, { steps: 4 }); await h.p.mouse.move(200, 430, { steps: 6 }); await h.p.waitForTimeout(90); await h.p.mouse.up(); await h.p.evaluate(() => { for (let i = 0; i < 90; i++) __app.stage.step(1 / 30); });
+      await h.p.mouse.move(110, 480); await h.p.mouse.down(); await h.p.mouse.move(110, 450, { steps: 4 }); await h.p.mouse.move(110, 410, { steps: 6 }); await h.p.waitForTimeout(90); await h.p.mouse.up(); await h.p.evaluate(() => { for (let i = 0; i < 90; i++) __app.stage.step(1 / 30); });
       const a = await v(); h.ok(!a[0] && a[1] > .7 && a[2] === 'Обычный вид' && a[3] !== 'null', 'наклонили пальцем: ' + a.join(', '));
       await h.p.reload(); await h.boot(); const b = await v(); h.ok(Math.abs(b[1] - a[1]) < .02 && b[2] === 'Обычный вид', 'после перезапуска вид тот же: ' + b[1]);
       await h.menu('#view'); h.ok(await h.until('__app.stage.isHome'), 'кнопка вернула обычный вид'); const e = await v(); h.ok(e[2] === 'Вид сверху' && e[3] === 'null', 'в меню снова «Вид сверху»');
@@ -242,7 +242,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
           if (side ? L < T || R > B.left || top < 0 || low > innerHeight : top < T || low > B.top || L < 0 || R > innerWidth) bad.push('доска под надписями');
           const share = side ? Math.max((R - L) / (B.left - T), (low - top) / innerHeight) : (R - L) / innerWidth, up = top - T, down = B.top - low; if (share < (side ? .68 : .75)) bad.push('доска мелкая: ' + share.toFixed(2)); if (!side && up > down * 2.6) bad.push(`доска низко: сверху ${up | 0}, снизу ${down | 0}`);
           window.magic.toast('Дед Мох: «Хороший ход, запомню»', 1); const y = box($('#say')); if (side ? y.right > T + 12 : y.bottom > top) bad.push('реплика закрывает доску');
-          $('#menu').click(); const d = $('#dlgMenu'), t = [...d.querySelectorAll('.tiles button')], q = box($('#resign')); if (t.length !== 6 || t.some((b) => b.scrollWidth > b.clientWidth || Math.min(box(b).width, box(b).height) < 44)) bad.push('плитки меню');
+          $('#menu').click(); const d = $('#dlgMenu'), t = [...d.querySelectorAll('.tiles button')], q = box($('#resign')); if (t.length !== 7 || t.some((b) => b.scrollWidth > b.clientWidth || Math.min(box(b).width, box(b).height) < 44)) bad.push('плитки меню');
           if (q.top - Math.max(...t.map((b) => box(b).bottom)) < 16) bad.push('«Сдаться» вплотную к остальным'); if (box(d.querySelector('.x')).bottom > Math.min(...t.map((b) => box(b).top)) - 4) bad.push('крестик касается плиток'); if (d.scrollHeight > d.clientHeight + 1) bad.push(`меню не целиком (${d.scrollHeight} из ${d.clientHeight})`); d.close();
           return bad;
         }, [names, says]);
