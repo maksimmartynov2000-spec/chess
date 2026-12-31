@@ -218,6 +218,33 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       const cut = await h.p.evaluate(async () => { const s = __app.stage; __app.go('h8h7'); for (let i = 0; i < 400; i++) { s.step(1 / 30); await new Promise((q) => setTimeout(q)); const p = s.pieces.get('h7'); if (p && p.mesh.geometry !== p.K.body && p.mesh.material.userData.u.uAng.value[p.K.bend.id.a0] > 1.5) { s.setPosition(Object.fromEntries([...s.pieces].map(([q, x]) => [q, x.id])), true); return [p.mesh.geometry === p.K.body, p.turn]; } } return null; });
       h.ok(cut && cut[0] && cut[1] === 0, 'прервали на замахе — рука и поворот вернулись');
     }],
+    ['статуи оживают', { moves: 'h2h4 g7g5 h4g5 a7a6'.split(' '), set: { spin: 'off', kino: 'hits' } }, async (h) => {
+      // в кино ладья просыпается и бьёт, пешка замечает и закрывается щитом; stop — на какой секунде отменить ход
+      const play = (mv, stop) => h.p.evaluate(async ([mv, stop]) => {
+        const s = __app.stage, p = s.pieces.get(mv.slice(0, 2)), v = s.pieces.get(mv.slice(2)), r = { t: 0, a: 0, b: 0, look: 0, shield: 0, rise: 0, gap: null, cost: 0, n: 0 }, sh = s.shatter.bind(s), fl = s.flush.bind(s); let done = false; s.still = false; s.shown = -1e9;
+        const eyes = (x) => (x.mesh.geometry !== x.K.body && x.mesh.material.userData.u.uEyes.value) || 0, bone = (x, k) => (x.ang ? Math.abs(x.ang[x.K.bend.id[k]]) : 0);
+        s.flush = (x) => { const t = performance.now(); fl(x); r.cost += performance.now() - t; r.n++; };
+        s.shatter = (...a) => { // обломки появляются там, где была ожившая фигура: щит — у поднятого щита
+          const pos = v.ang && s.shape(v.K, v.ang, 0, v.K.n, 1, new Float32Array(v.K.n * 3), 0), was = new Set(s.scene.children); let lo = 0; sh(...a); if (!pos) return;
+          const V = v.g.position.constructor, q = new V(), box = (get, n) => { let m = -9, k = -9; for (let i = 0; i < n; i++) { get(i); m = Math.max(m, q.y); k = Math.max(k, Math.hypot(q.x - v.g.position.x, q.z - v.g.position.z) * (q.y > .7)); } return [m, k]; };
+          const whole = box((i) => v.g.localToWorld(q.fromArray(pos, i * 3)), v.K.n); let bits = [-9, -9];
+          for (const m of s.scene.children) if (!was.has(m) && m.isMesh && Array.isArray(m.material)) { m.updateMatrixWorld(); const g = m.geometry.attributes.position, b = box((i) => m.localToWorld(q.fromBufferAttribute(g, i)), g.count); bits = bits.map((x, i) => Math.max(x, b[i])); }
+          r.gap = Math.max(...bits.map((x, i) => Math.abs(x - whole[i])));
+        };
+        __app.go(mv).then(() => { done = true; }); await new Promise((q) => setTimeout(q));
+        for (; r.t < 20 && !(done && __app.idle); r.t += 1 / 30) {
+          s.step(1 / 30); r.a = Math.max(r.a, eyes(p)); r.look = Math.max(r.look, bone(p, 'hy')); r.rise = Math.max(r.rise, bone(p, 'rise')); if (!v.gone) { r.b = Math.max(r.b, eyes(v)); r.shield = Math.max(r.shield, bone(v, 'l0')); }
+          if (stop && r.t > stop) { document.querySelector('#undo').click(); for (let k = 0; k < 200 && !(__app.idle && !s.moving); k++) { s.step(1 / 30); await new Promise((q) => setTimeout(q)); } break; }
+          await new Promise((q) => setTimeout(q));
+        }
+        s.shatter = sh; s.flush = fl; r.back = [...s.all].every((x) => x.mesh.geometry === x.K.body && !x.life && !x.ang) && !s.limbs.size; r.t = +r.t.toFixed(2); r.ms = +(r.cost / Math.max(1, r.n)).toFixed(2); return r;
+      }, [mv, stop]);
+      for (const [name, at] of [['пробуждении', .8], ['замахе', 2.3]]) { const r = await play('h1h7', at); h.ok(r.a > .5 && r.back, `отменили ход на ${name}: глаза погасли, все застыли`); await h.same('статуи на местах'); }
+      let r = await play('h1h7'); h.ok(r.a === 1 && r.b === 1 && r.look > .2 && r.rise > .03, `ладья проснулась: глаза, взгляд ${r.look.toFixed(2)}, плечи`); h.ok(r.shield > .7, 'пешка вскинула щит');
+      h.ok(r.gap !== null && r.gap < .03, `раскололась из той же позы: расхождение ${r.gap && r.gap.toFixed(3)}`); h.ok(r.back, 'ладья снова застыла'); h.ok(r.t < 6, `весь показ ${r.t} с`); h.ok(r.ms < 3, `поза за кадр считается ${r.ms} мс`); await h.same('статуи на местах');
+      await h.p.evaluate(() => { __app.stage.kino = 'off'; }); r = await play('h8h7'); h.ok(r.a === 0 && r.b === 0 && r.back, 'кино выключено — никто не оживает');
+      await h.p.evaluate(() => { __app.stage.kino = 'hits'; }); await h.same('статуи на местах');
+    }],
     ['удар у каждой фигуры свой', { moves: ['e2e4', 'd7d5'], set: { spin: 'off', kino: 'off' } }, async (h) => {
       // все шесть фигур бьют по очереди: рука поднялась, оружие дошло до камня (так и летят обломки), потом всё вернулось на место
       const hit = (mv) => h.p.evaluate(async (mv) => {

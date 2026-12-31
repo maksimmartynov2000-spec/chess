@@ -277,7 +277,7 @@ export class Stage {
     const film = victim ? this.shootHit(p, victim, a, b, dir, len, m.capture !== m.to) : this.shoot({ p, a, b, quiet: true });
     const live = film && film.wakes; // в кино статуя просыпается, пока камера подлетает
     if (live) this.wait(film.short ? 0 : film.cut ? .22 : .48).then(() => this.rouse(p, victim, film.short ? .55 : .8));
-    if (film) await this.wait(victim ? (film.short ? .15 : film.cut ? .3 : .55) + (live ? film.short ? .2 : .6 : 0) : .22);
+    if (film) await this.wait(victim ? (film.short ? .15 : film.cut ? .3 : .55) + (live ? film.short ? .2 : .5 : 0) : .22);
     if (live) film.close = 0; // пошла — камера отъезжает к обеим
     if (!victim) {
       if (hop) await this.leap(p, a, b); else await this.glide(p, a, b);
@@ -530,7 +530,7 @@ export class Stage {
     await this.tween(.06 / R, () => {}); // мгновение неподвижности в точке удара
     await this.tween(T[3] / R, (t) => blow(lerp(end, on, easeOut(t))));
     const k0 = Math.min(1, on * 1.6);
-    await this.tween((T[4] + (L ? .12 : 0)) / R, (t) => {
+    await this.tween((T[4] + (L ? .06 : 0)) / R, (t) => {
       const k = (1 - ease(t)) * k0; pose(last.map((x) => x * k / k0), aim * k, M.lean[1] * k, M.push[1] * k, k / k0, 1);
       if (L) { L.look = 1 - ease(clamp(t * 1.3, 0, 1)); L.eyes = 1 - ease(clamp(t * 1.5 - .5, 0, 1)); }
     });
