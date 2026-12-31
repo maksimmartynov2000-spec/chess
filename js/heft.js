@@ -10,10 +10,10 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + 
 // per — шагов на клетку, roll и hop — переваливается с края на край и привстаёт на каждом; heave — идёт толчками, lean — наклон на ходу, twist — доворот корпуса на ходу; fall — как быстро падает обратно, качнувшись
 export const HEFT = {
   p: { m: .30, sec: .90, jerk: .060, stick: .02, up: .34, down: .24, back: .060, nod: .070, per: 2, roll: .055, hop: .030, heave: 0, lean: .015, twist: 0, fall: 15 },   // солдат: марширует, встаёт с притопом
-  r: { m: 1, sec: 1, jerk: .070, stick: .10, up: .40, down: .17, back: .050, nod: .075, per: 0, roll: 0, hop: 0, heave: .30, lean: 0, twist: 0, fall: 8 },               // башня: дёрнулась, упёрлась, идёт толчками, встаёт как вкопанная
+  r: { m: 1, sec: 1, jerk: .080, stick: .05, up: .36, down: .17, back: .050, nod: .075, per: 0, roll: 0, hop: 0, heave: .30, lean: 0, twist: 0, fall: 8 },               // башня: дёрнулась, упёрлась, идёт толчками, встаёт как вкопанная
   b: { m: .50, sec: .94, jerk: .060, stick: .03, up: .44, down: .40, back: .055, nod: .050, per: .5, roll: .040, hop: 0, heave: 0, lean: 0, twist: .10, fall: 9 },        // плывёт, чуть покачиваясь
   q: { m: .55, sec: .90, jerk: .060, stick: .02, up: .28, down: .30, back: .075, nod: .060, per: 0, roll: 0, hop: 0, heave: 0, lean: .045, twist: .16, fall: 10 },        // срывается сразу и идёт с наклоном вперёд
-  k: { m: .85, sec: 1, jerk: .065, stick: .07, up: .30, down: .24, back: .040, nod: .062, per: 2, roll: .060, hop: 0, heave: .16, lean: 0, twist: 0, fall: 8 },        // тяжело переступает с края на край
+  k: { m: .85, sec: 1, jerk: .070, stick: .03, up: .30, down: .24, back: .040, nod: .062, per: 2, roll: .060, hop: 0, heave: .16, lean: 0, twist: 0, fall: 8 },        // тяжело переступает с края на край
   n: { m: .75, sec: 1, jerk: 0, stick: 0, up: .3, down: .3, back: .04, nod: .070, per: 0, roll: 0, hop: 0, heave: 0, lean: 0, twist: 0, fall: 9 },                   // не едет, а прыгает: здесь только посадка
 };
 
