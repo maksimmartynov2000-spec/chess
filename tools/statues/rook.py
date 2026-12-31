@@ -446,7 +446,8 @@ def relief(P, pid):
     col = zm > Z_NECK                                                 # ворот: валики по краям, заклёпки
     hp += col * (.0028 * np.maximum(bump(zm - Z_NECK - .007, .007), bump(zm - Z_NECK - .038, .007)) + .0024 * rivets(cell(tm / TAU * 12) * TAU / 12 * .16, zm - Z_NECK - .022, .0055))
     h[m] = hp; br[m] = bp; calm[m] = .88
-    shade[m] = np.maximum(shade[m], backplate(xm, zm, back, hp, bp)); h[m] = hp; br[m] = bp
+    dk, fl = backplate(xm, zm, back, hp, bp); shade[m] = np.maximum(shade[m], dk); h[m] = hp; br[m] = bp
+    w, u, v = np.zeros((3, n)); w[m], u[m], v[m] = fl, xm, zm; flats = [(w, u, v)]
     # руки: кромки пластин у суставов, заклёпки, веер на крыле налокотника, полосы рукавицы
     m = pid == PID['arm']
     Pm = P[m]; ha = np.zeros(len(Pm)); ba = np.zeros(len(Pm))
@@ -552,10 +553,10 @@ def relief(P, pid):
     h[m] = hm_; br[m] = bm; calm[m] = .8
     calm[pid == PID['ped']] = 0
     gild = br * (pid <= PID['plate'])                              # золото обручей и наспинника
-    return h, br, calm, shade, gild
+    return h, br, calm, shade, gild, flats
 
 
-def iron(t, half, s, step, end=None):
+def forged(t, half, s, step, end=None):
     """Окованная полоса: t — поперёк от середины, s — вдоль, step — шаг заклёпок. Два золотых ребра по краям, между ними тёмное железо с золотыми заклёпками.
     Возвращает: где она, высоту, золото и тень."""
     on = np.abs(t) < half
@@ -575,7 +576,7 @@ def hoops(m, th, z, r, a2, h, br, calm, shade):
         L.insert(0, (free, (b - np.radians(a)) * r, .0170, z - HOOP[0], .0440, (z > HOOP[0]) & (z < HOOP[1])))
     for where, t, half, s, step, end in L:
         w = where if end is None else where & end
-        on, hh, gold, dark = iron(t[w], half, s[w], step)
+        on, hh, gold, dark = forged(t[w], half, s[w], step)
         i = np.flatnonzero(w)
         edge = .0030 * bump(np.abs(t[w]) - half - .002, .0040) * ~on
         h[i] = np.where(on, hh, h[i] - edge); br[i] = np.where(on, gold, br[i]); shade[i] = np.where(on, .85 * dark, shade[i]); calm[i] = np.where(on, .8, calm[i])
@@ -589,39 +590,46 @@ HOOP = (.292, .522)                # обручи на стене: высоты 
 def tower_sign(x, y, r):
     """Знак ладьи — башенка с тремя зубцами и воротами: расстояние до края. r — половина высоты, середина знака в начале."""
     x, y = np.abs(x) / r, y / r
-    d = np.maximum(x - .48, np.maximum(-.98 - y, y - .35))           # ствол
-    d = np.minimum(d, np.maximum(x - .70, np.abs(y - .42) - .17))     # площадка
-    d = np.minimum(d, np.maximum(x - .70, np.abs(y + .86) - .13))     # цоколь
-    d = np.minimum(d, np.maximum(np.minimum(np.abs(x) - .17, np.abs(x - .56) - .14), np.abs(y - .75) - .22))      # зубцы
-    return np.maximum(d, -np.maximum(np.where(y > -.42, np.hypot(x, y + .46), x) - .15, -.99 - y)) * r
+    d = np.maximum(x - .54, np.maximum(-.98 - y, y - .35))           # ствол
+    d = np.minimum(d, np.maximum(x - .76, np.abs(y - .40) - .17))     # площадка
+    d = np.minimum(d, np.maximum(x - .76, np.abs(y + .84) - .15))     # цоколь
+    d = np.minimum(d, np.maximum(np.minimum(x - .19, np.abs(x - .59) - .17), np.abs(y - .75) - .24))      # зубцы
+    return np.maximum(d, -np.maximum(np.where(y > -.52, np.hypot(x, y + .52), x) - .17, -.99 - y)) * r
 
 
 def backplate(x, z, back, h, b):
-    """Наспинник: ремни — тёмная кожа с золотой строчкой, кромки кирасы и ворота в золоте, между лопатками щиток со знаком башни. Меняет h и b, возвращает тень."""
+    """Наспинник: ремни — тёмная кожа с золотой строчкой, кромки кирасы и ворота в золоте, поверх щиток со знаком башни. Меняет h и b, возвращает тень и место щитка."""
     dark = np.zeros(len(x))
     for zb, wd in ((.893, .0175), (.772, .0165)):
         on = back & (np.abs(z - zb) < wd) & (np.abs(x) < .190); e = bump(np.abs(z - zb) - wd + .0040, .0042) * on
         b[:] = np.maximum(b, smooth(e, .3, .6)); dark = np.maximum(dark, .8 * on)
     for t, w in ((z - (Z_PLATE + .010), .0090), (z - 1.016, .0090), (z - Z_NECK - .007, .0080)):
         k = bump(t, w) * back; h[:] = np.maximum(h, .0040 * k); b[:] = np.maximum(b, smooth(k, .25, .6))
-    y = z - .957; c = tower_sign(x, y / 1.08, .044); rho = np.hypot(x, y / 1.05)
-    on = back & (rho < .0700); ring = bump(rho - .0635, .0068); k = np.maximum(ring, emboss(c, .0050)); g = np.maximum(smooth(ring, .25, .6), smooth(-c, 0, .0012))
-    h[:] = np.where(on, .0040 + .0040 * k, h); b[:] = np.where(on, g, b); dark = np.where(on, .85, dark)
-    return dark * (1 - smooth(b, .2, .6))
+    # щиток с башней — главный знак: во всю высоту наспинника, вытянут вверх, потому что игрок видит спину сверху
+    v = z - PLATE_Z; u = np.abs(x); e = np.maximum(np.maximum(u - .118, v - .118), np.where(v < -.02, np.hypot(u + .11, v + .02) - .228, -9))      # край щитка
+    c = tower_sign(x, (v - .010) / 1.12, .086); on = back & (e < 0); ring = bump(e + .0095, .0095)
+    k = np.maximum(ring, emboss(c, .0080)); g = np.maximum(smooth(ring, .2, .5), smooth(-c, 0, .0014))
+    row = np.floor(v / .0235); brick = np.maximum(bump(cell(v / .0235) * .0235, .0026), bump(cell(x / .034 + .5 * (row % 2)) * .034, .0024))      # знак сложен из камней
+    k = k - .16 * brick * (c < -.004)
+    h[:] = np.where(on, .0045 + .0046 * k, h) - .0022 * bump(e - .003, .005) * back * ~on; b[:] = np.where(on, g, b); dark = np.where(on, 1., dark)
+    return dark * (1 - smooth(b, .2, .6)), back * smooth(.004 - e, 0, .006)
+
+
+PLATE_Z = .888                     # середина щитка на спине
 
 
 def bake():
     """Карты: нормали с резьбой и следами камня; тень в складках, бронза, рёбра и ямки."""
     G = need('gbuf')
     pid = G['pid']; P = G['P'].astype(np.float64)
-    h, br, calm, shade, gild = relief(P, pid)
+    h, br, calm, shade, gild, flats = relief(P, pid)
     no = np.zeros(len(pid), bool)
-    Mp = bake_maps(G, need('solid')['d'], h, br, calm, ped=pid == PID['ped'], skin=no, bright=no, hair=no,
+    Mp = bake_maps(iron(G, flats), need('solid')['d'], h, br, calm, ped=pid == PID['ped'], skin=no, bright=no, hair=no,
                    worn=[pid == PID['tower'], pid == PID['plate'], pid == PID['shield']], seed=53)
     mask, hit = G['mask'], G['hit']; d = Mp['d'].astype(np.float32)
     a = np.zeros(mask.shape, np.float32); a[mask] = d[..., 0][mask] * (1 - .6 * shade * hit)      # ниши, щели и отверстия темнее — прямо в карту тени
     d[..., 0] = spread(a, mask)
-    return tint({'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}, mask, -gild * hit)
+    return tint({'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}, mask, (flats[0][0] * shade - gild) * hit, flats)
 
 
 def weights(P, k):
