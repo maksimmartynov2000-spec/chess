@@ -371,9 +371,9 @@
     el.querySelector('.art').innerHTML = name === 'kings' ? ['l', 'r'].map((c) => `<div class="${c}">${pic('kings')}${pic('kings-lit', 'on')}</div>`).join('') + '<div class="seam"></div>' : name ? pic(name, 'poster') : '';
   };
   if (!window.appUpdated) {
-    const still = !!window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches, n = store.get('intro', 0) | 0; // без движения — только картинка; в темноте у факела смотреть не на что
+    const calm = !!window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches, brief = magic.brief = !calm && store.get('open', false) && Math.abs(Date.now() - store.get('seen', 0)) < 6 * 36e5, still = calm || brief, n = store.get('intro', 0) | 0; // без движения — только картинка; в темноте у факела смотреть не на что. brief — вернулись к начатой партии, а заставку сегодня уже видели: картинка на время загрузки, и сразу доска
     const list = still ? ['kings', 'smash'] : (store.get('settings', 0) || {}).effects === 'off' ? ['kings', 'knight'] : ['smash', 'kings', 'knight'];
-    magic.intro = list[n % list.length]; magic.dress($('#splash'), magic.intro, still); store.set('intro', (n + 1) % 6);
+    magic.intro = list[n % list.length]; magic.dress($('#splash'), magic.intro, still); store.set('intro', (n + 1) % 6); if (!still) store.set('seen', Date.now());
   } else $('#splash').querySelector('.name').style.visibility = $('#splash').querySelector('.low').style.visibility = 'hidden'; // после обновления — без заставки
 
   // ---------- что приложение сообщает обновлению ----------

@@ -578,18 +578,28 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       }
     }],
     ['заставка: при каждом запуске другая', { motion: true, moves: ['e2e4'] }, async (h) => {
+      await h.p.addInitScript(() => localStorage.removeItem('app--:seen')); // каждый запуск — с заставкой целиком
       const seen = [], now = () => h.p.evaluate(() => [magic.intro, !!document.querySelector('#splash'), appBusy()]);
       for (let i = 0; i < 4; i++) { if (i) { await h.p.reload(); await h.boot(); } const [name, on, busy] = await now(); seen.push(name); if (!i) h.ok(on && busy, 'идёт — обновляться нельзя'); await h.pump(); if (await h.p.evaluate(() => !!document.querySelector('#splash') || !__app.idle)) h.ok(false, name + ' не закончилась'); }
       h.ok(seen.join(' ') === 'smash kings knight smash', 'по кругу: ' + seen.join(', ')); await h.same('статуи на местах');
       await h.p.evaluate(() => { document.querySelector('#openSet').click(); document.querySelector('#smash [data-v="off"]').click(); }); await h.p.reload(); await h.boot(); h.ok((await now())[0] !== 'smash', 'разрушение выключено — пешку в заставке не разбивают'); await h.pump(); await h.same('статуи на местах');
     }],
     ['заставка: медленная сеть и касание', { motion: true, moves: ['e2e4'], store: { intro: 0 } }, async (h) => {
+      await h.p.addInitScript(() => localStorage.removeItem('app--:seen')); // каждый запуск — с заставкой целиком
       for (const name of ['kings', 'knight', 'smash']) {
         let free; const wait = new Promise((r) => { free = r; }); await h.p.route('**/models/queen.bin', async (r) => { await wait; await r.continue(); }); await h.p.reload(); await h.p.waitForFunction(() => { const e = [...document.querySelectorAll('#splash img')]; return e.length && e.every((x) => x.complete && x.naturalWidth); }); await h.p.waitForTimeout(1500);
         const o = await h.p.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), i = r('#splash img'), b = r('#load'); return [magic.intro, !__app.stage, i.height >= innerHeight && i.width >= innerWidth, b.width > 100 && b.bottom < innerHeight, appBusy()]; }); await h.p.screenshot({ path: path.join(WORK, `game-zastavka-${name}.png`) });
         h.ok(o.join() === [name, true, true, true, true].join(), `${name}: пока грузится, видна картинка во весь экран и полоса`); const early = name !== 'knight'; if (early) await h.p.touchscreen.tap(200, 400); free(); await h.boot(); await h.p.unroute('**/models/queen.bin');
         if (early) { const t = await h.p.evaluate(async () => { let t = 0; for (; t < 9 && (!__app.idle || document.querySelector('#splash')); t += 1 / 30) { __app.stage.step(1 / 30); await new Promise((r) => setTimeout(r, 5)); } return +t.toFixed(2); }); h.ok(t < 1.5, `${name}: коснулись, пока грузится, — доска без заставки, через ${t} с`); } else await h.p.touchscreen.tap(200, 400); h.ok(await h.until('__app.idle && !document.querySelector("#splash")'), `${name}: коснулись — доска`); h.ok(await h.moves() === 'e2e4' && !await h.p.evaluate(() => __app.stage.sel), 'касание не задело фигуры'); await h.same('статуи на местах');
       }
+    }],
+    ['заставка: вернулись к партии — сразу доска', { motion: true, moves: ['e2e4', 'e7e5'] }, async (h) => { // от запуска до хода — одно касание фигуры и одно клетки
+      const run = () => h.p.evaluate(async () => { let t = 0; for (; t < 9 && (!__app.idle || document.querySelector('#splash')); t += 1 / 30) { __app.stage.step(1 / 30); await new Promise((r) => setTimeout(r, 5)); } return +t.toFixed(2); });
+      h.ok(await h.p.evaluate(() => !magic.brief), 'первый запуск — заставка целиком'); const full = await run();
+      await h.p.reload(); await h.boot(); const names = [await h.p.evaluate(() => magic.intro)]; h.ok(await h.p.evaluate(() => magic.brief), 'второй запуск, партия не кончена — коротко'); const t = await run(); h.ok(t < 2 && t < full, `доска через ${t} с вместо ${full}`);
+      await h.move('g1', 'f3'); h.ok((await h.moves()).endsWith('g1f3'), 'два касания — и ход сделан'); await h.pump();
+      await h.p.reload(); await h.boot(); names.push(await h.p.evaluate(() => magic.intro)); h.ok(names[0] !== names[1], 'картинка каждый раз другая'); await run();
+      await h.p.evaluate(() => { __app.newGame('friend', 'fitil', 'w'); }); await h.pump(); await h.p.reload(); await h.boot(); h.ok(await h.p.evaluate(() => !magic.brief), 'партии нет — заставка снова целиком');
     }],
     ['заставка: «Уменьшение движения»', { moves: ['e2e4'] }, async (h) => {
       const o = []; for (let i = 0; i < 3; i++) { if (i) { await h.p.reload(); await h.boot(); } o.push(await h.p.evaluate(() => { const e = document.querySelector('#splash'); return [magic.intro, !e || e.classList.contains('still'), document.body.classList.contains('opening')].join(); })); await h.pump(); }

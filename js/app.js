@@ -50,7 +50,7 @@ let kept = ''; const mark = () => JSON.stringify([game.id, game.moves, game.over
 function load() { const r = shelves.game(shelves.on); chess = r ? r.chess : new Chess(); game = r ? r.game : blank(); kept = mark(); return !!r; }
 function save() { // партия поменялась: счётчик этого устройства — чтобы облако знало, чья запись новее
   const k = mark(); if (k !== kept) { kept = k; const d = shelves.dev(); if (!game.id) game.id = newId(); game.n = { ...game.n, [d]: (game.n[d] || 0) + 1 }; game.t = Date.now(); if (!game.b) game.b = game.t; }
-  shelves.set(shelves.on, 'game', game); cloud.touch();
+  shelves.set(shelves.on, 'game', game); store.set('open', !!game.moves.length && !over()); cloud.touch();
 }
 const bot = () => botById(game.bot);
 const mine = () => (game.mode === 'friend' ? chess.turn() : game.me);
@@ -464,7 +464,7 @@ M.restore = (s) => {
   if (s && s.view) { if (stage) { stage.setView(s.view); render(); } else pending = s.view; } };
 
 // ---------- запуск ----------
-const first = !load();
+const first = !load(); store.set('open', !!game.moves.length && !over()); // начатая партия: следующий запуск — сразу к доске
 render(); M.opened();
 
 async function opening(intro) {
@@ -493,7 +493,7 @@ async function begin() {
     s = new Stage($('#hall')); s.effects = wreck(); s.kino = set.kino; s.tempo = TEMPO[set.tempo] || 1; s.eco = set.eco === 'on';
     s.sound = (...a) => sound.play(...a); s.onPick = onPick; s.onGrab = (t) => { sound.unlock(); return grab(t); }; s.onLift = choose; s.onCarry = near; s.onDrop = (a, b) => tryMove(a, b, true); s.onOver = () => sound.play('tap'); s.still = calm;
     s.onFilm = (k) => { const b = document.body.classList, on = k > .02; if (on !== b.contains('kino')) { b.toggle('kino', on); $('#call').classList.remove('on'); } for (const q of ['#top', '#bottom', '#shade']) { const e = $(q).style, o = Math.max(0, 1 - 1.8 * k); e.opacity = o; e.visibility = o ? '' : 'hidden'; } }; // на время показа экран чистый
-    if (splash && !calm) intro = new Intro(s, M.intro, $('#splash'));
+    if (splash && !calm && !M.brief) intro = new Intro(s, M.intro, $('#splash'));
     await Promise.all([s.load((k) => { $('#load i').style.transform = `scaleX(${k})`; }), intro && intro.load().catch((e) => { console.error(e); intro = null; })]);
   } catch (e) {
     console.error(e); for (const q of ['.name', '.low']) $('#splash ' + q).style.visibility = ''; $('#oops').textContent = navigator.onLine === false ? 'Нет интернета, а приложение ещё не скачалось целиком. Откройте его с интернетом один раз.' : 'Зал не открылся. Закройте приложение и откройте снова. Партия сохранена.';
