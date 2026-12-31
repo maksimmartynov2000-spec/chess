@@ -121,5 +121,26 @@
       "[data-set=kino] [aria-pressed=true]": "Нет",
       "[data-set=effects] [aria-pressed=true]": "Полное"
     }
+  },
+  {
+    "что": "версия 16: какая заставка следующая",
+    "данные": {
+      "game": {
+        "v": 1,
+        "mode": "friend",
+        "bot": "fitil",
+        "me": "w",
+        "moves": [
+          "e2e4",
+          "e7e5"
+        ],
+        "over": null,
+        "counted": false
+      },
+      "intro": 5
+    },
+    "видно": {
+      "#moves": "1. e4 e5"
+    }
   }
 ]

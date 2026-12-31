@@ -5,14 +5,14 @@
 //   несколько минут отдают то новые файлы, то прежние. Не сошлось — работает прежняя копия, попробуем в следующий раз.
 // - Копию на устройстве стёрли (целиком или частично) — при открытии с интернетом она докачивается сама (repair).
 // - Когда новая версия включена, страница узнаёт об этом по событию controllerchange (блок «обновление в фоне» в index.html).
-const BUILD = '2026-12-31·ed1f2162';
+const BUILD = '2026-12-31·c84b48d7';
 // Все файлы сайта, кроме самого sw.js. './' — это index.html. Добавили картинку — впишите: 'img/cat.png'.
 const FILES = [
   './',
   'lib/three.js',
   'lib/chess.js',
   'js/app.js',
-  'js/film.js', 'js/stage.js', 'js/viewer.js',
+  'js/film.js', 'js/stage.js', 'js/viewer.js', 'js/intro.js',
   'js/hall.js',
   'js/stone.js',
   'js/bots.js',
@@ -20,6 +20,7 @@ const FILES = [
   'js/icons.js',
   'engine/stockfish-19-lite-single.js',
   'engine/stockfish-19-lite-single.wasm',
+  'models/title.bin',
   'models/pawn.bin',
   'models/pawn-n.webp',
   'models/pawn-d.webp',
@@ -43,7 +44,7 @@ const FILES = [
   'img/floor-c.webp',
   'img/wall-c.webp',
   'img/grain.webp',
-  'img/icon.png',
+  'img/icon.png', 'img/intro-smash.webp', 'img/intro-kings.webp', 'img/intro-kings-lit.webp', 'img/intro-knight.webp',
   'licenses/stockfish-GPL-3.0.txt',
   'licenses/three-MIT.txt',
   'licenses/chess.js-BSD-2.txt',

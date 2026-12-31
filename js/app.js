@@ -6,6 +6,7 @@ import { BOTS, botById, Engine, botMove } from './bots.js';
 import { svg, ICON } from './icons.js';
 import { LETTER } from './stone.js';
 import { Viewer, FIGURES } from './viewer.js';
+import { Intro } from './intro.js';
 
 const M = window.magic, { store, $, toast } = M;
 const NAME = { w: 'Белые', b: 'Чёрные' }, RU = { p: '', n: 'К', b: 'С', r: 'Л', q: 'Ф', k: 'Кр' }, VAL = { p: 1, n: 3, b: 3, r: 5, q: 9 };
@@ -311,22 +312,35 @@ M.restore = (s) => {
   if (s && s.view) { if (stage) { stage.setView(s.view); render(); } else pending = s.view; } };
 
 // ---------- запуск ----------
-$('#splashIcon').setAttribute('d', ICON.knight);
 const first = !store.get('game', null);
 game = load() || { v: 1, mode: 'bot', bot: 'fitil', me: 'w', moves: [], over: null, counted: false };
-if (!splash) $('.intro').style.visibility = 'hidden'; // после обновления — без заставки
 render(); M.opened();
+
+async function opening(intro) {
+  try {
+    intro.set(); intro.root.querySelector('.low').style.opacity = 0; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    await intro.play();
+  } catch (e) { console.error(e); intro.end(); intro.root.remove(); } // что бы ни случилось с заставкой, партия откроется
+  const b = document.body.classList; b.remove('opening'); render();
+}
+const SPLASH = $('#splash').cloneNode(true); // чтобы показать заставку ещё раз: для проверок и роликов
+async function replay(name, hold) {
+  const el = SPLASH.cloneNode(true), intro = new Intro(stage, name, el); M.dress(el, name); el.querySelector('.low').style.opacity = 0; document.body.append(el); await intro.load(); splash = true;
+  if (hold) { intro.set(); return intro; }
+  await opening(intro); splash = false;
+}
 
 async function begin() {
   if (window.__noHall) { splash = false; $('#splash').remove(); return; } // проверкам обновления зал не нужен
-  let s;
+  let s, intro = null;
   try {
     s = new Stage($('#hall')); s.effects = set.effects; s.kino = set.kino; s.eco = set.eco === 'on';
     s.sound = (w, k, a, v) => sound.play(w, k, a, v); s.onPick = onPick; s.still = calm;
     s.onFilm = (k) => { const b = document.body.classList, on = k > .02; if (on !== b.contains('kino')) { b.toggle('kino', on); $('#call').classList.remove('on'); } for (const q of ['#top', '#bottom', '#shade']) { const e = $(q).style, o = Math.max(0, 1 - 1.8 * k); e.opacity = o; e.visibility = o ? '' : 'hidden'; } }; // на время показа экран чистый
-    await s.load((k) => { $('#load i').style.transform = `scaleX(${k})`; });
+    if (splash && !calm) intro = new Intro(s, M.intro, $('#splash'));
+    await Promise.all([s.load((k) => { $('#load i').style.transform = `scaleX(${k})`; }), intro && intro.load().catch((e) => { console.error(e); intro = null; })]);
   } catch (e) {
-    console.error(e); $('.intro').style.visibility = ''; $('#oops').textContent = navigator.onLine === false ? 'Нет интернета, а приложение ещё не скачалось целиком. Откройте его с интернетом один раз.' : 'Зал не открылся. Закройте приложение и откройте снова. Партия сохранена.';
+    console.error(e); for (const q of ['.name', '.low']) $('#splash ' + q).style.visibility = ''; $('#oops').textContent = navigator.onLine === false ? 'Нет интернета, а приложение ещё не скачалось целиком. Откройте его с интернетом один раз.' : 'Зал не открылся. Закройте приложение и откройте снова. Партия сохранена.';
     return;
   }
   stage = s; window.addEventListener('resize', () => { s.resize(); layout(); figRoom(); });
@@ -334,15 +348,17 @@ async function begin() {
   if (over() && result().win && chess.isCheckmate()) { const k = chess.board().flat().find((p) => p && p.type === 'k' && p.color === chess.turn()); if (k) s.remove(k.square); }
   render(); layout(); s.pol = store.get('top', false) ? .02 : s.home; if (eye) s.setView({ az: s.az, pol: eye.pol, zoom: eye.zoom });
   if (pending) s.setView(pending);
-  const fresh = splash; s.step(0); s.touch();
-  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-  $('#splash').classList.add('go'); setTimeout(() => $('#splash').remove(), 800);
-  if (fresh && !s.isTop && !calm) { const p = s.view(); s.setView({ az: p.az + .55, pol: 1.34, zoom: 1.35 }); await s.fly(p, 2.4); }
+  s.step(0); s.touch();
+  if (intro) await opening(intro);
+  else {
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    $('#splash').classList.add('go'); setTimeout(() => $('#splash').remove(), 800);
+  }
   splash = false; render(); if (figs.wait) { openFigs(figs.wait); figs.wait = null; }
   if (first && !game.moves.length) { // первый запуск: предложить партию, но не поверх того, что человек успел открыть сам
     for (;;) { await figs.shut; const d = document.querySelector('dialog[open]'); if (!d) break; await new Promise((r) => d.addEventListener('close', r, { once: true })); }
     if (!asked && !game.moves.length) openNew();
   } else if (!over()) wakeBot();
 }
-window.__app = { figs, openFigs, closeFigs, get stage() { return stage; }, get game() { return game; }, get chess() { return chess; }, get idle() { return !!stage && !splash && !playing && !thinking && !stage.moving; }, go, onPick, engine, sound, newGame, undo };
+window.__app = { figs, openFigs, closeFigs, get stage() { return stage; }, get game() { return game; }, get chess() { return chess; }, get idle() { return !!stage && !splash && !playing && !thinking && !stage.moving; }, go, onPick, engine, sound, newGame, undo, replay };
 begin();

@@ -110,7 +110,7 @@ export class Stage {
     this.awake = 0; this.live = 0; this.last = 0; this.shake = 0; this.frames = [];
     this.manual = false; this.lost = false; this.sharp = false; this.quiet = 0; this.turned = 0;
     this.sound = () => {}; this.onPick = () => {}; this.onFilm = () => {}; this.film = null; this.slow = 9; this.shown = -1e9; this.still = false; this.kino = 'hits';
-    this.show = null; // show — открыт просмотр одной фигуры (js/viewer.js)
+    this.show = null; this.lens = null; // show — открыт просмотр одной фигуры (js/viewer.js)
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
     canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.scene.environment = makeEnv(this.renderer); this.shadows = true; this.wake(); });
   }
@@ -873,7 +873,8 @@ export class Stage {
     if (this.shake > .0005) { c.position.x += (Math.random() - .5) * this.shake; c.position.y += (Math.random() - .5) * this.shake; }
     c.near = Math.max(.4, Math.min(d - 14, 30)); c.far = d + 60;
     c.setViewOffset(this.w, this.h, v.sx, v.sy, this.w, this.h);
-    this.scene.fog.density = .026 * Math.min(1, 19 / d); this.hall.look(c.position);
+    this.scene.fog.density = .026 * Math.min(1, 19 / d); if (this.lens) this.lens(c); // заставка (js/intro.js) смотрит своей камерой
+    this.hall.look(c.position);
     const o = ease(clamp((topK - .35) / .5, 0, 1)); this.badgeOn = o;
     for (const k in this.badgeMat) this.badgeMat[k].opacity = o;
     this.markKind.last.mat.opacity = this.markKind.check.mat.opacity = 1 - v.k; const fk = this.film ? Math.max(v.k, this.film.fade) : v.k; if (fk !== this.filmK) { this.filmK = fk; this.onFilm(fk); }
