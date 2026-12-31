@@ -84,7 +84,7 @@ const WAKE = {
   n: { slit: [3, 3, 1.4, 1.4], pitch: [.10, -.12], n0: [.24, -.05], look: .7, half: .25, guard: { a0: .5, a1: .5, a2: 0, pitch: .12, n0: .28 } },
   b: { slit: 1.1, pitch: [.10, -.12], look: .5, guard: { a0: .7, a1: .3, a2: -.6, pitch: .10 } },
   k: { slit: 1.1, pitch: [.10, -.12], look: .45 }, // короля не бьют, защищаться ему не от кого
-  q: { slit: 1.1, pitch: [.08, -.12], look: .5, guard: { a0: .1, a1: 1.45, a2: .2, pitch: .10 } },
+  q: { slit: 1.1, pitch: [.08, -.12], look: .5, guard: { a0: -.1, a1: .5, a2: .4, pitch: .12 } },
   p: { slit: 1.1, pitch: [.12, -.14], half: .17, guard: { l0: 1.35, l1: -1.2, pitch: .10 } },
 };
 const LIFT = .62, QA = new Q4(), QB = new Q4(), AX = new V3(); // LIFT — насколько поднята фигура в руке

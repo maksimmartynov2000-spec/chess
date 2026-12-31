@@ -19,11 +19,11 @@ export const HEFT = {
 
 const REST = .38;                 // какая доля скорости остаётся, когда постамент стукнул о пол и пошёл на другой край
 const WAVE = 11, BEAT = .15;      // дрожь: клеток в секунду, период плиты
-const RUN = 13;                   // трещина: единиц в секунду
+const RUN = .11;                  // за сколько секунд трещина добегает от места удара до края статуи
 const DEEP = .07;                 // глубина боков плиты
 
 export class Heft {
-  constructor(stage) { this.s = stage; this.rocks = new Map(); this.waves = []; this.o = { k: 0, pitch: 0, roll: 0, hop: 0, yaw: 0 }; this.shaken = false; this.floor(); this.seam(); }
+  constructor(stage) { this.s = stage; this.rocks = new Map(); this.waves = []; this.o = { k: 0, pitch: 0, roll: 0, hop: 0, yaw: 0 }; this.shaken = false; this.far = 0; this.floor(); this.seam(); }
   get busy() { return this.rocks.size > 0 || this.waves.length > 0 || this.crack.visible; }
   reset() { for (const p of this.rocks.keys()) this.level(p); this.rocks.clear(); this.waves.length = 0; if (this.shaken) this.tremble(0); this.crack.visible = false; }
   drop(p) { const r = this.rocks.get(p); if (r) { this.level(p); this.rocks.delete(p); } }
@@ -95,40 +95,63 @@ export class Heft {
   }
 
   // ---------- трещина ----------
-  // Швы между будущими обломками на поверхности статуи: по ним она и расколется. Места — в осях статуи, part — чей край
+  // Швы между будущими обломками на поверхности статуи: по ним она и расколется. Считаем раз на фигуру: v — точки (в осях статуи), part — чья точка, e — отрезки, nb — соседи по шву
   ready(K) {
     if (!this.primed) { let n = 0; this.primed = this.crack.visible = true; this.t = 0; this.gone = () => n++; } // один пустой кадр: шейдер трещины собирается сейчас, а не в миг удара
-    if (K.seams) return K.seams; const out = [], seen = new Set(), ids = new Map(), at = [], id = (x, y, z) => { const k = (Math.round(x * 250) + 1024) * 4194304 + (Math.round(y * 250) + 1024) * 2048 + Math.round(z * 250) + 1024; let i = ids.get(k); if (i === undefined) ids.set(k, i = ids.size); return i; };
+    if (K.seams) return K.seams;
+    const v = [], nor = [], part = [], ids = new Map(), once = new Set(), E = [], id = (x, y, z) => ((Math.round(x * 250) + 1024) * 2048 + Math.round(y * 250) + 1024) * 2048 + Math.round(z * 250) + 1024;
     K.parts.forEach((c, n) => {
-      const p = c.geo.attributes.position.array, I = c.geo.index.array, end = c.geo.groups.length ? c.geo.groups[0].count : 0, E = new Map();
-      for (let i = 0; i < end; i += 3) for (let j = 0; j < 3; j++) { const a = I[i + j] * 3, b = I[i + (j + 1) % 3] * 3, u = id(p[a] + c.c.x, p[a + 1] + c.c.y, p[a + 2] + c.c.z), v = id(p[b] + c.c.x, p[b + 1] + c.c.y, p[b + 2] + c.c.z); if (u === v) continue; const e = u < v ? u * 65536 + v : v * 65536 + u, o = E.get(e); if (o) o[2]++; else E.set(e, [a, b, 1]); }
-      for (const [e, [a, b, k]] of E) if (k === 1 && !seen.has(e)) { seen.add(e); out.push(n, p[a], p[a + 1], p[a + 2], p[b], p[b + 1], p[b + 2]); }
+      const p = c.geo.attributes.position.array, N = c.geo.attributes.normal.array, I = c.geo.index.array, end = c.geo.groups.length ? c.geo.groups[0].count : 0, seen = new Map(), key = new Map();
+      const of = (i) => { let k = key.get(i); if (k === undefined) { const x = p[i * 3] + c.c.x, y = p[i * 3 + 1] + c.c.y, z = p[i * 3 + 2] + c.c.z, q = id(x, y, z); k = ids.get(q); if (k === undefined) { ids.set(q, k = part.length); v.push(x, y, z); nor.push(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]); part.push(n); } key.set(i, k); } return k; };
+      for (let i = 0; i < end; i += 3) for (let j = 0; j < 3; j++) { const a = of(I[i + j]), b = of(I[i + (j + 1) % 3]); if (a === b) continue; const e = Math.min(a, b) * 65536 + Math.max(a, b); seen.set(e, (seen.get(e) || 0) + 1); }
+      for (const [e, k] of seen) if (k === 1 && !once.has(e)) { once.add(e); E.push([Math.floor(e / 65536), e % 65536]); } // у края куска треугольник один
     });
-    return (K.seams = new Float32Array(out));
+    const link = () => { const m = part.length, nb = new Int32Array(m * 2).fill(-1), deg = new Uint8Array(m); for (const [a, b] of E) for (const [x, y] of [[a, b], [b, a]]) { if (deg[x] < 2) nb[x * 2 + deg[x]] = y; deg[x] = Math.min(3, deg[x] + 1); } for (let i = 0; i < m; i++) if (deg[i] !== 2) nb[i * 2] = nb[i * 2 + 1] = -1; return nb; };
+    let nb = link(); for (let k = 0; k < 3; k++) { const w = v.slice(); for (let i = 0; i < part.length; i++) if (nb[i * 2] >= 0) for (let j = 0; j < 3; j++) v[i * 3 + j] = w[i * 3 + j] * .5 + (w[nb[i * 2] * 3 + j] + w[nb[i * 2 + 1] * 3 + j]) * .25; } // край идёт ступеньками по треугольникам — сглаживаем
+    const cut = E.splice(0); for (const [a, b] of cut) { // длинные прямые отрезки (постамент) ломаем: камень трескается не по линейке
+      const A = v.slice(a * 3, a * 3 + 3), d = [0, 1, 2].map((j) => v[b * 3 + j] - A[j]), len = Math.hypot(...d), n = Math.min(9, Math.floor(len / .028)); if (n < 2) { E.push([a, b]); continue; }
+      const N = nor.slice(a * 3, a * 3 + 3), s = [N[1] * d[2] - N[2] * d[1], N[2] * d[0] - N[0] * d[2], N[0] * d[1] - N[1] * d[0]].map((x) => x / len); let last = a, h = 0;
+      for (let k = 1; k < n; k++) { h = h * .5 + (Math.abs(Math.sin((a * 7 + b * 13 + k * 31) * 12.9898) * 43758.5453) % 1 - .5) * .030; const w = Math.min(1, (n - k) / 2); for (let j = 0; j < 3; j++) v.push(A[j] + d[j] * k / n + s[j] * h * w); nor.push(...N); part.push(part[a]); E.push([last, part.length - 1]); last = part.length - 1; } E.push([last, b]);
+    }
+    return (K.seams = { n: part.length, v: new Float32Array(v), part, e: new Uint32Array(E.flat()), nb: link() });
   }
   seam() {
-    this.crack = new T.Mesh(new T.BufferGeometry(), new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, uniforms: { uR: { value: 0 }, uA: { value: 0 }, uW: { value: .010 }, uCore: { value: new T.Color() }, uEdge: { value: new T.Color() } },
-      vertexShader: `attribute vec3 other, side; uniform float uR, uW; varying float vS, vOn; // side: ширина со знаком (по какую сторону шва), расстояние от удара, начало шва (1) или конец (-1)
-        void main() { vec4 a = viewMatrix * vec4(position, 1.), b = viewMatrix * vec4(other, 1.); vec2 d = normalize((a.xy / a.z - b.xy / b.z) * side.z + vec2(1e-7, 0.));
-          vOn = uR - side.y; vS = sign(side.x); a.xy += vec2(-d.y, d.x) * side.x * uW * smoothstep(0., .22, vOn); a.xyz *= 1. - .006 / -a.z; gl_Position = projectionMatrix * a; }`,
-      fragmentShader: `uniform float uA; uniform vec3 uCore, uEdge; varying float vS, vOn; void main() { if (vOn < 0.) discard; float k = abs(vS); gl_FragColor = vec4(mix(uCore, uEdge, smoothstep(.35, .75, k)), uA * (1. - smoothstep(.75, 1., k))); }` }));
-    const g = this.crack.geometry; for (const n of ['position', 'other', 'side']) g.setAttribute(n, new T.BufferAttribute(new Float32Array(9), 3));
+    const M = new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, uniforms: { uR: { value: 0 }, uA: { value: 0 }, uW: { value: .0075 }, uPx: { value: .001 }, uCore: { value: new T.Color() }, uEdge: { value: new T.Color() }, uHalo: { value: .5 } },
+      // along — куда идёт шов в этой точке: у соседних отрезков он общий, поэтому лента не рвётся на точки; data — край ленты (±1), расстояние от удара по шву, сила
+      vertexShader: `attribute vec3 along, data; uniform float uR, uW, uPx; varying float vS, vOn, vD, vK; varying vec2 vW;
+        void main() { vec4 a = viewMatrix * vec4(position, 1.), b = viewMatrix * vec4(position + along * .01, 1.); vec2 d = normalize(b.xy / b.z - a.xy / a.z + vec2(1e-9, 0.)) * -1.;
+          vS = data.x; vD = data.y; vOn = uR - data.y; float far = exp(-data.y * 1.3), w = uW * data.z * (.28 + 1.1 * far) * smoothstep(0., .12, vOn), px = uPx * -a.z; vK = (.5 + .7 * far) * sqrt(min(1., w / (px * .55))); w = max(w, px * .55); // тоньше точки экрана не бывает — вместо этого тускнеет
+          vW = vec2(w, w * 2.6 + px); a.xy += vec2(-d.y, d.x) * vS * vW.y; a.xyz *= 1. - (.006 + .020 * exp(-data.y * 14.)) / -a.z; vS *= vW.y; gl_Position = projectionMatrix * a; }`,
+      fragmentShader: `uniform float uA, uHalo; uniform vec3 uCore, uEdge; varying float vS, vOn, vD, vK; varying vec2 vW;
+        void main() { if (vOn < 0.) discard; float x = abs(vS), core = 1. - smoothstep(vW.x * .55, vW.x * 1.25, x), h = max(0., 1. - x / vW.y), tip = exp(-vOn * 7.), k = clamp(vK * (.85 + .6 * tip), 0., 1.), halo = h * h * uHalo * k;
+          float al = max(core * k, halo); gl_FragColor = vec4(mix(uEdge, uCore, clamp(core * (.55 + .6 * k), 0., 1.)), al * uA); }` });
+    this.crack = new T.Mesh(new T.BufferGeometry(), M); const g = this.crack.geometry; for (const n of ['position', 'along', 'data']) g.setAttribute(n, new T.BufferAttribute(new Float32Array(9), 3));
     this.crack.frustumCulled = false; this.crack.visible = false; this.crack.renderOrder = 4; this.s.scene.add(this.crack);
   }
-  // Статуя v лопнула в точке at: куски list ещё на местах, а по швам от удара бежит светлая трещина. gone() — куски разошлись
+  // Статуя v лопнула в точке at: куски list ещё на местах, а от удара по швам бежит трещина цвета её глаз. gone() — насколько куски разошлись
   split(v, list, at, gone) {
-    const S = this.ready(v.K), n = S.length / 7, P = new Float32Array(n * 12), O = new Float32Array(n * 12), D = new Float32Array(n * 12), I = new Uint32Array(n * 6), a = new V3(), b = new V3(); let far = 0; for (const x of list) x.m.updateMatrixWorld();
-    for (let i = 0; i < n; i++) {
-      const M = list[S[i * 7]].m.matrixWorld; a.fromArray(S, i * 7 + 1).applyMatrix4(M); b.fromArray(S, i * 7 + 4).applyMatrix4(M); const w = .55 + .45 * Math.sin(a.x * 31 + a.y * 17 + a.z * 23); let da = 0, db = 0;
-      for (const [q, k] of [[a, 0], [b, 1]]) { const d = q.distanceTo(at) * (1 + .18 * Math.sin(q.x * 19 + q.y * 27) * Math.sin(q.z * 23 + q.y * 11)); if (k) db = d; else da = d; far = Math.max(far, d); }
-      for (let k = 0; k < 4; k++) { const A = k < 2, q = A ? a : b, r = A ? b : a; q.toArray(P, i * 12 + k * 3); r.toArray(O, i * 12 + k * 3); D.set([k & 1 ? -w : w, A ? da : db, A ? 1 : -1], i * 12 + k * 3); }
-      I.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 1, i * 4 + 3, i * 4 + 2], i * 6);
+    const S = this.ready(v.K), ray = 5, bit = 4, m = S.n + 1 + ray * bit, P = new Float32Array(m * 3), D = new Float32Array(m), a = new V3(), b = new V3(), nb = new Int32Array(m * 2).fill(-1), e = Array.from(S.e); nb.set(S.nb); for (const x of list) x.m.updateMatrixWorld();
+    const J = list.map((x) => x.c.geo && x.m.matrixWorld), inv = list.map((x) => x.c.c); for (let i = 0; i < S.n; i++) { const n = S.part[i]; a.fromArray(S.v, i * 3).sub(inv[n]).applyMatrix4(J[n]).toArray(P, i * 3); D[i] = a.distanceTo(at) * 1.7 + .03; }
+    // от самого места удара — звёздочка коротких лучей к ближайшим швам в разные стороны
+    let n = S.n; at.toArray(P, n * 3); D[n] = 0; const zero = n++, dirs = [], near = [...Array(S.n).keys()].filter((i) => D[i] < .75).sort((x, y) => D[x] - D[y]);
+    for (const i of near) { if (dirs.length === ray) break; a.fromArray(P, i * 3).sub(at); const L = a.length(); if (L < .03) continue; a.divideScalar(L); if (dirs.some((d) => d.dot(a) > .5)) continue; dirs.push(a.clone()); let last = zero; b.set(-a.z, a.x * .3, a.x).normalize();
+      for (let k = 1; k <= bit; k++) { let q = i; if (k < bit) { q = n++; new V3().copy(at).addScaledVector(a, L * k / bit).addScaledVector(b, (Math.random() - .5) * .05 * Math.min(1, L * 4)).toArray(P, q * 3); D[q] = L * k / bit; if (last !== zero) { nb[q * 2] = last; if (last > zero) nb[last * 2 + 1] = q; } } e.push(last, q); last = q; } }
+    // путь по шву: трещина бежит вдоль него, а на отдельную часть (меч, щит) перескакивает
+    const E = e.length / 2, len = new Float32Array(E); for (let i = 0; i < E; i++) len[i] = a.fromArray(P, e[i * 2] * 3).distanceTo(b.fromArray(P, e[i * 2 + 1] * 3));
+    for (let k = 0, more = true; more && k < 24; k++) { more = false; for (let j = 0; j < E; j++) { const i = k & 1 ? E - 1 - j : j, x = e[i * 2], y = e[i * 2 + 1], l = len[i]; if (l > .2) continue; if (D[x] + l < D[y] - 1e-4) { D[y] = D[x] + l; more = true; } else if (D[y] + l < D[x] - 1e-4) { D[x] = D[y] + l; more = true; } } }
+    const Q = new Float32Array(E * 12), A = new Float32Array(E * 12), X = new Float32Array(E * 12), I = new Uint32Array(E * 6), o = new V3(); let far = 0, z = 0;
+    for (let i = 0; i < E; i++) {
+      const x = e[i * 2], y = e[i * 2 + 1]; if (len[i] > .2 || len[i] < 1e-5) continue; o.fromArray(P, y * 3).sub(a.fromArray(P, x * 3)).normalize(); far = Math.max(far, D[x], D[y]);
+      for (const [p, s] of [[x, 0], [y, 6]]) { const n0 = nb[p * 2], n1 = nb[p * 2 + 1]; a.copy(o); if (n0 >= 0 && n1 >= 0) { a.fromArray(P, n1 * 3).sub(b.fromArray(P, n0 * 3)); if (a.lengthSq() < 1e-10) a.copy(o); a.normalize(); if (a.dot(o) < 0) a.negate(); }
+        const w = .62 + .38 * Math.sin(P[p * 3] * 61 + P[p * 3 + 1] * 47 + P[p * 3 + 2] * 53); for (let k = 0; k < 2; k++) { const j = z * 12 + s + k * 3; for (let c = 0; c < 3; c++) Q[j + c] = P[p * 3 + c]; a.toArray(A, j); X[j] = k ? -1 : 1; X[j + 1] = D[p]; X[j + 2] = w; } }
+      I.set([z * 4, z * 4 + 1, z * 4 + 2, z * 4 + 1, z * 4 + 3, z * 4 + 2], z * 6); z++;
     }
-    const g = this.crack.geometry; g.dispose(); g.setAttribute('position', new T.BufferAttribute(P, 3)); g.setAttribute('other', new T.BufferAttribute(O, 3)); g.setAttribute('side', new T.BufferAttribute(D, 3)); g.setIndex(new T.BufferAttribute(I, 1));
-    const u = this.crack.material.uniforms, w = v.side === 'w'; u.uCore.value.setHex(w ? 0xfffaf0 : 0xeaf4ff, T.LinearSRGBColorSpace); u.uEdge.value.setHex(w ? 0x5a3a18 : 0x141c2c, T.LinearSRGBColorSpace); u.uR.value = 0; this.t = 0; this.far = far; this.gone = gone; this.crack.visible = true;
+    const g = this.crack.geometry; g.dispose(); for (const [k, x] of [['position', Q], ['along', A], ['data', X]]) g.setAttribute(k, new T.BufferAttribute(x, 3)); g.setIndex(new T.BufferAttribute(I, 1)); g.setDrawRange(0, z * 6);
+    const u = this.crack.material.uniforms, w = v.side === 'w', col = (c, x) => c.value.setHex(x, T.LinearSRGBColorSpace); col(u.uCore, w ? 0xffc26a : 0xcfeaff); col(u.uEdge, w ? 0xa8480a : 0x2f8dff); u.uHalo.value = w ? .55 : .42; u.uR.value = 0; this.t = 0; this.far = Math.min(far, 3); this.gone = gone; this.crack.visible = true;
   }
+  // За RUN секунд добежала до края, потом тускнеет и к мигу раскола гаснет
   run(dt) {
-    if (!this.crack.visible) return; this.t += dt; const u = this.crack.material.uniforms, k = this.gone(); u.uR.value = this.t * RUN; u.uA.value = clamp(1 - k, 0, 1); if (k >= 1) this.crack.visible = false;
+    if (!this.crack.visible) return; this.t += dt; const s = this.s, u = this.crack.material.uniforms, k = this.gone(), q = this.t / RUN; u.uR.value = this.far * Math.min(1.2, q); u.uPx.value = Math.tan(s.camera.fov * Math.PI / 360) * 2 / (s.h * s.renderer.getPixelRatio()); u.uA.value = clamp(1 - k, 0, 1) * lerp(1, .35, clamp((q - 1.2) / 2.5, 0, 1)); if (k >= 1) this.crack.visible = false;
   }
 
   step(dt) { if (this.rocks.size) this.sway(dt); if (this.waves.length || this.shaken) this.tremble(dt); this.run(dt); }
