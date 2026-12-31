@@ -296,5 +296,144 @@
       "#smash [aria-pressed=true]": "Нет",
       "[data-set=tempo] [aria-pressed=true]": "Медленно"
     }
+  },
+  {
+    "что": "версия 21: счёт без законченных партий и настройки до облака",
+    "данные": {
+      "game": {
+        "v": 1,
+        "mode": "bot",
+        "bot": "moh",
+        "me": "w",
+        "moves": [
+          "e2e4",
+          "e7e5"
+        ],
+        "over": null,
+        "counted": false
+      },
+      "score": {
+        "moh": [
+          2,
+          1,
+          3
+        ]
+      },
+      "settings": {
+        "effects": "full",
+        "sound": "on",
+        "music": "off",
+        "eco": "off",
+        "spin": "on",
+        "kino": "all",
+        "tempo": "fast"
+      }
+    },
+    "видно": {
+      "#moves": "1. e4 e5",
+      "[data-set=tempo] [aria-pressed=true]": "Быстро",
+      "[data-set=kino] [aria-pressed=true]": "Всегда",
+      "#cloudVal": "нет"
+    }
+  },
+  {
+    "что": "версия 22: две полки, открыта вторая — у неё свои партия и скорость",
+    "данные": {
+      "shelves": {
+        "v": 1,
+        "on": "k3m9x2",
+        "list": [
+          {
+            "id": "",
+            "name": ""
+          },
+          {
+            "id": "k3m9x2",
+            "name": "Щукарь"
+          }
+        ]
+      },
+      "game": {
+        "v": 1,
+        "mode": "friend",
+        "bot": "fitil",
+        "me": "w",
+        "moves": [
+          "d2d4"
+        ],
+        "over": null,
+        "counted": false,
+        "id": "aaaa1111bb",
+        "n": {
+          "dev1dev1dev1dev1": 1
+        },
+        "t": 1798700000000,
+        "b": 1798700000000
+      },
+      "s-k3m9x2:game": {
+        "v": 1,
+        "mode": "friend",
+        "bot": "fitil",
+        "me": "w",
+        "moves": [
+          "e2e4",
+          "c7c5"
+        ],
+        "over": null,
+        "counted": false,
+        "id": "cccc2222dd",
+        "n": {
+          "dev1dev1dev1dev1": 3
+        },
+        "t": 1798700100000,
+        "b": 1798700050000
+      },
+      "s-k3m9x2:past": {
+        "v": 1,
+        "o": {},
+        "p": [
+          {
+            "i": "eeee3333ff",
+            "b": 1798600000000,
+            "e": 1798600300000,
+            "m": "bot",
+            "f": "moh",
+            "c": "b",
+            "r": "b",
+            "y": "mate",
+            "h": "f2f3 e7e5 g2g4 d8h4",
+            "a": 22,
+            "l": [
+              5,
+              85,
+              0.09,
+              0
+            ]
+          }
+        ]
+      },
+      "s-k3m9x2:mine": {
+        "t": 1798700000000,
+        "kino": "off",
+        "tempo": "slow",
+        "spin": "on",
+        "wreck": "on"
+      },
+      "settings": {
+        "effects": "full",
+        "sound": "on",
+        "music": "off",
+        "eco": "off",
+        "spin": "on",
+        "kino": "hits",
+        "tempo": "norm"
+      }
+    },
+    "видно": {
+      "#moves": "1. e4 c5",
+      "[data-set=tempo] [aria-pressed=true]": "Медленно",
+      "[data-set=kino] [aria-pressed=true]": "Нет",
+      "#cloudVal": "Щукарь · нет"
+    }
   }
 ]
