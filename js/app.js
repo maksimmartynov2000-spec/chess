@@ -294,12 +294,13 @@ async function finish() {
   await figs.shut; if (g === gen) showEnd();
 }
 // ---------- подсказка и ничья ----------
+// tip.line — вариант движка. Словами, почему ход хорош, пока не говорим: причину будет считать одна функция на двоих — подсказку и разбор партий (docs/razbor.md), из f и line
 async function hint() {
   if (over() || playing || thinking) { toast(over() ? 'Партия окончена.' : 'Подсказка будет, когда ваш ход.'); return; }
   const f = chess.fen(), g = gen; if (tip.f === f && tip.uci) { choose(tip.uci.slice(0, 2)); return; } // вторая подсказка подряд — сразу куда
   let r = null; try { r = await engine.think(f, { depth: 14, ms: 1500 }); } catch (e) { r = null; } if (g !== gen || chess.fen() !== f) return;
   if (!r || !r.best) { toast('Подсказка не получилась. Попробуйте ещё раз.'); return; }
-  tip = { f, uci: r.best }; game.s = (game.s || 0) + 1; save(); choose(null); sound.play('tap'); toast('Походите этой фигурой. Коснитесь её — увидите куда.', 4000);
+  tip = { f, uci: r.best, line: r.lines[0] || null }; game.s = (game.s || 0) + 1; save(); choose(null); sound.play('tap'); toast('Походите этой фигурой. Коснитесь её — увидите куда.', 4000);
 }
 let peace = { id: '', n: 0 }; // в какой партии и на каком полуходе уже просили ничью
 async function offer() {
