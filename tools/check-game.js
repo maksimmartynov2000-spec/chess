@@ -828,13 +828,14 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
         const s = __app.stage, log = []; __app.newGame('friend', 'fitil', 'w'); for (const u of ['e2e4', 'd7d5']) { __app.chess.move({ from: u.slice(0, 2), to: u.slice(2, 4) }); __app.game.moves.push(u); } const map = {}; for (const row of __app.chess.board()) for (const x of row) if (x) map[x.square] = x.color + x.type;
         s.setPosition(map, true); for (let i = 0; i < 40; i++) s.step(1 / 20); s.still = false; s.shown = -1e9; const view = JSON.stringify(s.view()), was = __app.sound.play; let t = 0, free = 0, done = false; __app.sound.play = function (...a) { log.push([t, ...a]); return was.apply(this, a); };
         __app.go(quiet ? 'g1f3' : 'e4d5').then(() => { done = true; }); await new Promise((q) => setTimeout(q)); for (; t < 30 && !(done && __app.idle); t += 1 / 60) { s.step(1 / 60); if (!done || s.film) free = t; await new Promise((q) => setTimeout(q)); }
-        __app.sound.play = was; s.still = true; const hit = log.find((x) => x[1] === 'hit'), sw = log.find((x) => x[1] === 'swing'); return { free, t, off: hit && sw ? Math.abs(sw[0] + sw[3] - hit[0]) : 0, turn: (log.find((x) => x[1] === 'turn') || [])[3] || 0, view: view === JSON.stringify(s.view()), hit: !!hit };
+        __app.sound.play = was; s.still = true; const hit = log.find((x) => x[1] === 'hit'), sw = log.find((x) => x[1] === 'swing'); return { free, t, off: hit && sw ? Math.abs(sw[0] + sw[3] - hit[0]) : 0, turns: log.filter((x) => x[1] === 'turn').map((x) => x[3]).sort((x, y) => x - y), view: view === JSON.stringify(s.view()), hit: !!hit };
       }, quiet);
       const A = await play(), a = await play(true); h.ok(A.hit && A.view, `обычно: взятие ${A.free.toFixed(1)} с, ход ${a.free.toFixed(2)} с`);
       for (const [v, name, k] of [['fast', 'Быстро', 1.8], ['slow', 'Медленно', .7]]) {
         r = await pick(v); h.ok(r.on === name && r.k === k && r.saved === v, `«${name}» выбрано и сохранено`);
         const B = await play(), b = await play(true); h.ok(Math.abs(B.free * k / A.free - 1) < .12 && Math.abs(b.free * k / a.free - 1) < .2 && B.t < B.free + 2.4 / k, `${name.toLowerCase()}: взятие ${B.free.toFixed(1)} с, ход ${b.free.toFixed(2)} с, обломки ещё ${(B.t - B.free).toFixed(1)}`);
-        h.ok(B.hit && B.off < .1 && Math.abs(B.turn * k / A.turn - 1) < .05 && B.view, `${name.toLowerCase()}: звук идёт в ногу (${B.off.toFixed(2)} с), вид вернулся`); await h.same('статуи на местах');
+        // нападающий и жертва начинают поворот почти в один миг, кто первый — случай, поэтому сверяем все повороты показа, каждый со своим
+        h.ok(B.hit && B.off < .1 && B.turns.length > 1 && B.turns.length === A.turns.length && B.turns.every((x, i) => Math.abs(x * k / A.turns[i] - 1) < .05) && B.view, `${name.toLowerCase()}: звук идёт в ногу (${B.off.toFixed(2)} с), вид вернулся`); await h.same('статуи на местах');
       }
       h.ok(await h.p.evaluate(() => { const s = __app.stage, l = s.lens, w = s.show; s.lens = () => {}; const a = s.beat; s.lens = l; s.show = {}; const b = s.beat; s.show = w; return a === 1 && b === 1 && s.beat === .7; }), 'заставка и просмотр фигур идут с обычной скоростью'); await pick('norm');
     }],

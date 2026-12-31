@@ -177,8 +177,9 @@ function stone2(side, normal, data) {
         float cav = dm.r, bronze = smoothstep(.16, .7, dm.g), bright = smoothstep(.86, .97, dm.g), edge = smoothstep(.57, .88, dm.b), ridge = smoothstep(.66, .98, dm.b), pit = 1. - smoothstep(.18, .46, dm.b);
         // зерно: одна мелкая карта, наложенная с трёх сторон, — вблизи камень резкий при любой развёртке; на коже (метка .10 в зелёном) вдвое слабее
         vec3 on = texture2D(normalMap, vNormalMapUv).xyz * 2. - 1., gw = pow(abs(on), vec3(4.)) + 1e-4; gw /= gw.x + gw.y + gw.z;
-        float plinth = step(vObj.y, .204), gs = GRAIN * (1. - .55 * plinth); vec3 gx = texture2D(tGrain, vObj.zy * gs).rgb - .5, gy = texture2D(tGrain, vObj.xz * gs).rgb - .5, gz = texture2D(tGrain, vObj.xy * gs).rgb - .5;   // постамент — гладкая плита: зерно крупнее и слабее
-        float skin = smoothstep(.03, .07, dm.g) * (1. - smoothstep(.12, .15, dm.g)), ga = (1. - .5 * skin) * (1. - .7 * bronze) * (1. - .75 * plinth);
+        float plinth = step(vObj.y, .204), gs = GRAIN * (1. - .55 * plinth), nigh = 1. - smoothstep(.0045, .0075, length(fwidth(vObj)));   // постамент — гладкая плита: зерно крупнее и слабее
+        vec3 gx = vec3(0.), gy = gx, gz = gx; if (nigh > 0.) { gx = texture2D(tGrain, vObj.zy * gs).rgb - .5; gy = texture2D(tGrain, vObj.xz * gs).rgb - .5; gz = texture2D(tGrain, vObj.xy * gs).rgb - .5; }   // с места игрока зерно мельче точки экрана, а стоит трети всей статуи: читаем его только вблизи
+        float skin = smoothstep(.03, .07, dm.g) * (1. - smoothstep(.12, .15, dm.g)), ga = nigh * (1. - .5 * skin) * (1. - .7 * bronze) * (1. - .75 * plinth);
         float gt = (gw.x * gx.b + gw.y * gy.b + gw.z * gz.b) * ga;
         vec3 gn = (gw.x * vec3(0., gx.g, gx.r) + gw.y * vec3(gy.r, 0., gy.g) + gw.z * vec3(gz.r, gz.g, 0.)) * ga;
         vec3 op = vObj + vOwn.x * vec3(17.3, 9.1, 13.7);   // у каждой статуи свой кусок породы
@@ -188,7 +189,7 @@ function stone2(side, normal, data) {
         float vein = 0., pore = 0., chip = 0., worn = 0., bed = dot(vObj, vec3(.66, 1.02, .42)) + vOwn.x * 5.3 + n3 * .30;
         if (uFine > 0.) {
           float bare = 1. - skin, at = vOwn.x * 23., hurt = 1. - smoothstep(.10, .20, length(vObj - vec3(.20 * sin(at), .34 + .5 * fract(at * .37), .20 * cos(at))));
-          vein = (1. - smoothstep(.004, .010 + .016 * n1, abs(fract(bed * 1.35) - .5))) * smoothstep(.30, .62, vn(op * 3.1 + 7.)) * bare;
+          vein = (1. - smoothstep(.004, .010 + .016 * n1, abs(fract(bed * 1.35) - .5))) * smoothstep(.62, .36, n3) * bare;
           pore = smoothstep(.13, .30, -gt) * bare; chip = smoothstep(.25, .75, edge) * smoothstep(.56, .70, n1 + gt * .8 + .22 * hurt) * bare; worn = edge * smoothstep(.40, .62, n1);
         }
         vec3 st = cStone * (.78 + .22 * n1 + .10 * n2) * (.84 + .28 * n3) * (.95 + .10 * sin(bed * 17. + n1 * 2.4)) * (.93 + .14 * vOwn.x);
