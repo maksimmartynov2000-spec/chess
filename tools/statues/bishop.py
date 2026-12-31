@@ -545,7 +545,7 @@ def bake():
     pid = G['pid']; B = need('body')
     P = fig(G['P'].astype(np.float64), 1 / k)
     h, br, calm = relief(P, pid, G['par'], need('dress'), B)
-    M = bake_maps(G, need('solid')['d'], h, br, calm, ped=pid == PID['ped'], skin=pid == PID['skin'], bright=pid == PID['crook'], hair=np.zeros(len(pid), bool),
+    M = bake_maps(G, need('solid')['d'], h, br, calm, lone=need('solid')['body'], ped=pid == PID['ped'], skin=pid == PID['skin'], bright=pid == PID['crook'], hair=np.zeros(len(pid), bool),
                   worn=[pid == PID['dress'], pid == PID['cloak']], face=(pid == PID['skin']) & (P[:, 2] > B['j_neck01'][2] + .03), seed=43)
     c, Mb = book_frame(B)                                           # страницы светлее обложки: канал рёбер поднят, как на стёртой кромке
     pages = np.zeros(len(pid), bool); pages[pid == PID['book']] = book_pages((P[pid == PID['book']] - c) @ Mb.T)
@@ -567,7 +567,7 @@ def arm_weights(P, mov):
     B, k = need('body'), float(need('high')['k'])
     C, E, W = (fig(B[f'j_{b}.R'], k) for b in ('upperarm01', 'lowerarm01', 'wrist'))
     if not mov:
-        return near_arm(P, C, E, .55)
+        return near_arm(P, C, E, .22)
     f = unit(W - E); (xs, ys), _, _ = staff_place(B); s = fig([xs, ys, 1], k)
     st = (np.hypot(P[:, 0] - s[0], P[:, 1] - s[1]) < RS * 1.6) | (P[:, 2] > C[2] + .10)      # древко и завиток
     return np.stack([np.ones(len(P)), np.maximum(smooth((P - E) @ unit(f + unit(E - C)), -.03, .03), st), np.maximum(smooth((P - W) @ f, -.012, .012) * (P[:, 2] > W[2] - .06), st)], 1)

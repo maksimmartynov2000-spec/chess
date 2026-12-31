@@ -1354,7 +1354,7 @@ def decimate_uv(V, T, tris, keep=None, dense=None, margin=.002, keep_factor=.35,
         U = unwrap(chart)
     if overlap:
         log('  развёртка: накрытых треугольников осталось', int(covered(U).sum()))
-    bad = squashed(U, chart)
+    bad = squashed(U, chart) | (covered(U) if overlap else False)
     if bad.any():                                                   # что осталось — каждый треугольник своим лоскутом, без искажений
         t = np.nonzero(bad)[0]
         A, B, C = co[tv[t, 0]], co[tv[t, 1]], co[tv[t, 2]]
@@ -1606,11 +1606,12 @@ def stone_marks(P, N, cur, part, seed, cracks=3, chips=3):
     return h
 
 
-def bake_maps(G, S, h, br, calm, ped, skin, bright, hair, worn=(), face=None, seed=7, blend=.006):
+def bake_maps(G, S, h, br, calm, ped, skin, bright, hair, worn=(), face=None, seed=7, blend=.006, lone=None):
     """Карты по точкам bake_places: нормали с резьбой и следами камня (оси игры); тень в складках, бронза, рёбра и ямки.
     h — высота резьбы (в единицах статуи), br — доля бронзы, calm — спокойствие камня (1 — гладко, как кожа; 0 — весь мелкий рельеф).
     Отметки точек: ped — постамент (резец, сколы на рёбрах), skin — кожа (светлее, без стёртых рёбер и следов времени), bright — сплошная светлая бронза,
     hair — без пор и трещин; worn — список отметок частей (платье, рукава, накидка…), на каждую ложатся 2–3 тонкие трещины и 2–3 скола на кромках;
+    lone — поле тела без руки с оружием: постамент темнеет только от него, иначе под поднятым посохом остаётся чёрное пятно.
     face — лицо: полки, глядящие вверх (нижняя губа, веки), приглушены, иначе свет сверху рисует на них белую черту.
     Возвращает n (нормали) и d, обе uint8, строка 0 — низ карты. В d: R — тень; G — бронза от 0,16 и выше (светлая — от 0,86), на коже ровно 0,10
     (по этой метке js/stone.js вдвое ослабляет зерно), на остальном камне 0; B — рёбра выше 0,5 и ямки ниже."""
@@ -1644,6 +1645,8 @@ def bake_maps(G, S, h, br, calm, ped, skin, bright, hair, worn=(), face=None, se
         N = unit(N * (1 - w) + np.stack([blur_map(full(N[:, i]), mask, 4.0)[mask] for i in range(3)], 1) * w)
     Nc = carve(full(P), full(N), hm, mask)
     ao = ambient(g, S, P, N)
+    if lone is not None:
+        ao[ped] = ambient(g, lone, P[ped], N[ped])
     fine = (hm - blur_map(hm, mask, 2.5))[mask]                    # мелкий рельеф: выступ — плюс
     wide = (hm - blur_map(hm, mask, 9.0))[mask]
     cav = np.clip(1 - .55 * smooth(-wide, .0002, .0018), 0, 1)

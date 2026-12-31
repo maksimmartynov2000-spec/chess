@@ -651,7 +651,7 @@ def bake():
     pid = G['pid']; P = G['P'].astype(np.float64)
     h, br, calm, shade = relief(P, pid, G['par'], B, M, need('frames'), need('belt'))
     skin = pid == PID['skin']
-    Mp = bake_maps(G, need('solid')['d'], h, br, calm, ped=pid == PID['ped'], skin=skin, bright=np.zeros(len(pid), bool), hair=pid == PID['coif'],
+    Mp = bake_maps(G, need('solid')['d'], h, br, calm, lone=need('solid')['body'], ped=pid == PID['ped'], skin=skin, bright=np.zeros(len(pid), bool), hair=pid == PID['coif'],
                      worn=[pid == PID['gamb'], pid == PID['shield']], face=skin & (P[:, 2] > M['neck'] + .02), seed=17)
     mask, hit = G['mask'], G['hit']; d = Mp['d'].astype(np.float32)
 
