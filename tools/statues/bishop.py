@@ -562,7 +562,7 @@ def bake():
     P = fig(G['P'].astype(np.float64), 1 / k)
     h, br, calm, dark, flats = relief(P, pid, G['par'], need('dress'), B)
     M = bake_maps(iron(G, flats), need('solid')['d'], h, br, calm, lone=need('solid')['body'], ped=pid == PID['ped'], skin=pid == PID['skin'], bright=pid == PID['crook'], hair=np.zeros(len(pid), bool),
-                  worn=[pid == PID['dress'], pid == PID['cloak']], face=(pid == PID['skin']) & (P[:, 2] > B['j_neck01'][2] + .03), seed=43)
+                  worn=[pid == PID['dress'], pid == PID['cloak']], face=(pid == PID['skin']) & (P[:, 2] > B['j_neck01'][2] + .03), seed=43, signs=flats[0][3])
     c, Mb = book_frame(B)                                           # страницы светлее обложки: канал рёбер поднят, как на стёртой кромке
     pages = np.zeros(len(pid), bool); pages[pid == PID['book']] = book_pages((P[pid == PID['book']] - c) @ Mb.T)
     d = M['d'].copy(); px = d[G['mask']]

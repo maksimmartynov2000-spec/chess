@@ -785,7 +785,7 @@ def bake():
     hairy = (pid == PID['hair']) | (pid == PID['beard'])
     face = (pid == PID['skin']) & (P[:, 2] > B['j_neck01'][2] + .03)
     Mp = bake_maps(iron(G, extra['iron'], .72), need('solid')['d'], h, br, calm, lone=need('solid')['body'], ped=pid == PID['ped'], skin=pid == PID['skin'], bright=pid == PID['crown'], hair=hairy,
-                   worn=[(pid == PID['dress']) & skirt, pid == PID['sleeve'], pid == PID['cloak']], face=face, seed=29)
+                   worn=[(pid == PID['dress']) & skirt, pid == PID['sleeve'], pid == PID['cloak']], face=face, seed=29, signs=extra['iron'][0][3])
     mask, hit = G['mask'], G['hit']; d = Mp['d'].astype(np.float32)
 
     def put(ch, fn):

@@ -769,6 +769,7 @@ def relief(P, pid, names):
     flats = []
     for sg in (-1, 1):                                              # полотно под подковой гладкое; бока крупа — порознь
         w_, u_, v_ = np.zeros((3, n)); w_[m], u_[m], v_[m] = np.where(~col & (c[:, 1] * sg > 0) & (c[:, 0] < -.20), .9 * smooth(Ro + .010 - rs, 0, .010), 0), su, sv; flats.append((w_, u_, v_))
+    s_ = np.zeros(n); s_[m] = hh; flats[0] = (*flats[0], s_)
     h[m], br[m], dark[m] = hh, bb, dk * (1 - smooth(bb, .2, .6)) - bb
     m = is_('drape')
     q = to_h(P[m]).astype(np.float64)
@@ -937,7 +938,7 @@ def bake():
     h, br, calm, dark, flats = relief(G_['P'].astype(np.float64), pid, names)
     no = np.zeros(len(pid), bool)
     Mp = bake_maps(iron(G_, flats), S, h, br, calm, ped=is_('ped', 'rock'), skin=no, bright=no, hair=is_('mane', 'tail', 'plume'),
-                   worn=[is_('horse'), is_('armor', 'helmet'), is_('shield'), is_('cloth', 'drape', 'saddle')], seed=9)
+                   worn=[is_('horse'), is_('armor', 'helmet'), is_('shield'), is_('cloth', 'drape', 'saddle')], seed=9, signs=flats[0][3])
     mask, hit = G_['mask'], G_['hit']; d = Mp['d'].astype(np.float32)
     sh = shade_of(G_['P'].astype(np.float64), pid, names)
 
@@ -947,7 +948,7 @@ def bake():
     put(0, lambda r: r * (1 - sh))                                  # большие тени между частями — прямо в карту тени
     calmer = ~is_('ped', 'rock')
     put(2, lambda e: np.where(calmer & (e > 127.5), 127.5 + (e - 127.5) * .55, e))      # стёртые рёбра слабее: сверху фигура не дробится на светлые пятна
-    return tint({'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}, G_, dark * hit, flats)
+    return tint({'n': Mp['n'], 'd': np.round(d).astype(np.uint8)}, G_, dark * hit, flats, deep=.28)
 
 
 def arm_weights(P, mov):
