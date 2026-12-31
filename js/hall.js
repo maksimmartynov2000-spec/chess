@@ -112,11 +112,11 @@ const OPEN = `uniform vec4 uOpen, uEye;
 
 // Шейдер зала. Камень: три серые карты в каналах одного листа (кладка, гладкий камень, плиты), вес канала — в вершине.
 // PAINT — цветной лист (ткань, стекло). ADD — свечение: лучи и ореолы окон
-const HALL_V = `attribute vec3 aCol; attribute vec3 aux; uniform float uFade[10]; uniform float uFlick; uniform vec3 uWarm;
+const HALL_V = `attribute vec3 aCol; attribute vec3 aux; uniform float uFade[10]; uniform float uFlick, uDusk; uniform vec3 uWarm;
   varying vec2 vUv; varying vec3 vCol; varying vec3 vK; varying float vA; varying vec3 vP;
   ${OPEN}
   #include <fog_pars_vertex>
-  void main(){ vUv = uv; vCol = aCol + uWarm * (aux.x * uFlick);
+  void main(){ vUv = uv; vCol = (aCol + uWarm * (aux.x * uFlick * uDusk)) * uDusk;   // uDusk — кино: зал темнее пары, рыжее от факелов гаснет сильнее
     vK = max(vec3(0.), 1. - abs(vec3(aux.y) - vec3(0., 1., 2.))); vA = uFade[int(aux.z + .5)];
     vec2 k; vec4 mvPosition = hallView(position, k); vP = mvPosition.xyz; gl_Position = vA < .004 ? vec4(2., 2., 2., 1.) : projectionMatrix * mvPosition; // погашенная стена не рисуется и не заслоняет
     #ifdef USE_FOG
@@ -146,12 +146,12 @@ const FLOOR_V = `varying vec2 vP;
   void main(){ vP = position.xz; vec2 k; gl_Position = projectionMatrix * hallView(position, k);
     vFogDepth = k.x * ${HAZE.toFixed(1)};
   }`;
-const FLOOR_F = `uniform sampler2D map; uniform sampler2D tGrain; uniform sampler2D tLight; uniform float uFlick; uniform vec3 uWarm, uFrom; varying vec2 vP;
+const FLOOR_F = `uniform sampler2D map; uniform sampler2D tGrain; uniform sampler2D tLight; uniform float uFlick, uDusk; uniform vec3 uWarm, uFrom; varying vec2 vP;
   #include <fog_pars_fragment>
   void main(){
     float slab = texture2D(map, vP * .2273).b, det = texture2D(map, vP * 1.37 + .31).g, far = texture2D(map, vP.yx * .047 + .2).g, g = texture2D(tGrain, vP * 2.9).b;
     vec4 L = texture2D(tLight, vP / 72. + .5); L *= L;
-    vec3 c = (L.rgb * 4. + uWarm * (L.a * 4. * uFlick)) * (slab * (.55 + .9 * det) * (.74 + .52 * far) * (1.3 + 1.4 * g));
+    vec3 c = (L.rgb * 4. + uWarm * (L.a * 4. * uFlick * uDusk)) * uDusk * (slab * (.55 + .9 * det) * (.74 + .52 * far) * (1.3 + 1.4 * g));
     // стёртые плиты блестят: в них размыто отражается окно в торце, к которому смотрит зритель. uFrom — глаз зрителя
     vec3 R = vec3(vP.x, ${FLOOR.toFixed(2)}, vP.y) - uFrom; float side = sign(R.z), t = (side * 27. - vP.y) / R.z, x = abs(vP.x + R.x * t), y = -R.y * t, b = .35 + .05 * t * abs(R.z);
     float win = smoothstep(b, -b, x - 2.9) * smoothstep(-b, b, y - 1.9) * smoothstep(b, -b, y - 9. + x * x * .42) * (1. - .55 * smoothstep(.45, .1, abs(x - 1.)));
@@ -211,7 +211,7 @@ const FLAME = {
       float core = (1. - smoothstep(0., .34 * max(0., 1. - y * 1.35) * wide + .03, x)) * (1. - smoothstep(.42, .70, y));
       float halo = exp(-dot(vec2(p.x, p.y + .45), vec2(p.x, p.y + .45)) * 3.4) * .33 * smoothstep(0., .25, y) * (1. - smoothstep(.65, 1., abs(p.x)));
       vec3 c = vec3(1., .30, .05) * body * 1.5 + vec3(1., .75, .32) * core * 1.8 + vec3(1., .38, .1) * halo;
-      gl_FragColor = vec4(c * uDim, 1.); }`,
+      gl_FragColor = vec4(c * uDim, min(1., body * .9 + core + halo * .8)); }`,   // язык закрывает то, что за ним: прибавленный к лунному свету, он белел
 };
 
 export function buildHall(scene, tex, renderer) {
@@ -443,9 +443,9 @@ export function buildHall(scene, tex, renderer) {
   };
 
   const gaze = new V3(0, 9, 9), open = { value: [0, 1, 9, 0] }, eye = { value: [0, 1, 1, 0] };
-  const fade = { value: Array(10).fill(1) }, flick = { value: 1 }, calm = { value: 1 }, warmC = { value: new T.Color(1, .46, .16) };
+  const fade = { value: Array(10).fill(1) }, flick = { value: 1 }, calm = { value: 1 }, dusk = { value: 1 }, warmC = { value: new T.Color(1, .46, .16) };
   const hallMat = (map, defs, more) => new T.ShaderMaterial({ vertexShader: HALL_V, fragmentShader: HALL_F, defines: defs, fog: true, transparent: true,
-    uniforms: { map: { value: map }, tGrain: shared.grain, uFade: fade, uFlick: flick, uWarm: warmC, uOpen: open, uEye: eye, fogColor: { value: new T.Color() }, fogDensity: { value: 0 }, fogNear: { value: 0 }, fogFar: { value: 0 } }, ...more });
+    uniforms: { map: { value: map }, tGrain: shared.grain, uFade: fade, uFlick: flick, uDusk: dusk, uWarm: warmC, uOpen: open, uEye: eye, fogColor: { value: new T.Color() }, fogDensity: { value: 0 }, fogNear: { value: 0 }, fogFar: { value: 0 } }, ...more });
   const stoneMesh = new T.Mesh(S.build(shade), hallMat(tex.floor, {})); stoneMesh.renderOrder = -3; stoneMesh.frustumCulled = false; scene.add(stoneMesh);
   const paintMesh = new T.Mesh(Pt.build(shade), hallMat(tex.wall, { PAINT: 1 })); paintMesh.renderOrder = -2; paintMesh.frustumCulled = false; scene.add(paintMesh);
 
@@ -456,7 +456,7 @@ export function buildHall(scene, tex, renderer) {
     let k = sm(az <= CROSS + WALL / 2 ? SIDE.out - ax : Math.min(ARM.end - az, ARM.aisle - ax), -.25, .7);     // у наружных стен темнее, за ними — темнота
     if (k > 0) {
       shade(x, FLOOR, z, 0, 1, 0, o4);
-      { const c = 1.1 * pool(x, z) * sm(x, -SIDE.out + 2, -SIDE.out + 5); for (let i = 0; i < 3; i++) o4[i] += COOL[i] * c; }   // те же лунные пятна, что на доске и помосте
+      { const c = .55 * pool(x, z) * sm(x, -SIDE.out + 2, -SIDE.out + 5); for (let i = 0; i < 3; i++) o4[i] += COOL[i] * c; }   // те же лунные пятна, что на доске и помосте
       { const u = ax - 4.7, v = az - 6.9; o4[3] += .30 * Math.exp(-u * u * .34 - v * v * .34); }   // отсвет ближних факелов перед ступенями: на iPhone стоя это низ экрана
       for (const p of piers) k *= mix(.42, 1, sm(Math.hypot(x - p[0], z - p[1]) - p[2], -.15, .9));
       k *= mix(.5, 1, sm(Math.max(ax, az) - 5.7, 0, 1.6));   // у самого помоста пол темнее: не спорит с доской
@@ -466,7 +466,7 @@ export function buildHall(scene, tex, renderer) {
   }
   const lt = new T.DataTexture(lm, LN, LN); lt.magFilter = lt.minFilter = T.LinearFilter; lt.needsUpdate = true;
   const fl = new T.Mesh(floorGrid(15, 30), new T.ShaderMaterial({ vertexShader: FLOOR_V, fragmentShader: FLOOR_F, fog: true,
-    uniforms: { map: { value: tex.floor }, tGrain: shared.grain, tLight: { value: lt }, uFrom: { value: gaze }, uFlick: flick, uWarm: warmC, uOpen: open, uEye: eye, fogColor: { value: new T.Color() }, fogDensity: { value: 0 }, fogNear: { value: 0 }, fogFar: { value: 0 } } }));
+    uniforms: { map: { value: tex.floor }, tGrain: shared.grain, tLight: { value: lt }, uFrom: { value: gaze }, uFlick: flick, uDusk: dusk, uWarm: warmC, uOpen: open, uEye: eye, fogColor: { value: new T.Color() }, fogDensity: { value: 0 }, fogNear: { value: 0 }, fogFar: { value: 0 } } }));
   fl.frustumCulled = false; scene.add(fl);
 
   // ---- помост доски
@@ -520,7 +520,7 @@ export function buildHall(scene, tex, renderer) {
 
   // ---- факелы: огонь
   const flames = torches.map((t, i) => {
-    const m = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShaderMaterial({ ...FLAME, uniforms: { uT: { value: i * 3.1 }, uSeed: { value: i * 7.7 }, uSize: { value: 1.4 }, uDim: calm, uOpen: open, uEye: eye }, transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
+    const m = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShaderMaterial({ ...FLAME, uniforms: { uT: { value: i * 3.1 }, uSeed: { value: i * 7.7 }, uSize: { value: 1.4 }, uDim: calm, uOpen: open, uEye: eye }, transparent: true, depthWrite: false, premultipliedAlpha: true }));
     m.position.copy(t.p); m.frustumCulled = false; m.userData = { grp: t.grp, on: true }; scene.add(m); return m;
   });
   const fires = [[-7.5, 3.9, -5.4], [7.5, 3.9, -5.4]].map(([x, y, z]) => { const l = new T.PointLight(0xffb468, POWER, 34, 1.8); l.position.set(x, y, z); scene.add(l); return l; });
@@ -600,9 +600,11 @@ export function buildHall(scene, tex, renderer) {
     paintMesh.visible = top > .003; if (open.value[3] < .001) fl.geometry.setDrawRange(0, 6); else fl.geometry.setDrawRange(6, Infinity);
     for (const m of flames) { const on = v[m.userData.grp] > .5; if (on !== m.userData.on) { m.userData.on = on; m.visible = on; } }
   };
+  // k — насколько камера ушла в кино: 0 — партия, 1 — показ
+  const dim = (k) => { dusk.value = 1 - .42 * k; calm.value = 1 - .25 * k; };
   // есть ли в кадре живой огонь
   const spot = new T.Vector3(), lit = (cam) => flames.some((m) => m.visible && (spot.copy(m.position).project(cam), Math.abs(spot.x) < 1.05 && Math.abs(spot.y) < 1.1 && spot.z < 1));
-  return { look, lit, flames, warm, fill, update: (dt) => upd.forEach((f) => f(dt)), key, shafts: shm, dust, board, numbers, stoneMat: dais.material };
+  return { look, dusk: dim, lit, flames, warm, fill, update: (dt) => upd.forEach((f) => f(dt)), key, shafts: shm, dust, board, numbers, stoneMat: dais.material };
 }
 
 // Маленький «зал» для отражений в камне: холодный верх, окна, тёплые огни
