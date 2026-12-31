@@ -1964,6 +1964,8 @@ def pack(name, body, parts, maps, shadow=None, bend=None):
                         'tips': [game(q) + [r] for q, r in bend['tips']]}
         if 'names' in bend:
             head['bend'].update(names=bend['names'], move=[int(q[0] == 'move') for q in bend['axes']], tipw=bend['tipw'], eyes=[game(q) + [r] for q, r in bend['eyes']], shed=[game(q) for q in bend['shed']])
+            if bend.get('nose') is not None:
+                head['bend']['nose'] = [game(q) for q in bend['nose']]
         blob.extend(np.round(np.concatenate([weights, bend['S']]) * 255).astype(np.uint8).tobytes())
         while len(blob) % 4:
             blob.append(0)
@@ -2015,7 +2017,7 @@ def write_statue(name, L, M, S, dmap, shards, look=2, shadow=2600, warp=None, ar
         bend = {'W': W, 'S': SW, 'joints': fix(np.array(arm['joints'], float)), 'axes': arm.get('axes') or [(1, 0, 0)] * W.shape[2],
                 'tips': list(zip(fix(np.array([q for q, _ in arm['tips']], float)), [r for _, r in arm['tips']]))}
         if live:
-            bend.update(names=arm['names'], tipw=arm['tipw'], shed=fix(np.array(arm['shed'], float)), eyes=list(zip(fix(np.array([q for q, _ in arm['eyes']], float)), [r for _, r in arm['eyes']])))
+            bend.update(names=arm['names'], tipw=arm['tipw'], shed=fix(np.array(arm['shed'], float)), eyes=list(zip(fix(np.array([q for q, _ in arm['eyes']], float)), [r for _, r in arm['eyes']])), nose=fix(np.array(arm['nose'], float)) if arm.get('nose') else None)
     else:
         parts = shatter(V, T, UV, Grid(), S, shards)
         sv, st = trim(*decimate(V, T, shadow))

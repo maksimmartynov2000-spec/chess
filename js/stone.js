@@ -42,7 +42,7 @@ function parse(buf) {
     };
     put(body, 0, head.body.v); put(shadow, head.body.v, head.shadow.v);
     const names = b.names || ['a0', 'a1', 'a2'].slice(0, b.n);
-    bend = { J, A: b.axes.map(v3), move: b.move || J.map(() => 0), tipw: b.tipw || J.map(() => 1), id: Object.fromEntries(names.map((k, i) => [k, i])), tips: b.tips.map((q) => ({ at: v3(q.slice(0, 3)), r: q[3] })), eyes: b.eyes, shed: b.shed && b.shed.map(v3) };
+    bend = { J, A: b.axes.map(v3), move: b.move || J.map(() => 0), tipw: b.tipw || J.map(() => 1), id: Object.fromEntries(names.map((k, i) => [k, i])), tips: b.tips.map((q) => ({ at: v3(q.slice(0, 3)), r: q[3] })), eyes: b.eyes, shed: b.shed && b.shed.map(v3), nose: b.nose && b.nose.map(v3) };
   }
   return {
     height: head.height, radius: head.radius, look: head.look || 1, body, shadow, bend,
@@ -51,9 +51,9 @@ function parse(buf) {
 }
 
 const SIDES = {
-  // светлые: тёплый известняк, золото
+  // белые: тёплый известняк, золото
   w: { stone: 0xcfac7a, deep: 0x55381e, edge: 0xffe9c4, gild: 0xc98a35, raw: 0xd9c4a0, metal: .04, rough: .62, rim: 0xff9a45, rimK: .26, env: .6 },
-  // тёмные: холодный камень, похожий на старое серебро, бронза
+  // чёрные: холодный камень, похожий на старое серебро, бронза
   b: { stone: 0x6a7f9c, deep: 0x0a0f1b, edge: 0xc4d4e8, gild: 0x9a5a26, raw: 0x5c6880, metal: .42, rough: .42, rim: 0xff7a2c, rimK: .5, env: 1.2 },
 };
 
@@ -106,7 +106,7 @@ function stone(side, normal, data) {
   return m;
 }
 
-// Резной камень: серо-синий без металла у тёмных, тёплый известняк у светлых. Шероховатость неровная, в углублениях пыль,
+// Резной камень: серо-синий без металла у чёрных, тёплый известняк у белых. Шероховатость неровная, в углублениях пыль,
 // рёбра светлые, потёртые; бронза приглушённая и только там, где её оставила карта (выступы узора)
 const SIDES2 = {
   w: { stone: 0xd2ab76, deep: 0x6a4f33, dust: 0xdcc096, edge: 0xf7e2b8, gild: 0xb27a30, metal: 0, rough: .80, rim: 0xff9a45, rimK: .22, env: .55, eye: 0xff8a26 },

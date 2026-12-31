@@ -960,7 +960,7 @@ def pack_():
     dust = [B['j_upperarm01.' + q] + UP * .06 for q in 'LR'] * 2 + [hc + UP * .09, hc + UP * .06 - FWD * .06] + [hs(NECK0 + (NECK1 - NECK0) * t - np.array([.10, 0, 0])) for t in (.5, .75, 1)] + [hs(HORSE.hd(.02, 0, .03))]
     return write_statue(NAME, L, need('bake'), S['d'], DMAP, SHARDS, arm={'mov': L['mov'], 'S': [S['body'], S['arm']], 'shards': [SHARDS - 4, 4], 'tris': [2180, 420], 'weights': weights, 'names': BONES,
                         'joints': [W, W, B['j_neck01'], B['j_neck01']] + [B[f'j_{b}.R'] for b in ('upperarm01', 'lowerarm01', 'wrist')] + [N], 'axes': [UP, -LEFT, UP, -LEFT] + [-LEFT] * 4,
-                        'tips': [(D['g0'] + D['a'] * D['L'] * s, .030) for s in (.75, .92, .58, .42, .26)], 'tipw': [1, 1, 0, 0, 1, 1, 1, 0], 'eyes': eyes, 'shed': dust})
+                        'tips': [(D['g0'] + D['a'] * D['L'] * s, .030) for s in (.75, .92, .58, .42, .26)], 'tipw': [1, 1, 0, 0, 1, 1, 1, 0], 'eyes': eyes, 'shed': dust, 'nose': [hs(HORSE.hd(.385, sg * .043, .02)) for sg in (-1, 1)]})  # nose — ноздри коня: при пробуждении из них идёт пыль
 
 
 MAKE = {'rider': rider, 'armor': armor, 'solid': solid, 'low': low, 'gbuf': gbuf, 'bake': bake, 'pack': pack_}
