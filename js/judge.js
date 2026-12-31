@@ -287,7 +287,8 @@ export function why(fen, line, { best = null, prev = null, plain = false, wait =
   const seek = (had, got) => { // had и got — чем кончатся варианты сыгранного и лучшего хода
     const foe = trick(Q, line.pv.slice(1), worth(m) - got, wait, met(B.s, 1), only.includes('-')), own = trick(P, best.pv, had, 0, met(L.s, 0), only.includes('+'));
     const l = fits(foe, .22, '-') && !(foe.kind === 'take' && foe.v < worth(m) + 80) && foe, o = fits(own, prev && prev.captured && own && own.kind === 'take' && own.prey[0].sq === prev.to ? .15 : .22, '+') && !(m.got && own.prey.some((x) => x.sq === m.to)) && own; // размен поровну — не «отдали»; взяли ту же фигуру — не «не взяли»
-    return l && (!o || l.v >= o.v) ? { r: l, say: () => saidLost(P, m, Q, l) } : o ? { r: o, say: () => saidMissed(o, prev) } : null;
+    // ладью или ферзя можно было взять прямо сейчас — это виднее, чем пешка, которая пройдёт потом
+    return l && (!o || (l.v >= o.v && !(l.kind === 'pass' && !l.now && o.kind === 'take' && o.v >= 500))) ? { r: l, say: () => saidLost(P, m, Q, l) } : o ? { r: o, say: () => saidMissed(o, prev) } : null;
   };
   let top = seek(L.end, B.end); if (!top) { const [x, y] = [[line, L], [best, B]].map(([l, r]) => (r.mate ? r.end : (walk(fen, l.pv, 12).filter((w) => w.calm).pop() || { net: r.end }).net)); if (x !== L.end || y !== B.end) top = seek(x, y); } // вариант мог оборваться посреди размена: тогда верим последней спокойной доске
   const far = theirs || ours; if (far && (!top || top.r.v < 500)) return far; // дальний мат важнее мелочи, но потерянную ладью или ферзя понять проще
