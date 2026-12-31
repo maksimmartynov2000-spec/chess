@@ -729,9 +729,10 @@ export class Stage {
   }
 
   // Лицо короля крупно: глаза загорелись, он поворачивается к тому, кто нападает. lost — это мат: опускает голову, глаза гаснут
-  async alarm(film, k, q, sec, lost) {
+  async alarm(film, k, q, sec, say, lost) {
     const g = k.g.position, dir = q ? q.g.position.clone().sub(g).setY(0).normalize() : new V3(0, 0, -1).applyAxisAngle(UP, k.face), to = this.toward(k, dir), turn = Math.abs(to) > .6 ? to - Math.sign(to) * .4 : 0, at_ = g.clone().addScaledVector(dir, .06);
-    if (!film.single({ p: k, at: at_.setY(k.K.height * .845), size: Math.max(.33, .17 / film.asp), head: k.face + to, offs: this.sides(turn - k.turn, [.25, .4, .6, .8]), fov: 28, sec })) return;
+    if (!film.single({ p: k, at: at_.setY(k.K.height * .845), size: Math.max(.33, .17 / film.asp), head: k.face + to, offs: this.sides(turn - k.turn, [.25, .4, .6, .8]), fov: 28, sec })) return say();
+    if (film.k === 1) say(); else this.wait(.17).then(say); // объявляем, когда в кадре уже король
     this.rouse(k, q || { g: { position: g.clone().add(dir) }, K: k.K }, .5, .35); this.pivotIn(film, k, turn, Math.min(.6, pivotTime(turn))); const L = k.life, eye = L.at.clone(), down = g.clone().addScaledVector(dir, .9).setY(.2);
     if (!lost) return this.wait(sec);
     await this.wait(sec * .55); L.up = .3; await this.tween(sec * .45, (t) => { if (k.life === L) { L.at.lerpVectors(eye, down, ease(t)); L.eyes = 1 - ease(clamp((t - .35) / .6, 0, 1)) * (.85 + .15 * Math.sin(t * 40)); } });
@@ -744,7 +745,7 @@ export class Stage {
     if (!film || !can || !film.goal) { c.say(); return film; }
     if (!film.quiet && !film.solo) { this.settle(film.p); this.brush([], true); } const brief = film.short; film.short = false; film.after = () => { this.settle(q); this.settle(k); };
     if (!seen && !brief) await this.threat(film, q, k, 1);
-    const face = this.alarm(film, k, q, seen || brief ? .95 : 1.2); c.say(); await face; return film; // объявляем, когда в кадре уже король
+    await this.alarm(film, k, q, seen || brief ? .95 : 1.2, c.say); return film;
   }
 
   // Превращение: пешка трескается, из-под камня поднимается новая статуя. В кино — поднимает голову и светится изнутри, камера отъезжает за новой фигурой. Возвращает показ, если он идёт
@@ -769,19 +770,19 @@ export class Stage {
   }
 
   // Мат: побеждённый король падает. by — клетка того, кто дал мат. В кино: угроза, лицо короля, он опрокидывается и разбивается
-  async fall(sq, by) {
-    const p = this.pieces.get(sq), q = by ? this.pieces.get(by) : null; if (!p) return;
-    if (this.effects === 'off') return;
+  // say — объявить: на лице короля, а без кино сразу
+  async fall(sq, by, say) {
+    const p = this.pieces.get(sq), q = by ? this.pieces.get(by) : null; if (!p || this.effects === 'off') return;
     let film = this.film && this.film.hold ? this.film : null; const seen = !!film && film.p === q;
     if (!film && p.K.bend && p.K.bend.eyes) film = this.shoot({ p: q || p, a: p.g.position, solo: true });
     if (film) {
       film.hold = film.short = false; if (!film.solo) { this.settle(film.p); this.brush([], true); } film.after = () => this.settle(q);
       if (q && !seen && q.K.bend) await this.threat(film, q, p, 1);
-      if (film.goal) await this.alarm(film, p, q, 1.5, true);
+      if (film.goal) await this.alarm(film, p, q, 1.5, say, true);
       await this.topple(film, p, q);
       film.stop(); await film.done(); this.brush([], true); this.shown = performance.now(); return;
     }
-    await this.wait(.35);
+    say(); await this.wait(.35);
     const face = new Q4().setFromAxisAngle(UP, p.face), q_ = new Q4();
     this.sound('slide', 'k', .4, .7);
     await this.tween(.5, (t) => { q_.setFromAxisAngle(new V3(1, 0, 0), Math.sin(t * 40) * .012 * t); p.g.quaternion.copy(q_).multiply(face); });

@@ -206,8 +206,8 @@ async function finish() {
   if (game.mode === 'bot' && !game.counted) { // счёт с каждым ботом: победы, ничьи, поражения
     const s = store.get('score', {}), k = s[game.bot] || [0, 0, 0]; k[r.win === null ? 1 : r.win === game.me ? 0 : 2]++; s[game.bot] = k; store.set('score', s); game.counted = true; save();
   }
-  render(); call(chess.isCheckmate() ? 'Мат' : r.win ? 'Партия окончена' : 'Ничья', 1900); sound.play('end');
-  if (stage && r.win) { const k = chess.board().flat().find((p) => p && p.type === 'k' && p.color !== r.win); if (k) await stage.fall(k.square, chess.isCheckmate() ? danger().by : null); } else await new Promise((q) => setTimeout(q, 900));
+  let told = false; const say = () => { if (!told && g === gen) { told = true; call(chess.isCheckmate() ? 'Мат' : r.win ? 'Партия окончена' : 'Ничья', 1900); sound.play('end'); } };
+  render(); if (stage && r.win) { const k = chess.board().flat().find((p) => p && p.type === 'k' && p.color !== r.win); if (k) await stage.fall(k.square, chess.isCheckmate() ? danger().by : null, say); say(); } else { say(); await new Promise((q) => setTimeout(q, 900)); }
   await figs.shut; if (g === gen) showEnd();
 }
 function showEnd() {
@@ -323,7 +323,7 @@ async function begin() {
   try {
     s = new Stage($('#hall')); s.effects = set.effects; s.kino = set.kino; s.eco = set.eco === 'on';
     s.sound = (w, k, a, v) => sound.play(w, k, a, v); s.onPick = onPick; s.still = calm;
-    s.onFilm = (k) => { document.body.classList.toggle('kino', k > .5); for (const q of ['#top', '#bottom', '#shade']) { const e = $(q).style, o = Math.max(0, 1 - 1.8 * k); e.opacity = o; e.visibility = o ? '' : 'hidden'; } }; // на время показа экран чистый
+    s.onFilm = (k) => { const b = document.body.classList, on = k > .02; if (on !== b.contains('kino')) { b.toggle('kino', on); if (!on) $('#call').classList.remove('on'); } for (const q of ['#top', '#bottom', '#shade']) { const e = $(q).style, o = Math.max(0, 1 - 1.8 * k); e.opacity = o; e.visibility = o ? '' : 'hidden'; } }; // на время показа экран чистый
     await s.load((k) => { $('#load i').style.transform = `scaleX(${k})`; });
   } catch (e) {
     console.error(e); $('.intro').style.visibility = ''; $('#oops').textContent = navigator.onLine === false ? 'Нет интернета, а приложение ещё не скачалось целиком. Откройте его с интернетом один раз.' : 'Зал не открылся. Закройте приложение и откройте снова. Партия сохранена.';

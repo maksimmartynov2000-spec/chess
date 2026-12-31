@@ -222,7 +222,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       }],
       ['мат в кино', 'f2f3 e7e5 g2g4', async (h, play) => {
         const m = 'f2f3 e7e5 g2g4', end = "document.querySelector('#dlgEnd').open", shut = () => h.p.evaluate(() => { const d = document.querySelector('#dlgEnd'); if (d.open) d.close(); });
-        let r = await play('d8h4', { end }); h.ok(r.who === 'bq wk' && r.shows === 1 && r.t < 7, `нападающая, лицо короля, падение: ${r.who}, до окна ${r.t} с`); h.ok(r.eyes > .9 && r.dim < .3, `глаза загорелись и погасли (${r.eyes} → ${r.dim})`); h.ok(r.lean > 1.3, `король упал во весь рост (${r.lean} рад)`); h.ok(!r.out && !r.near, 'лица в кадре, соседей не задел ' + r.out + r.near); h.ok(!(await h.p.evaluate(() => __app.stage.pieces.has('e1'))), 'короля нет на доске');
+        let r = await play('d8h4', { end }); h.ok(r.who === 'bq wk' && r.shows === 1 && r.t < 7, `нападающая, лицо короля, падение: ${r.who}, до окна ${r.t} с`); h.ok(r.said === 'wk', '«Мат» — на лице короля'); h.ok(r.eyes > .9 && r.dim < .3, `глаза загорелись и погасли (${r.eyes} → ${r.dim})`); h.ok(r.lean > 1.3, `король упал во весь рост (${r.lean} рад)`); h.ok(!r.out && !r.near, 'лица в кадре, соседей не задел ' + r.out + r.near); h.ok(!(await h.p.evaluate(() => __app.stage.pieces.has('e1'))), 'короля нет на доске');
         await shut(); await h.p.click('#undo'); await h.pump(); await h.same('после отмены король снова стоит'); h.ok(!(await h.left()), 'и всё на месте ' + await h.left());
         await h.taps(m, 'd8h4', [1.35, 1.6, 2.2, 3, 3.8, 4.4, 4.9, 5.4], 4, end);
         const c = 'e2e4 e7e5 d1h5 b8c6 f1c4 g8f6'; await shut(); await h.reset(c); r = await play('h5f7', { end }); h.ok(r.who === 'bk' && r.shows === 1 && r.lean > 1.3 && r.t < 9.5, `взяла и дала мат — одним показом, ${r.t} с, ${r.who}`); h.ok(!r.near && !r.out, 'соседей не задел, лица в кадре ' + r.near + r.out);
@@ -235,12 +235,12 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
         window.film = async (mv, o = {}) => {
           const s = __app.stage, r = { t: 0, show: 0, who: [], film: false, shows: 0, said: '', eyes: 0, dim: 1, glow: 0, lean: 0, out: '', near: '' }, V = s.camera.position.constructor, sh = s.shoot, saw = __app.sound.play; let done = false; const end = o.end ? new Function('return ' + o.end) : () => done && __app.idle;
           s.still = !!o.still; s.kino = o.kino || 'hits'; s.shown = -1e9; s.shoot = function (...a) { const f = sh.apply(this, a); if (f) r.shows++; return f; };
-          __app.sound.play = function (w, ...a) { if (w === 'check') r.said = s.film && s.film.look ? s.film.p.id : '-'; return saw.call(this, w, ...a); };
+          __app.sound.play = function (w, ...a) { if (w === 'check' || w === 'end') r.said = s.film && s.film.look ? s.film.p.id : '-'; return saw.call(this, w, ...a); };
           __app.go(mv).then(() => { done = true; }); await new Promise((q) => setTimeout(q));
           for (; r.t < 24 && !(end() && !s.film); r.t += 1 / 30) {
             if (o.tap && r.t >= o.tap && !r.tap) { r.tap = true; if (s.film) s.skip(); else r.idle = true; }
             if (o.back && r.t >= o.back) { r.cut = !!s.film; const map = {}; for (const row of __app.chess.board()) for (const x of row) if (x) map[x.square] = x.color + x.type; s.setPosition(map, true); for (let i = 0; i < 90; i++) { s.step(1 / 30); if (i % 5 === 0) await new Promise((q) => setTimeout(q)); } break; }
-            s.step(1 / 30); const f = s.film;
+            const lab = [document.querySelector('#call').classList.contains('on'), document.body.classList.contains('kino')]; s.step(1 / 30); const f = s.film; if (lab[0] && document.querySelector('#call').classList.contains('on') && document.body.classList.contains('kino') !== lab[1]) r.out += 'надпись перескочила; ';
             if (f) {
               r.film = true; r.show = r.t; const p = f.p;
               if (f.solo && f.look && f.k === 1) {
@@ -377,7 +377,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
         for (const [name, off, on, m, k, by] of [['шах', 'd1 f7', { f5: 'bp', h5: 'wq' }, { from: 'h5', to: 'h5', check: { k: 'e8', by: 'h5', say } }], ['превращение', 'h2 h7 h8', { h7: 'wp' }, { from: 'h7', to: 'h8', promo: 'n' }], ['мат', 'd8 e7 f2 g2', { e5: 'bp', f3: 'wp', g4: 'wp', h4: 'bq' }, null, 'e1', 'h4'],
           ['взяла и мат', 'd1 e2 f1 e7 b8 g8', { e4: 'wp', h5: 'wq', c4: 'wb', e5: 'bp', c6: 'bn', f6: 'bn' }, { from: 'h5', to: 'f7', capture: 'f7', check: { k: 'e8', by: 'f7', mate: true, say } }, 'e8', 'f7']]) {
           const map = { ...home }; for (const q of off.split(' ')) delete map[q]; Object.assign(map, on); s.setPosition(map, true); s.shown = -1e9; let top = 0, done = false, seen = 0;
-          (async () => { if (m) await s.play(m); if (k) await s.fall(k, by); done = true; })(); await new Promise((q) => setTimeout(q));
+          (async () => { if (m) await s.play(m); if (k) await s.fall(k, by, say); done = true; })(); await new Promise((q) => setTimeout(q));
           for (let i = 0; i < 420 && !(done && !s.film); i++) { s.step(1 / 30); if (s.film && s.film.solo) seen++; if (i % 6 === 0) { s.shadows = true; shot(); top = Math.max(top, R.info.render.triangles); } await new Promise((q) => setTimeout(q)); }
           for (let i = 0; i < 60; i++) s.step(1 / 20); out.push([name, Math.round(top / 1000), seen]);
         }
