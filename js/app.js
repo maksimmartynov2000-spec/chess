@@ -3,6 +3,7 @@ import { Chess } from '../lib/chess.js';
 import { Stage } from './stage.js';
 import { Sound } from './sound.js';
 import { BOTS, botById, heroFor, okRate, Engine, botMove } from './bots.js';
+import { SAY } from './words.js';
 import { svg, ICON } from './icons.js';
 import { LETTER } from './stone.js';
 import { Viewer, FIGURES } from './viewer.js';
@@ -16,7 +17,7 @@ const other = (c) => (c === 'w' ? 'b' : 'w');
 const calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---------- состояние ----------
-// Сохранение партии: { v: 1, mode: 'bot' | 'friend', bot, rate (сила соперника), u (ход отменяли — в рейтинг не идёт), me, moves: ['e2e4', …], over: null | 'w' | 'b' (кто сдался), id, n, t, b }. Лежит на полке человека: js/progress.js
+// Сохранение партии: { v: 1, mode: 'bot' | 'friend', bot, rate (сила соперника), u (ход отменяли — в рейтинг не идёт), me, moves: ['e2e4', …], over: null | 'w' | 'b' (кто сдался) | 'd' (согласились на ничью), s — сколько было подсказок (d и s появятся с версии 24, читать их умеем уже), id, n, t, b }. Лежит на полке человека: js/progress.js
 const shelves = new Shelves(store);
 // effects: 'full' — разрушение есть, 'off' — нет, 'calm' — есть, но спокойное: так при «Уменьшении движения»
 const set = { effects: calm ? 'calm' : 'full', sound: 'on', music: 'off', eco: 'off', spin: 'on', kino: 'hits', tempo: 'norm', ...store.get('settings', {}) };
@@ -66,6 +67,7 @@ function taken(by) { // сколько фигур не хватает у соп�
 }
 function material() { let s = 0; for (const r of chess.board()) for (const p of r) if (p && p.type !== 'k') s += (p.color === 'w' ? 1 : -1) * VAL[p.type]; return s; }
 function result() {
+  if (game.over === 'd') return { win: null, key: 'agree', why: 'Договорились на ничью.' };
   if (game.over) return { win: other(game.over), key: 'resign', why: game.mode === 'friend' ? `${NAME[game.over]} сдались.` : 'Вы сдались.' };
   if (chess.isCheckmate()) return { win: other(chess.turn()), key: 'mate', why: 'Мат: король под ударом, и спасения нет.' };
   if (chess.isStalemate()) return { win: null, key: 'stale', why: 'Пат: шаха нет, но ходить нечем.' };
@@ -493,5 +495,5 @@ async function begin() {
   } else if (!over()) { if (cloud.now.on()) await Promise.race([synced, new Promise((r) => setTimeout(r, 2500))]); if (free() && !over()) wakeBot(); } // соперник ответит после сверки: вдруг партию уже продолжили на другом устройстве
   which();
 }
-window.__app = { shelves, cloud, score: () => scoreOf(shelves.past(shelves.on)), rating: () => rating(shelves.past(shelves.on)), get set() { return set; }, figs, openFigs, closeFigs, get stage() { return stage; }, get game() { return game; }, get chess() { return chess; }, get idle() { return !!stage && !splash && !playing && !thinking && !stage.moving; }, go, onPick, engine, sound, newGame, undo, replay };
+window.__app = { shelves, cloud, score: () => scoreOf(shelves.past(shelves.on)), rating: () => rating(shelves.past(shelves.on)), get said() { return said; }, words: SAY, get set() { return set; }, figs, openFigs, closeFigs, get stage() { return stage; }, get game() { return game; }, get chess() { return chess; }, get idle() { return !!stage && !splash && !playing && !thinking && !stage.moving; }, go, onPick, engine, sound, newGame, undo, replay };
 begin();

@@ -99,7 +99,8 @@ function taste(love, desk, u, foeKing, opening) {
   if (love.bishop && p.t === 'b') { const l = x === (z >> 3) || x + (z >> 3) === 7; s += love.bishop * (.15 + (l ? .35 : 0)); }
   if (love.castle && p.t === 'k' && Math.abs(x - (a & 7)) === 2) s += love.castle;
   if (opening && !love.queen) { // общее для всех: сначала вывести фигуры
-    if ((p.t === 'n' || p.t === 'b') && y0 === 0 && y > 0) s += .25; if (p.t === 'q' && y > 1) s -= .25; if (p.t === 'k' && Math.abs(x - (a & 7)) !== 2) s -= .4; if (p.t === 'n' && (x === 0 || x === 7)) s -= .2; if (p.t === 'p' && x > 1 && x < 6 && y > 2) s += .12;
+    if ((p.t === 'n' || p.t === 'b') && y0 === 0 && y > 0) s += .25; if (p.t === 'q' && y > 1) s -= .25; if (p.t === 'k' && Math.abs(x - (a & 7)) !== 2) s -= .4; if (p.t === 'n' && (x === 0 || x === 7)) s -= .5; if (p.t === 'r') s -= .4; if (p.t === 'n' && y === 0) s -= .4; if (p.t === 'p' && x > 1 && x < 5 && y > 2) s += .12;
+    if (p.t === 'p' && !got && y0 === 1 && !love.trick && desk.b[me === 'w' ? 4 : 60] && desk.b[me === 'w' ? 4 : 60].t === 'k') { if (x === 5) s -= .6; if (x === 6 && y > 2) s -= .7; } // пешки у своего короля без нужды не трогают даже новички
   }
   return s;
 }
@@ -130,9 +131,10 @@ export function decide(hero, skill, fen, lines, again = () => 0, rnd = Math.rand
   for (const { r } of all) if (r.key) r.hard = least[r.key] - (won && r.key[0] === 'l' ? 800 : 0); // и фигуру под одинокого короля почти не ставят
   const men = desk.men(), opening = men > 5200 && +fen.split(' ')[5] < 12, calm = all.filter((x) => !x.r.mate).map((x) => x.l.cp - x.r.sum).sort((a, b) => a - b), ref = calm.length ? calm[calm.length >> 1] : 0;
   const luck = new Map(), roll = (k) => { if (!luck.has(k)) luck.set(k, rnd()); return luck.get(k); }, gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(6.2832 * rnd());
-  const top = lines[0].cp, eased = won ? .3 : Math.abs(top) > 500 ? .6 : 1, dim = fog(skill) * eased * (hero.end ? mix(men, [[1500, .5], [4500, 1.15]]) : 1) * (hero.wise ? (opening ? .7 : 1.15) : 1), feel = sense(skill), taste_ = mix(skill, [[400, 95], [1400, 55], [2000, 26], [2400, 10]]) * eased;
+  const top = lines[0].cp, eased = won ? .3 : Math.abs(top) > 500 ? .6 : 1, dim = fog(skill) * eased * (hero.end ? mix(men, [[1500, .5], [4500, 1.15]]) : 1) * (opening ? mix(skill, [[250, 1], [800, .6]]) : 1) * (hero.wise ? (opening ? .7 : 1.15) : 1), feel = sense(skill), taste_ = mix(skill, [[400, 95], [1400, 55], [2000, 26], [2400, 10]]) * eased;
   let best = null; const view = [];
   for (const { l, r } of all) {
+    const q = l.uci[4] && l.uci[4] !== 'q' && all.find((x) => x.l.uci === l.uci.slice(0, 4) + 'q'); if (q && q.l.cp > l.cp - 150) continue; // превращают в ферзя, если слабая фигура не нужна всерьёз
     const saw = !r.key || roll(r.key) < notice(skill, r.hard), sum = saw ? r.sum : r.blind; let v;
     if (r.mate && saw) v = r.mate > 0 ? 5000 - r.mate * 100 : -5000 - r.mate * 100;
     else if (won && r.mate > 0) v = ref + 900 - r.mate * 25; // мат в уме не досчитал, но чувствует, что король прижат
