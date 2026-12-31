@@ -1,6 +1,6 @@
 // Разбор партий (js/judge.js): находит ли ошибку и верно ли называет причину.
 // Запуск: node tools/check-judge.mjs [секунд на партии соперников, по умолчанию 60] [папка с партиями, по умолчанию .work] [часть названия — прогнать только эти случаи] [-v — показать все причины]
-// Партии пишет node tools/check-bots.mjs. Каждую причину перепроверяет код ниже: он читает готовую фразу, смотрит на свою доску (не chess.js и не judge.js) и спрашивает движок, правда ли от этого хуже.
+// Партии пишет node tools/check-bots.mjs. SEED — другие партии, TOP=1200 — только слабее этой силы, LOG=файл — сложить найденное. Каждую причину перепроверяет код ниже: он читает готовую фразу, смотрит на свою доску (не chess.js и не judge.js) и спрашивает движок, правда ли от этого хуже.
 import { Engine } from '../js/bots.js';
 import { review, why, chance, LIMIT, LOST, WON } from '../js/judge.js';
 import { make } from './check-bots.mjs';
@@ -57,14 +57,14 @@ fact('ACC на SQ бьёт NOM с SQ, а NOM дешевле GEN', ({ P, Q, me, h
 fact('ACC на SQ бьёт NOM с SQ, и защиты не хватает', ({ Q, me }, [X, z, H, h]) => strike(Q, h, z, NOM[H], ACC[X], me) || { act: h + z });
 const pair = (s) => s.split(' и ').map((x) => { const w = x.split(' '); return { t: ACC[w[0]] || NOM[w[0]], z: w.length > 1 ? w[w.length - 1] : '' }; });
 const PAIR = '((?:короля|(?:пешку|коня|слона|ладью|ферзя) [a-h][1-8]) и (?:пешку|коня|слона|ладью|ферзя) [a-h][1-8])';
-FACTS.push([new RegExp('^(пешка|конь|слон|ладья|ферзь|король) соперника (с шахом )?встаёт на ([a-h][1-8]) — это вилка: (?:он|она) бьёт ' + PAIR + '$', 'i'), ({ Q, me, w }, [H, chk, t, two]) => fork(Q, w.by, t, NOM[H.toLowerCase()], pair(two), me, !!chk)]);
+FACTS.push([new RegExp('^(пешка|конь|слон|ладья|ферзь|король) соперника (с шахом )?(?:встаёт на|берёт (пешку|коня|слона|ладью|ферзя) на) ([a-h][1-8])(?: —|, и) это вилка: (?:он|она) бьёт ' + PAIR + '$', 'i'), ({ Q, me, w }, [H, chk, G, t, two]) => ((G ? !is(Q, t, ACC[G], me) : Q.b[at(t)]) ? 'взятие названо неверно' : fork(Q, w.by, t, NOM[H.toLowerCase()], pair(two), me, !!chk))]);
 FACTS.push([new RegExp('^Упустили вилку: (пешка|конь|слон|ладья|ферзь|король) с ([a-h][1-8]) (?:мог|могла) напасть сразу на ' + PAIR + '$', 'i'), ({ P, me, b }, [H, h, two]) => (b.slice(0, 2) !== h ? 'лучший ход не ей' : fork(P, h, b.slice(2, 4), NOM[H], pair(two), foe(me), null))]);
 FACTS.push([new RegExp('^Это вилка: (пешка|конь|слон|ладья|ферзь|король) нападёт сразу на ' + PAIR + '$', 'i'), ({ P, b }, [H, two]) => fork(P, b.slice(0, 2), b.slice(2, 4), NOM[H], pair(two), foe(P.turn), null)]);
 function fork(B, h, t, H, two, me, chk) { const u = can(B, h + t); if (!is(B, h, H, foe(me)) || !u) return `${h}${t} — так не ходят`; const N = go(B, u), F = at(t); if (chk !== null && chk !== inCheck(N, me)) return 'шах сказан неверно'; const T = turned(N);
   for (const x of two) { const z = x.t === 'k' ? king(N, me) : at(x.z); if (typ(N.b[z]) !== x.t || col(N.b[z]) !== me) return `нет фигуры на ${x.z}`; if (!reach(N, F).includes(z)) return `не бьёт ${x.z}`; if (x.t !== 'k' && gain(T, t + x.z) < .8) return `взятие ${x.z} ничего не даёт`; } return doomed(N) >= .8 ? { act: u } : 'можно защититься'; }
 const PAIR2 = '((?:пешка|конь|слон|ладья|ферзь) на [a-h][1-8] и (?:пешка|конь|слон|ладья|ферзь) на [a-h][1-8])';
 const twin = (B, u, two, me) => { if (!can(B, u.slice(0, 4))) return 'так не ходят'; const N = go(B, u), T = turned(N); for (const x of two) { if (!is(N, x.z, x.t, me)) return `нет фигуры на ${x.z}`; if (spoils(T, at(x.z)) < .8) return `${x.z} не под ударом`; } return doomed(N) >= .8 ? { act: u } : 'можно защититься'; };
-FACTS.push([new RegExp('^Соперник пойдёт на ([a-h][1-8]), и под ударом окажутся сразу ' + PAIR2 + '$'), ({ Q, me, w }, [t, two]) => twin(Q, can(Q, w.by + t), pair(two), me)]);
+FACTS.push([new RegExp('^Соперник (?:пойдёт|возьмёт (пешку|коня|слона|ладью|ферзя)) на ([a-h][1-8]), и под ударом окажутся сразу ' + PAIR2 + '$'), ({ Q, me, w }, [G, t, two]) => ((G ? !is(Q, t, ACC[G], me) : Q.b[at(t)]) ? 'взятие названо неверно' : twin(Q, can(Q, w.by + t), pair(two), me))]);
 FACTS.push([new RegExp('^(?:Упустили двойной удар: под боем оказались бы|Двойной удар: под боем окажутся) ' + PAIR2 + '$'), ({ P, b }, [two]) => twin(P, b, pair(two), foe(P.turn))]);
 const behind = (N, t, a, z, me, X, Z) => (!is(N, nm(a), X, me) || !is(N, nm(z), Z, me) ? 'там другие фигуры' : !strict(at(t), a, z) || !reach(N, at(t)).includes(a) ? 'не на одной линии' : reach({ b: N.b.map((c, i) => (i === a ? '' : c)), turn: N.turn, ep: -1 }, at(t)).includes(z) ? '' : 'линия закрыта');
 const push = (B, h, t, f) => { const u = can(B, h + t); if (!u) return `${h}${t} — так не ходят`; const N = go(B, u), e = f(N); return e || (doomed(N) >= .8 ? { act: u } : 'можно защититься'); };
@@ -73,7 +73,7 @@ fact('NOM нападает с SQ: NOM отойдёт, а за (ней|ним) NO
 fact('Упустили удар: NOM с SQ (мог|могла) напасть на ACC, а за (ней|ним) NOM на SQ', ({ P, me, b, w }, [H, h, X, Z, z]) => (!is(P, h, NOM[H], me) || b.slice(0, 2) !== h ? 'не та фигура' : push(P, h, b.slice(2, 4), (N) => behind(N, b.slice(2, 4), at(w.from), at(z), foe(me), ACC[X], NOM[Z]))));
 fact('NOM нападёт на ACC, а за (ней|ним) — NOM на SQ', ({ P, b, w }, [H, X, Z, z]) => push(P, b.slice(0, 2), b.slice(2, 4), (N) => behind(N, b.slice(2, 4), at(w.from), at(z), foe(P.turn), ACC[X], NOM[Z])));
 const ZP = '(NOM)'.replace('NOM', Object.keys(NOM).join('|')), pinned = (N, t, z, X, Z, me) => { const L = N.b.map((c, i) => i).filter((i) => typ(N.b[i]) === Z && col(N.b[i]) === me), e = L.map((i) => behind(N, t, at(z), i, me, X, Z)); return e.includes('') ? '' : e[0] || 'за ней никого'; };
-fact('NOM соперника встаёт на SQ и связывает ACC SQ: за (ней|ним) NOM', ({ Q, me, w }, [H, t, X, z, Z]) => (!is(Q, w.by, NOM[H], foe(me)) ? 'не та фигура' : push(Q, w.by, t, (N) => pinned(N, t, z, ACC[X], NOM[Z], me))));
+fact('NOM соперника (встаёт|берёт) на SQ и связывает ACC SQ: за (ней|ним) NOM', ({ Q, me, w }, [H, t, X, z, Z]) => (!is(Q, w.by, NOM[H], foe(me)) ? 'не та фигура' : push(Q, w.by, t, (N) => pinned(N, t, z, ACC[X], NOM[Z], me))));
 fact('Упустили связку: NOM с SQ (мог|могла) связать ACC SQ, за (ней|ним) NOM', ({ P, me, b }, [H, h, X, z, Z]) => (b.slice(0, 2) !== h || !is(P, h, NOM[H], me) ? 'не та фигура' : push(P, h, b.slice(2, 4), (N) => pinned(N, b.slice(2, 4), z, ACC[X], NOM[Z], foe(me)))));
 fact('NOM свяжет ACC SQ: за (ней|ним) NOM', ({ P, b }, [H, X, z, Z]) => push(P, b.slice(0, 2), b.slice(2, 4), (N) => pinned(N, b.slice(2, 4), z, ACC[X], NOM[Z], foe(P.turn))));
 fact('NOM на SQ связан(а|), за (ней|ним) NOM: (её|его) возьмёт NOM', ({ Q, me, w, line }, [X, z, Z, H]) => push(Q, line[1].slice(0, 2), line[1].slice(2, 4), (N) => pinned(N, w.by, z, NOM[X], NOM[Z], me)));
@@ -88,8 +88,8 @@ fact('Соперник возьмёт ACC на SQ, а (она|он) защища
 fact('Можно было взять ACC на SQ: (она|он) защищал(а|) ACC на SQ', ({ P, me, b }, [D, d, X, z]) => unguard(P, d, ACC[D], z, ACC[X], foe(me), b));
 fact('ACC на SQ стоит взять: (она|он) защищает ACC на SQ', ({ P, b }, [D, d, X, z]) => unguard(P, d, ACC[D], z, ACC[X], foe(P.turn), b));
 const caught = (B, h, t, z, X, me, stuck) => (!is(B, z, X, me) ? `на ${z} не та фигура` : push(B, h, t, (N) => (!reach(N, at(t)).includes(at(z)) ? 'не нападает' : gain(turned(N), t + z) < .8 ? 'взять нельзя' : stuck && legal(N).some((u) => u.slice(0, 2) === z && spoils(go(N, u), at(u.slice(2, 4))) - (N.b[at(u.slice(2, 4))] ? PRICE[typ(N.b[at(u.slice(2, 4))])] : 0) < .8) ? 'уйти есть куда' : '')));
-FACTS.push([/^(пешка|конь|слон|ладья|ферзь|король) соперника нападёт с ([a-h][1-8]) на (пешку|коня|слона|ладью|ферзя) на ([a-h][1-8]), и (?:спасти (?:её|его) нельзя|(?:ей|ему) (некуда уйти))$/i, ({ Q, me, w }, [H, t, X, z, s]) => (!is(Q, w.by, NOM[H.toLowerCase()], foe(me)) ? 'не та фигура' : caught(Q, w.by, t, z, ACC[X], me, !!s))]);
-FACTS.push([/^Упустили (пешку|коня|слона|ладью|ферзя) на ([a-h][1-8]): (пешка|конь|слон|ладья|ферзь|король) с ([a-h][1-8]) (?:мог|могла) напасть, и (?:спасти (?:её|его) было нельзя|(?:ей|ему) (было некуда уйти))$/, ({ P, me, b }, [X, z, H, h, s]) => (!is(P, h, NOM[H], me) || b.slice(0, 2) !== h ? 'не та фигура' : caught(P, h, b.slice(2, 4), z, ACC[X], foe(me), !!s))]);
+FACTS.push([/^(пешка|конь|слон|ладья|ферзь|король) соперника нападёт с ([a-h][1-8]) на (пешку|коня|слона|ладью|ферзя) ([a-h][1-8]), и (?:спасти (?:её|его) нельзя|(?:ей|ему) (некуда уйти))$/i, ({ Q, me, w }, [H, t, X, z, s]) => (!is(Q, w.by, NOM[H.toLowerCase()], foe(me)) ? 'не та фигура' : caught(Q, w.by, t, z, ACC[X], me, !!s))]);
+fact('ACC на SQ можно было поймать: напасть на (неё|него) (мог|могла) NOM с SQ', ({ P, me, b }, [X, z, H, h]) => (!is(P, h, NOM[H], me) || b.slice(0, 2) !== h ? 'не та фигура' : caught(P, h, b.slice(2, 4), z, ACC[X], foe(me), false)));
 FACTS.push([/^(пешка|конь|слон|ладья|ферзь) на ([a-h][1-8]) попадётся: (?:спасти (?:её|его) нельзя|(?:ей|ему) (некуда уйти))$/i, ({ P, b }, [X, z, s]) => caught(P, b.slice(0, 2), b.slice(2, 4), z, NOM[X.toLowerCase()], foe(P.turn), !!s)]);
 // что не взяли
 const mine = (P, h, z, H, X) => { const u = can(P, h + z); return !is(P, h, H, P.turn) || !is(P, z, X, foe(P.turn)) ? 'там другие фигуры' : !u ? `${h}${z} — так не ходят` : gain(P, u) >= .8 ? '' : 'взятие ничего не даёт'; }, took = (m, z) => (m.slice(2, 4) === z ? 'её как раз и взяли' : '');
@@ -157,41 +157,51 @@ if (process.argv[1] !== fileURLToPath(import.meta.url)) { /* только фун
     ['мат на последнем ряду', 0, 'back-rank', 'g8', 'b1', 'c6e5 b1b8', '6k1/5ppp/2n5/8/8/8/r4PPP/1R4K1 b - - 0 1'],
     ['мат на последнем ряду, ладья ещё может закрыться', 0, 'back-rank', 'g8', 'b1', 'd8d2 b1b8', '3r2k1/5ppp/8/8/8/8/P4PPP/1R4K1 b - - 0 1'],
     ['упущенный мат в один ход', 6, 'missMate1', 'e8', 'h5', 'e2e4 e7e5 d1h5 b8c6 f1c4 g8f6 h5f3 f8c5'],
-    ['упущенный мат в два хода', 0, 'missMate2', 'h8', 'a1', 'a1a2 h7h6', '7k/7p/8/8/8/8/1R4PP/R5K1 w - - 0 1'],
-    ['мат в два хода', 0, 'mate2', 'g8', '', 'a7a5 a1a5', 'r5k1/p4ppp/8/8/8/8/1q3PPP/R3R1K1 b - - 0 1'],
+    ['упущенный мат в два хода', 0, 'missMate2', 'g1', 'e8', 'd2b1 a4b3', 'r1b1r1k1/2pp1ppp/p2b4/1p6/BP5Q/P4P2/2Pn1RPP/RNB3K1 b - - 0 14'],
+    ['упущенный мат подлиннее', 0, 'missMateN', 'e8', 'e2', 'e2f3 d8c7', 'r2qkbnr/1p1bp1p1/p2p1p2/7p/1P2n2N/2N5/P1P1BPPP/R1BQK2R w KQkq - 0 11'],
+    ['мат в два хода', 0, 'mate2', 'g8', 'e5', 'c4a2 e5g5', 'r5k1/p2ppp1p/b1p2n1Q/4R3/2q5/2P2p1P/P4PP1/2R3K1 b - - 7 25'],
     ['пат вместо победы', 0, 'stale', 'h8', 'f7', 'f2f7', '7k/8/6K1/8/8/8/5Q2/8 w - - 0 1'],
     ['третье повторение вместо победы', 7, 'repeat', 'd1', 'd1', 'g8f8 d1d2 f8g8 d2d1 g8f8 d1d2 f8g8 d2d1', '6k1/5ppp/8/8/8/8/5PPP/3QR1K1 b - - 0 1'],
     ['встал под удар', 3, 'into', 'h4', 'f3', 'e2e4 e7e5 g1f3 d8h4 f3h4'],
     ['отдал дороже, чем взял', 4, 'trade', 'e5', 'c6', 'e2e4 e7e5 g1f3 b8c6 f3e5 c6e5'],
     ['не ушёл из-под удара', 6, 'left', 'b5', 'a6', 'e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b1c3 a6b5'],
-    ['оставил без защиты', 4, 'unguard', 'e4', 'f6', 'e2e4 e7e5 b1c3 g8f6 c3d5 f6e4'],
+    ['оставил без защиты', 6, 'unguard', 'b2', 'b6', 'e2e4 c7c6 d2d4 d7d5 f2f3 d8b6 c1f4 e7e5'],
     ['открыл линию', 0, 'open', 'e2', 'e8', 'e4b1 e8e2', '4r1k1/5ppp/8/8/4B3/8/4QPPP/6K1 w - - 0 1'],
     ['не взял то, что стояло даром', 4, 'free', 'g5', 'f3', 'e2e4 e7e5 g1f3 d8g5 b1c3 g5g6'],
     ['не взял в ответ', 7, 'back', 'c6', '', 'e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5c6 d8f6 c6a4'],
-    ['вскрытое нападение', 15, 'open', 'd4', 'd1', 'e2e4 e7e6 d2d4 d7d5 e4e5 c7c5 c2c3 b8c6 g1f3 d8b6 f1d3 c5d4 c3d4 c6d4 f3d4 b6d4 d3b5'],
-    ['вилка конём', 0, 'fork', '', 'b5', 'd8g5 b5c7', 'r2qk2r/pp3ppp/2n1p3/1N6/8/8/PPP2PPP/R2QKB1R b KQkq - 0 1'],
-    ['связка', 0, 'pin', 'e6', 'f1', 'b6e6 f1e1', '4k3/pp3ppp/1q6/8/8/8/PPP2PPP/5RK1 b - - 0 1'],
+    ['вскрытое нападение', 0, 'open', 'd4', 'd1', 'h4d4 d3h7', '6k1/5ppp/8/8/7q/3B4/PP3PPP/3R2K1 b - - 0 1'],
+    ['вилка конём', 0, 'fork', '', 'b5', 'd8e7 b5c7', 'rnbqkbnr/p1pp1ppp/8/1N2p3/8/P7/1PPPPPPP/R1BQKBNR b KQkq - 0 3'],
+    ['двойной удар', 0, 'double', 'b5', 'e4', 'a5b5 e4d6', '6k1/b3nppp/8/r7/4N3/6BP/5PP1/4R1K1 b - - 0 1'],
+    ['связка', 0, 'pin', 'e6', '', 'b6e6 f1e1', '4k3/pp3ppp/1q6/8/8/8/PPP2PPP/R4RK1 b - - 0 1'],
     ['удар насквозь', 0, 'line', '', 'c1', 'e5f6 c1b2', '7r/8/8/4k3/8/8/6PP/2B3K1 b - - 0 1'],
-    ['поймали фигуру', 0, 'trap', '', '', 'f3h4 g7g5', 'r1bq1rk1/ppp2pp1/3p3p/4p3/4P3/3P1N2/PPP2PPP/R2Q1RK1 w - - 0 1'],
+    ['поймали ферзя', 16, 'trap', 'b5', 'c7', 'e2e4 e7e5 g1f3 g8f6 b1c3 f8c5 f3e5 d8e7 e5d3 c5b6 e4e5 d7d6 d1e2 d6e5 d3e5 c8g4 e2b5 c7c6'],
     ['пешку не остановить', 0, 'pass', '', 'b4', 'd4e5 b4b3', '7k/8/8/8/1p1K4/8/8/8 w - - 0 1'],
-    ['не провёл пешку', 0, 'missPass', '', 'b7', 'g2g3 h8g8', '7k/1P4pp/8/8/8/8/3r2PP/6K1 w - - 0 1'],
+    ['не провёл пешку', 0, 'missPass', '', 'b7', 'g2g3 h8h7', '7k/1P4p1/7p/8/8/8/3r2PP/6K1 w - - 0 1'],
     ['упустил вилку', 0, 'missFork', '', 'd5', 'g2g3 a8b8', 'r3k3/pp3ppp/8/3N4/8/8/PP3PPP/4K3 w q - 0 1'],
-    ['король сам отказался от рокировки', 8, 'castle', '', '', 'e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 d2d3 f8c5 e1d2 d7d5']
+    ['упустил двойной удар', 0, 'missDouble', 'b8', 'd5', 'e8h8 b8a8', 'rR2r3/p7/2k5/3pb1BN/2P3pP/3K4/P6R/8 b - - 0 32'],
+    ['упустил удар насквозь', 0, 'missLine', 'f3', 'h2', 'h6f8 c3c6', '8/R4p2/1p2k1pb/8/pP6/P1R2K2/2B4q/8 b - - 3 43'],
+    ['не поймал фигуру', 0, 'missTrap', 'b6', 'a4', 'h2h3 a7a6', 'r3k2r/ppp2ppp/1b6/2p5/P7/2NP4/1PP2PPP/R4RK1 w kq - 0 1'],
+    ['не взял того, кто дороже', 0, 'gain', 'f6', 'b2', 'c2c4 f6f2', '2kr1b1r/2p1pppp/p1n2q2/1p6/4P1P1/PP2p3/1BP1Q3/R3K1NR w KQ - 1 20'],
+    ['король сам отказался от рокировки', 15, 'castle', '', '', 'e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 b8d7 c1e3 d8a5 b1c3 g7g6 d1d3 g8f6 d3e2 e8d8 e4e5']
   ];
-  for (const [name, ply, kind, from, by, moves, z] of CASES) if (!only || name.includes(only)) {
-    const g = { h: split(moves), z: z || '' }, B0 = board(g.z || start), side = ply % 2 ? foe(B0.turn) : B0.turn, r = await review(e, { moves, me: side, z: z || undefined }), m = r.mistakes.find((x) => x.ply === ply), v = m && await judge(g, m, true);
-    ok(m && m.why.kind === kind && (!from || m.why.from === from) && (!by || m.why.by === by) && !v.bad && !v.hint && r.mistakes.every((x) => x.side === side), `${name}: ${m ? `${m.before}→${m.after} [${m.why.kind}] «${m.why.text}»${v.bad ? ' — ' + v.bad : ''}${m.best.why ? ` / лучше ${m.best.uci}: «${m.best.why.text}»${v.hint ? ' — ' + v.hint : ''}` : ` / лучше ${m.best.uci}`}` : 'не найдена, ошибок ' + r.count}`);
+  const quick = e.think; e.think = (f, o) => quick.call(e, f, { ...o, ms: (o.ms || 500) * 10 }); // на загруженной машине решает глубина, а не время
+  const SEEN = []; for (const [name, ply, kind, from, by, moves, z] of CASES) if (!only || name.includes(only)) {
+    const g = { h: split(moves), z: z || '' }, B0 = board(g.z || start), side = ply % 2 ? foe(B0.turn) : B0.turn, r = await review(e, { moves, me: side, z: z || undefined }), m = r.mistakes.find((x) => x.ply === ply), v = m && await judge(g, m, true); if (m) SEEN.push([g, m]);
+    ok(m && m.why.kind === kind && (!from || m.why.from === from) && (!by || m.why.by === by) && !v.bad && !v.hint && r.mistakes.every((x) => x.side === side), `${name}: ${m ? `${m.before}→${m.after} [${m.why.kind}] «${m.why.text}»${v.bad ? ' — ' + v.bad : ''}${m.best.why ? ` / лучше ${m.best.uci}: «${m.best.why.text}»${v.hint ? ' — ' + v.hint : ''}` : ` / лучше ${m.best.uci}`}${m.why.kind === kind ? '' : ` | ждали ${kind}; вариант ${m.line.join(' ')}; лучший ${m.best.line.join(' ')}`}` : 'не найдена, ошибок ' + r.count}`);
   }
 
+  // Не слепа ли сама проверка: в верной фразе меняем клетку или фигуру — она обязана это заметить
+  if (!only) { let n = 0; const miss = [], word = (x) => new RegExp(`(^|[^а-яё])${x}(?![а-яё])`, 'i'); for (const [g, m] of SEEN) { const t0 = m.why.text, alt = [...new Set(t0.match(/[a-h][1-8]/g) || [])].map((q) => t0.replaceAll(q, nm((at(q) + 9) % 64))); for (const [x, y] of [['конь', 'слон'], ['слон', 'конь'], ['ладья', 'пешка'], ['ферзь', 'слон'], ['коня', 'слона'], ['слона', 'коня'], ['ферзя', 'коня'], ['пешку', 'ладью'], ['ладью', 'пешку'], ['пешка', 'ладья']]) if (word(x).test(t0)) alt.push(t0.replace(word(x), '$1' + y)); for (const t of alt) { n++; const v = await judge(g, { ...m, why: { ...m.why, text: t }, best: { ...m.best, why: null } }, false); if (!v.bad) miss.push(t); } } ok(n > 60 && !miss.length, `подмену клетки или фигуры в фразе проверка замечает: ${n - miss.length} из ${n}${miss.length ? ' — ' + miss.join(' | ') : ''}`); }
   // 2. Партии без ошибок — пусто; пустая и оборванная — тоже
   if (!only) {
     const CLEAN = [['испанская', 'e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 e8g8 d2d4 d7d6 c2c3 c8g4 c1e3 g4h5 h2h3 c6a5 d4e5 d6e5 b1d2 a5b3 d1b3 f6d7 b3d5 e7d6 a2a4 a8b8 a4b5 b8b5 d5a2 a6a5 e1b1 h5f3 d2f3 d8b8 b2b3 f8d8 c3c4 b5b7 a2a5 c7c5 b1d1 d6c7 a5a4 b7b4 a4a2 b4b3 e3g5 f7f6 g5e3 b3b2 a2a4 b2b4 a4c6 b4b6 c6d5 g8f8 f3h4 b6d6'], ['ферзевый гамбит', 'd2d4 d7d5 c2c4 e7e6 b1c3 g8f6 c1g5 f8e7 e2e3 h7h6 g5h4 e8g8 g1f3 f6e4 h4e7 d8e7 d1d3 e4c3 d3c3 d5c4 c3c4 c7c6 f1e2 b8d7 e1g1 e6e5 c4c3 f8e8 c3c2 e5d4 f3d4 d7f6 f1d1 c8e6 d4e6 e7e6 a2a4 a8d8 a4a5 a7a6 d1d8 e8d8 a1d1 d8d1 c2d1 e6e7 g2g3 g7g6 d1d4 h6h5 e2c4 g8g7 c4b3 e7c7'], ['ход туда-обратно', 'e2e4'], ['ни одного хода', '']];
     for (const [t, h] of CLEAN) { const r = await review(e, { moves: h, mode: 'friend' }); ok(!r.mistakes.length && !r.count && !r.turning, `без ошибок — пусто: ${t}, полуходов ${split(h).length}, ошибок ${r.count}`); }
     const two = await review(e, { moves: 'e2e4 e7e5 g1f3 d8g5 b1c3 g5g6', mode: 'friend' }), own = await review(e, { moves: 'e2e4 e7e5 g1f3 d8g5 b1c3 g5g6', me: 'w' }); ok(new Set(two.mistakes.map((m) => m.side)).size === 2 && own.mistakes.length && own.mistakes.every((m) => m.side === 'w'), 'вдвоём — ошибки обеих сторон, с соперником — только свои');
   }
+  e.think = quick;
   // 3. Отмена в любой миг: обещание отклоняется сразу, движок отвечает на следующий вопрос, чужой вопрос не сбит
   if (!only) {
-    const h = CASES.find((c) => c[0] === 'вскрытое нападение')[5], slow = [], after = []; let kept = 0, wrong = 0;
+    const h = 'e2e4 e7e6 d2d4 d7d5 e4e5 c7c5 c2c3 b8c6 g1f3 d8b6 f1d3 c5d4 c3d4 c6d4 f3d4 b6d4 d3b5 e8d8 d1d4', slow = [], after = []; let kept = 0, wrong = 0;
     for (const ms of [0, 1, 7, 40, 90, 160, 300, 520, 900]) { const c = new AbortController(), p = review(e, { moves: h, mode: 'friend' }, { signal: c.signal }).then(() => 'готово', (x) => x.name); if (!ms) c.abort(); else await new Promise((r) => setTimeout(r, ms)); const t = performance.now(); c.abort(); const r = await p; slow.push(performance.now() - t); if (r !== 'AbortError' && ms < 300) wrong++; const t2 = performance.now(), q = await e.think('7k/8/6K1/8/8/8/5Q2/8 w - - 0 1', { depth: 8 }); after.push(performance.now() - t2); if (q.best === 'f2f8' || q.lines[0].cp > 9900) kept++; }
     ok(!wrong && kept === 9 && Math.max(...slow) < 60 && Math.max(...after) < 700, `отмена: 9 раз в разные мгновения, ждали не дольше ${Math.max(...slow).toFixed(0)} мс, движок занят ещё не дольше ${Math.max(...after).toFixed(0)} мс`);
     const c = new AbortController(), other = e.think(start, { depth: 14 }), p = review(e, { moves: h }, { signal: c.signal }).catch((x) => x.name); setTimeout(() => c.abort(), 20); const [x, y] = await Promise.all([other, p]); ok(x.lines[0].pv.length > 8 && y === 'AbortError', 'отмена не обрывает чужой вопрос, который стоял в очереди раньше');
@@ -201,12 +211,13 @@ if (process.argv[1] !== fileURLToPath(import.meta.url)) { /* только фун
   const files = !sec ? [] : fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /\.jsonl$/.test(f) && !/end/.test(f)) : [];
   if (sec && !files.length) console.log(`— партий нет в ${dir}: сначала node tools/check-bots.mjs`);
   if (files.length) {
-    const rate = (n) => +(n.match(/[@:](\d+)/) || [0, 0])[1], pool = files.flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))).filter((g) => g.h && rate(g.w) <= 1800 && rate(g.b) <= 1800); // соперники и ученики такой силы
+    const rate = (n) => +(n.match(/[@:](\d+)/) || [0, 0])[1], pool = files.flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))).filter((g) => g.h && Math.max(rate(g.w), rate(g.b)) <= +(process.env.TOP || 1800)); // разбор нужен ученику, поэтому сильные партии не берём
     let seed = +(process.env.SEED || 1); const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648, T0 = Date.now(), S = { games: 0, all: 0, shown: 0, named: 0, bad: [], soft: 0, hint: 0, hints: 0, ms: [], first: [], plies: 0, turn: 0, good: 0, zero: 0 }, kinds = {}, log = [];
     while (Date.now() - T0 < sec * 1000) {
-      const x = pool[Math.floor(rnd() * pool.length)], me = rnd() < .5 ? 'w' : 'b', g = { h: split(x.h) }, t = performance.now(); let f = 0; const r = await review(e, { moves: x.h, me }, { onFirst: () => (f = performance.now() - t) }); S.ms.push(performance.now() - t); if (f) S.first.push(f); S.games++; S.plies += g.h.length; S.all += r.count; if (!r.count) S.zero++; if (r.turning) S.turn++; if (r.good) S.good++;
+      const x = pool[Math.floor(rnd() * pool.length)], me = rnd() < .5 ? 'w' : 'b', g = { h: split(x.h) }, t = performance.now(); let f = 0; const r = await review(e, { moves: x.h, me }, { onFirst: () => (f = performance.now() - t) }); S.ms.push(performance.now() - t); if (f) S.first.push(f); S.games++; S.plies += g.h.length; S.all += r.count; if (!r.count) S.zero++; if (r.turning) S.turn++; if (r.good) { S.good++; const h = g.h.slice(0, r.good.ply), B = h.reduce(go, board(start)), t = (await e.think(start + ' moves ' + h.join(' '), { depth: 15, pv: 2, ms: 700 })).lines, w = r.good.why, v = w && verify({ P: B, me: r.good.side, b: r.good.uci, m: r.good.uci, best: r.good.line, prev: h[h.length - 1], fen: start, w, hint: true }, w.text); if (t.length < 2 || t[0].uci !== r.good.uci || chance(t[0].cp) - chance(t[1].cp) < LIMIT) S.bad.push(`сильный ход ${r.good.uci} не единственный | ${h.join(' ')}`); if (v && v.bad) S.bad.push(`сильный ход ${r.good.uci} «${w.text}» — ${v.bad} | ${h.join(' ')}`); if (loud) console.log(`  сильный ${x.w}–${x.b} ${(r.good.ply >> 1) + 1}${r.good.ply % 2 ? '…' : '.'}${r.good.uci} ${r.good.text}${w ? ': ' + w.text : ''}`); }
+      if (r.turning && loud) console.log(`  решил ${(r.turning.ply >> 1) + 1}${r.turning.ply % 2 ? '…' : '.'}${r.turning.uci} ${r.turning.before}→${r.turning.after}${r.turning.side === me ? ' (сам)' : ''}: ${r.turning.why.text}`);
       for (const m of r.mistakes) {
-        S.shown++; kinds[m.why.kind] = (kinds[m.why.kind] || 0) + 1; const v = await judge(g, m, true); if (m.why.kind !== 'edge') S.named++; if (v.bad) S.bad.push(`${m.why.kind}: «${m.why.text}» — ${v.bad} | ${g.h.slice(0, m.ply + 1).join(' ')}`); if (v.loss < LIMIT / 2) S.soft++; if (m.best.why) { S.hints++; if (v.hint) { S.hint++; S.bad.push(`подсказка ${m.best.uci} «${m.best.why.text}» — ${v.hint} | ${g.h.slice(0, m.ply + 1).join(' ')}`); } }
+        S.shown++; kinds[m.why.kind] = (kinds[m.why.kind] || 0) + 1; const v = await judge(g, m, true); if (m.why.kind !== 'edge') S.named++; if (v.bad) S.bad.push(`${m.why.kind}: «${m.why.text}» — ${v.bad} | ${g.h.slice(0, m.ply + 1).join(' ')}`); if (v.loss < LIMIT / 2 && m.after < WON) S.soft++; if (m.best.why) { S.hints++; if (v.hint) { S.hint++; S.bad.push(`подсказка ${m.best.uci} «${m.best.why.text}» — ${v.hint} | ${g.h.slice(0, m.ply + 1).join(' ')}`); } }
         log.push({ w: x.w, b: x.b, h: g.h.slice(0, m.ply + 6).join(' '), ...m, bad: v.bad, hint: v.hint, real: Math.round(v.loss) }); if (loud) console.log(`  ${x.w}–${x.b} ${(m.ply >> 1) + 1}${m.ply % 2 ? '…' : '.'}${m.uci} ${m.before}→${m.after} [${m.why.kind}] ${m.why.text}${v.bad ? '  ✗ ' + v.bad : ''}${m.best.why ? ` / ${m.best.uci}: ${m.best.why.text}${v.hint ? '  ✗ ' + v.hint : ''}` : ''}`);
       }
     }
