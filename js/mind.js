@@ -49,6 +49,7 @@ function far(d, u, bl) {
 const DEEP = [250, 420, 1000, 1080, 1400, 1450, 1720, 1760, 2000, 2050]; // трудность по тому, через сколько полуходов вариант приносит или отнимает фигуру
 
 // Вариант движка глазами человека: чем он кончается по фигурам и что надо заметить. → { sum, key, hard, blind }: blind — сколько насчитает тот, кто не заметил
+const bait = (p) => (p ? { q: 140, r: 50 }[p.t] || 0 : 0); // ферзь под боем бросается в глаза и новичку, ладья — чуть меньше
 export function read(desk, line, bl = {}, ref = null) {
   const pv = line.pv, d = desk.copy(), me = desk.turn, run = []; let c = 0; const seen = [];
   for (const u of pv) { const before = seen.length < 2 ? d.copy() : null, m = d.move(u); if (!m) break; seen.push({ u, before, ...m }); const g = (m.got ? COST[m.got.t] : 0) + (m.up ? COST[m.up] - 100 : 0); c += m.who.c === me ? g : -g; run.push(c); }
@@ -70,10 +71,10 @@ export function read(desk, line, bl = {}, ref = null) {
   let j = sg > 0 ? 0 : 1; for (; j < run.length; j += 2) { let ok = (run[j] - (j ? run[j - 1] : 0)) * sg > 0; for (let i = j; ok && i < run.length; i++) if (run[i] * sg < 80 && !mid(i)) ok = false; if (ok) break; }
   if (j >= run.length) return { sum, key: '', hard: 0, blind: sum };
   const s = seen[j]; let hard = DEEP[Math.min(j, DEEP.length - 1)];
-  if (j === 0) hard += far(first.before, first.u, bl) - (bl.g || 0);
+  if (j === 0) hard += far(first.before, first.u, bl) - (bl.g || 0) - bait(first.got);
   else if (j === 1) { // берут сразу после моего хода
     const z = at(s.u.slice(2)), a = at(s.u), same = z === at(first.u.slice(2)), old = desk.hits(a, z) && desk.b[z] && desk.b[z].c === me;
-    hard = (same ? (first.got ? 130 : 260) : old ? 380 : 640) + far(s.before, s.u, bl); if (first.got) hard += bl.g || 0;
+    hard = (same ? (first.got ? 130 : 260) : old ? 380 : 640) + far(s.before, s.u, bl); if (first.got) hard += bl.g || 0; if (old) hard -= bait(s.got) / 2;
   } else { const k = sg > 0 ? first : reply; hard += (k.who.t === 'n' ? bl.f || 0 : 0) + (k.got ? -60 : 40); }
   return { sum, key: (sg > 0 ? 'g' + first.u : 'l' + (reply ? reply.u : '')), hard, blind: j ? run[j - 1] : 0 };
 }
@@ -131,7 +132,8 @@ export function decide(hero, skill, fen, lines, again = () => 0, rnd = Math.rand
   for (const { r } of all) if (r.key) r.hard = least[r.key] - (won && r.key[0] === 'l' ? 800 : 0); // и фигуру под одинокого короля почти не ставят
   const men = desk.men(), opening = men > 5200 && +fen.split(' ')[5] < 12, calm = all.filter((x) => !x.r.mate).map((x) => x.l.cp - x.r.sum).sort((a, b) => a - b), ref = calm.length ? calm[calm.length >> 1] : 0;
   const luck = new Map(), roll = (k) => { if (!luck.has(k)) luck.set(k, rnd()); return luck.get(k); }, gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(6.2832 * rnd());
-  const top = lines[0].cp, eased = won ? .3 : Math.abs(top) > 500 ? .6 : 1, dim = fog(skill) * eased * (hero.end ? mix(men, [[1500, .5], [4500, 1.15]]) : 1) * (opening ? mix(skill, [[250, 1], [800, .6]]) : 1) * (hero.wise ? (opening ? .7 : 1.15) : 1), feel = sense(skill), taste_ = mix(skill, [[400, 95], [1400, 55], [2000, 26], [2400, 10]]) * eased;
+  // know — одинокого короля и слабый теснит уверенно: этому учат на первых уроках, и партия не тянется без конца
+  const top = lines[0].cp, eased = won ? .3 : Math.abs(top) > 500 ? .6 : 1, know = won ? Math.max(skill, 800) : skill, dim = fog(know) * eased * (hero.end ? mix(men, [[1500, .5], [4500, 1.15]]) : 1) * (opening ? mix(skill, [[250, 1], [800, .6]]) : 1) * (hero.wise ? (opening ? .7 : 1.15) : 1), feel = sense(know), taste_ = mix(skill, [[400, 95], [1400, 55], [2000, 26], [2400, 10]]) * eased;
   let best = null; const view = [];
   for (const { l, r } of all) {
     const q = l.uci[4] && l.uci[4] !== 'q' && all.find((x) => x.l.uci === l.uci.slice(0, 4) + 'q'); if (q && q.l.cp > l.cp - 150) continue; // превращают в ферзя, если слабая фигура не нужна всерьёз
