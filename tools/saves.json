@@ -41,7 +41,7 @@
       "#moves": "1. e4 e5 2. Кf3 Кc6",
       "#status": "Ваш ход",
       "[data-set=effects] [aria-pressed=true]": "Быстрое",
-      "[data-set=kino] [aria-pressed=true]": "Взятия"
+      "[data-set=kino] [aria-pressed=true]": "Главное"
     }
   },
   {
