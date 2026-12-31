@@ -146,7 +146,7 @@ export class Stage {
     };
     this.marks = new T.Group(); this.scene.add(this.marks);
     // тёмное пятно под каждым постаментом
-    this.blobs = new T.InstancedMesh(new T.PlaneGeometry(1.16, 1.16).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: canvasTex(64, (x, n) => { const g = x.createRadialGradient(n / 2, n / 2, n * .22, n / 2, n / 2, n * .5); g.addColorStop(0, 'rgba(0,2,8,.85)'); g.addColorStop(.4, 'rgba(0,2,8,.45)'); g.addColorStop(1, 'rgba(0,2,8,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); }), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 40);
+    this.blobs = new T.InstancedMesh(new T.PlaneGeometry(1.16, 1.16).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: canvasTex(64, (x, n) => { const g = x.createRadialGradient(n / 2, n / 2, n * .22, n / 2, n / 2, n * .5); g.addColorStop(0, 'rgba(0,2,8,.85)'); g.addColorStop(.4, 'rgba(0,2,8,.45)'); g.addColorStop(1, 'rgba(0,2,8,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); }), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 120);
     this.blobs.frustumCulled = false; this.blobs.renderOrder = -1; this.scene.add(this.blobs);
   }
 
@@ -635,7 +635,7 @@ export class Stage {
       vel.y = Math.abs(vel.y) * .45 + (.4 + rnd() * 1.0) * k * small * (m.position.y > .3 ? 1 : .5);
       vel.x += (rnd() - .5) * .8; vel.z += (rnd() - .5) * .8;
       if (eye) { vel.addScaledVector(dir, -(down ? .3 : 1.0) * k * small).addScaledVector(eye, (.3 + rnd() * .9) * k * small).addScaledVector(side, (rnd() - .5) * 2.2 * k * small); if (c === hat) vel.copy(eye).multiplyScalar(2.3).addScaledVector(side, rnd() < .5 ? -.45 : .45).setY(3.1); }
-      list.push({ m, c, vel, spin: new V3(rnd() - .5, rnd() - .5, rnd() - .5).multiplyScalar(7 * k * small), late: dist * .09, f: 1.75 + rnd() * .4 });
+      list.push({ m, c, vel, spin: new V3(rnd() - .5, rnd() - .5, rnd() - .5).multiplyScalar(7 * k * small), late: dist * .09, f: 2.2 + rnd() * .45 });
     }
     v.gone = g.position.clone(); this.drop(v); if (this.film) this.slow = this.film.short ? .22 : 0; // удар: время почти замирает
     this.emit('break', v, power);
@@ -645,6 +645,7 @@ export class Stage {
     const base = g.position.clone().setY(0);
     this.puff(base, .5, 1.0, 9, 1.1); this.puff(base.clone().setY(K.height * .5), .35, .8, 6, 1); this.spray(point, dir, v.side, 34);
     for (const p of this.all) (p.was || (p.was = new V3())).copy(p.g.position);
+    for (const d of this.debris) for (const x of d.list) x.f = Math.min(x.f, d.t); // прежние обломки уступают место новым
     this.debris.add(new Rubble(this, list, { rate: R, from: g.position.clone(), height: K.height, side: v.side, kind: v.kind })); this.wake();
   }
 
@@ -664,7 +665,7 @@ export class Stage {
   crumbs(pos, n, side, r, h) {
     if (this.effects === 'off') return;
     for (let i = 0; i < n && this.grits.length < GRITS; i++) {
-      const a = Math.random() * 6.283, d = Math.random(), v = new V3(Math.cos(a) * (.5 + d), .3 + Math.random() * .9, Math.sin(a) * (.5 + d)); this.grits.push({ p: new V3(pos.x + Math.cos(a) * d * r, Math.max(.01, pos.y - h + Math.random() * h), pos.z + Math.sin(a) * d * r), v, s: .010 + Math.random() ** 2 * .032, t: 0, life: .8 + Math.random() * .7, a, w: (Math.random() - .5) * 16, c: side === 'w' ? 0xcdb48a : 0x55627c });
+      const a = Math.random() * 6.283, d = Math.random(), v = new V3(Math.cos(a) * (.3 + d * .6), Math.random() * .5, Math.sin(a) * (.3 + d * .6)); this.grits.push({ p: new V3(pos.x + Math.cos(a) * d * r, pos.y - h + Math.random() * h, pos.z + Math.sin(a) * d * r), v, s: .010 + Math.random() ** 2 * .032, t: 0, life: .8 + Math.random() * .7, a, w: (Math.random() - .5) * 16, c: side === 'w' ? 0xcdb48a : 0x55627c });
     }
   }
 
@@ -1026,6 +1027,7 @@ export class Stage {
       if (this.show) continue;
       p.badge.visible = this.badgeOn > .01 && y > -.6; p.badge.position.set(p.g.position.x, .35 + Math.max(0, y), p.g.position.z); p.badge.rotation.y = this.az;
     }
+    if (!this.show) for (const d of this.debris) d.spots((at, r) => { if (i < 120) this.blobs.setMatrixAt(i++, m.compose(at, q, s.set(r / .39, 1, r / .39))); });
     this.blobs.count = i; this.blobs.instanceMatrix.needsUpdate = true;
     if (this.shadows && !(this.lean && !this.sharp && (this.odd = !this.odd))) { this.renderer.shadowMap.needsUpdate = true; this.shadows = false; }
     this.renderer.info.reset(); this.renderer.render(this.scene, this.camera);
