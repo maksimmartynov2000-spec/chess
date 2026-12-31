@@ -602,7 +602,7 @@ export function buildHall(scene, tex, renderer) {
       cam.updateMatrixWorld(); const e = cam.matrixWorld.elements, ca = e[0], sa = -e[2], cp = Math.max(0, e[9]), sp = Math.sqrt(1 - cp * cp), at = BEND.at * (Math.abs(sa) + Math.abs(ca));
       hinge.set(-sa * at, FLOOR, -ca * at).applyMatrix4(cam.matrixWorldInverse);
       open.value = [sa, ca, at, sm(cp, .34, .70) * (1 - sm(cp, .93, .985))]; eye.value = [cp, sp, -hinge.z, hinge.y]; const P = cam.projectionMatrix.elements, asp = P[5] / P[0], q = sm(asp, .48, .55) * (1 - sm(asp, .9, 1.2)); deep.value = BEND.tall.map((x, i) => x + (BEND.short[i] - x) * q);
-      const far = at - deep.value[1]; gaze.lerp(hinge.set(-sa * far, FLOOR + deep.value[2], -ca * far), open.value[3]);
+      const far = at - BEND.tall[1]; gaze.lerp(hinge.set(-sa * far, FLOOR + BEND.tall[2], -ca * far), open.value[3]);   // блеск плит на любом экране один
     }
     [-c.z, c.z, -c.x, c.x].forEach((d, i) => { const k = 1 - sm(d, 3.2, 5.6); v[i] = k * top; v[i + 5] = k; }); v[4] = top * (1 - open.value[3]); v[9] = (cam ? .55 : .15) * (1 - sm(-c.x / (Math.hypot(c.x, c.y, c.z) || 1), .05, .4));   // лучи над доской: в игре вполсилы, чтобы не спорить с фигурами; в просмотре — едва, иначе они белят камень; смотрим с запада, сквозь них, — гаснут
     const view = cam && open.value[3] < .001 ? seen.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).elements : null; for (const m of [stoneMesh, paintMesh, shm]) trim(m.geometry, v, view);
