@@ -29,8 +29,18 @@ function swap(c, z) {
 const take = (c, x) => worth(x) - play(c, x, () => swap(c, x.to)); // чем кончится именно это взятие
 const hit = (c, from, z) => { const x = all(c).find((m) => m.from === from && m.to === z && m.got && (!m.up || m.up === 'q')); return x ? take(c, x) : -1; };
 function settle(c) { let v = 0; for (const p of men(c, other(c.turn()))) v = Math.max(v, swap(c, p.sq)); return v; } // лучший размен на всей доске
-// Сколько соперник выиграет наверняка, что бы ему ни ответили: худший для него ответ. Ниже 80 — защита есть, дальше не считаем
-function sure(c) { const l = all(c); if (!l.length) return c.isCheck() ? 1e4 : 0; let v = 1e4; for (const x of l) { const g = worth(x); v = Math.min(v, play(c, x, () => settle(c) - g)); if (v < 80) break; } return v; }
+// Сколько соперник возьмёт наверняка именно на клетках prey, что бы ему ни ответили: худший для него ответ. Фигура ушла — смотрим, где она теперь. Ниже 80 — спасение есть, дальше не считаем.
+// Ответили шахом — от него сначала уходят (deep), и только потом берут
+function sure(c, prey, deep = 1) {
+  const l = all(c); if (!l.length) return c.isCheck() ? 1e4 : 0; let v = 1e4;
+  for (const x of l) {
+    const now = prey.map((z) => (z === x.from ? x.to : z)); v = Math.min(v, play(c, x, () => {
+      let s = Math.max(0, ...now.map((z) => swap(c, z))); if (s - worth(x) < 80 && deep && c.isCheck()) for (const y of all(c)) s = Math.max(s, worth(y) + play(c, y, () => sure(c, now.filter((z) => z !== y.to), 0)));
+      return s - worth(x);
+    })); if (v < 80) break;
+  }
+  return v;
+}
 // Мат ли это в n ходов: перебор по правилам. left — сколько позиций можно посмотреть; не хватило — считаем, что не доказано
 function mates(c, u, n, left) {
   const x = find(c, u); if (!x || left.n-- < 0) return false;
@@ -50,32 +60,39 @@ function run(c, pv, n = 12) {
 // ---------- в чём приём ----------
 // Чем хорош вариант pv для того, чей сейчас ход. base — чем для него кончилось бы дело без этого приёма (по фигурам). → { kind, v: сколько он выигрывает, hit: кто бьёт, prey: кого } или null. Фигуры — на клетках до первого хода варианта
 const LONG = new Set(['b', 'r', 'q']);
-function trick(c, pv, base = 0, wait = 4, other_ = []) { // wait — через сколько полуходов ещё считается «просто взять»: про свой ход говорим только о нём самом. other_ — его же взятия, если играть иначе
+function trick(c, pv, base = 0, wait = 4, other_ = [], sole = false) { // sole — только этот ход и решает: первое же взятие в нём и есть причина. wait — через сколько полуходов ещё считается «просто взять»: про свой ход говорим только о нём самом. other_ — его же ходы, если играть иначе
   const a = find(c, pv[0]); if (!a) return null; const me = c.turn(), foe = other(me), R = run(c, pv), top_ = pv.length > 6 ? Math.max(R.end, run(c, pv, 6).end) : R.end, net = R.end - base, keep = (v) => net >= v * .6;
   // просто взять: сразу или после промежуточного хода; из двух взятий называем то, что заметно дороже
   let got = null; for (const j of [0, 2, 4]) {
     const x = R.s[j]; if (j > wait || !x || !x.got || x.up) continue; let from = x.from; for (let i = j - 2; i >= 0; i -= 2) if (R.s[i].to === from) from = R.s[i].from;
     const was = c.get(from), prey = c.get(x.to); if (!was || was.color !== me || !prey || prey.color === me || prey.type !== x.got || R.s.slice(0, j).some((y) => y.to === x.to)) continue;
-    const v = hit(c, from, x.to); if (v < 80 || (got && v < got.v * 1.5) || other_.some((y) => y.got === x.got && y.to === x.to) || !(keep(v) || (!j && top_ >= v * .6 && R.end >= v * .3 && top_ - base >= v * .6 - 200))) continue; // при лучшем ходе эту фигуру не взяли бы, и к концу варианта её не отыграть; 200 — на то, что варианты обрываются посреди игры
+    const v = hit(c, from, x.to); if (v < 80 || (got && v < got.v * 1.5) || (!(sole && !j) && (other_.some((y) => y.got === x.got && y.to === x.to) || !(keep(v) || (!j && top_ >= v * .6 && R.end >= v * .3 && top_ - base >= v * .6 - 200))))) continue; // при лучшем ходе эту фигуру не взяли бы, и к концу варианта её не отыграть; 200 — на то, что варианты обрываются посреди игры
     const one = all(c).find((m) => m.from === from && m.to === x.to);
-    got = { kind: 'take', v, at: j, hit: { t: was.type, sq: from }, prey: [{ t: prey.type, sq: x.to }], free: play(c, one, () => !c.attackers(x.to, foe).length) };
+    got = { kind: 'take', v, at: j, hit: { t: was.type, sq: from }, prey: [{ t: prey.type, sq: x.to }], ...play(c, one, () => ({ free: !c.attackers(x.to, foe).length, check: c.isCheck() })) };
   }
   const back = flip(c), most = (b, z) => Math.max(0, ...b.attackers(z, me).map((s) => hit(b, s, z))), old = Object.fromEntries(men(c, foe).map((p) => [p.sq, c.isCheck() && c.attackers(p.sq, me).length ? 5000 : most(c, p.sq)])); // что можно было взять и без этого хода: удар — это новое нападение
-  const t = a.up || (got && got.v >= net * .6) ? null : play(c, a, () => { // удар следующим ходом: защиты нет ни у одного ответа
-    const q = flip(c), F = c.get(a.to); if (!q) return null; const w = sure(c), v = Math.min(net, w > 5000 ? net : Math.max(w, 0)); if (w < 80 || net < 80 || (w < 5000 && net < w * .35)) return null;
-    const val = (p) => (p.t === 'k' ? 1e4 : COST[p.t]), aim = men(c, foe).map((p) => ({ ...p, by: c.attackers(p.sq, me).filter((s) => p.t === 'k' || hit(q, s, p.sq) >= 80).sort((x, y) => (COST[c.get(x).type] || 5000) - (COST[c.get(y).type] || 5000)) })).filter((p) => p.by.length).sort((x, y) => val(y) - val(x));
-    const G = { t: F.type, sq: a.from, to: a.to, got: a.got }, P = (p) => ({ t: p.t, sq: p.sq }), one = aim.filter((p) => p.by.includes(a.to)), mans = aim.filter((p) => p.t !== 'k' && (old[p.sq] < 80 || most(q, p.sq) >= old[p.sq] + 200)), man = mans[0];
-    if (one.length > 1) return { kind: 'fork', v, hit: G, prey: one.slice(0, 2).map(P), check: one[0].t === 'k' };
-    if (one.length && LONG.has(F.type)) { const front = one[0], rear = men(c, foe).find((p) => p.t !== 'p' && p.t !== 'k' && between(a.to, front.sq, p.sq) && clear(c, front.sq, p.sq)); if (rear && front.t !== 'p' && val(front) > COST[F.type] && !mans.some((p) => p.sq !== front.sq)) return { kind: 'line', v, hit: G, prey: [P(front), P(rear)] }; }
-    if (!man || COST[man.t] < v * .6 - (mans[1] ? COST[mans[1].t] : 0)) return null; // выигрывают не на том, на кого напали
-    for (const L of men(c, me)) if (LONG.has(L.t) && (L.sq === a.to || mans.length < 2) && c.attackers(man.sq, me).includes(L.sq)) for (const z of men(c, foe)) if ((z.t === 'k' || COST[z.t] > COST[man.t] + 100) && between(L.sq, man.sq, z.sq) && clear(c, man.sq, z.sq)) { // связка: за добычей стоит тот, кто дороже
-      const h = man.by[0] === a.to ? G : { t: c.get(man.by[0]).type, sq: man.by[0] }; return { kind: 'pin', v, hit: L.sq === a.to ? G : { t: L.t, sq: L.sq }, by: h, prey: [P(man), P(z)] };
+  const t = a.up || net < 80 || (got && got.v >= net * .6) ? null : play(c, a, () => { // удар следующим ходом: названную фигуру не спасает ни один ответ
+    const q = flip(c), F = c.get(a.to); if (!q) return null;
+    const lost = (z) => { if (!c.isCheck()) return true; const l = all(c).filter((x) => x.from !== z && x.to !== z); return l.length > 0 && l.filter((x) => play(c, x, () => swap(c, z)) >= 80).length * 2 >= l.length; }; // был шах: король уйдёт, и защита снова работает — смотрим после ответов
+    const val = (p) => (p.t === 'k' ? 1e4 : COST[p.t]), aim = men(c, foe).map((p) => ({ ...p, by: c.attackers(p.sq, me).filter((s) => p.t === 'k' || (hit(q, s, p.sq) >= 80 && lost(p.sq))).sort((x, y) => (COST[c.get(x).type] || 5000) - (COST[c.get(y).type] || 5000)) })).filter((p) => p.by.length).sort((x, y) => val(y) - val(x));
+    const again = other_.some((y) => y.from === a.from && y.to === a.to), same = (p) => other_.some((y) => y.got === p.t && y.to === p.sq); // тот же удар и та же добыча есть и при другом ходе: дело не в нём
+    const G = { t: F.type, sq: a.from, to: a.to, got: a.got }, P = (p) => ({ t: p.t, sq: p.sq }), one = aim.filter((p) => p.by.includes(a.to)), mans = aim.filter((p) => p.t !== 'k' && (old[p.sq] < 80 || most(q, p.sq) >= old[p.sq] + 200)), man = mans[0], list = [];
+    if (one.length > 1) list.push({ kind: 'fork', hit: G, prey: one.slice(0, 2).map(P), check: c.isCheck() });
+    if (one.length && LONG.has(F.type)) { const front = one[0], rear = men(c, foe).find((p) => p.t !== 'p' && p.t !== 'k' && between(a.to, front.sq, p.sq) && clear(c, front.sq, p.sq)); if (rear && front.t !== 'p' && val(front) > COST[F.type]) list.push({ kind: 'line', hit: G, prey: [P(front), P(rear)] }); }
+    if (man) {
+      const pin = (L) => { // связка: за добычей стоит тот, кто дороже
+        const z = c.attackers(man.sq, me).includes(L.sq) && men(c, foe).find((z) => (z.t === 'k' || COST[z.t] > COST[man.t] + 100) && between(L.sq, man.sq, z.sq) && clear(c, man.sq, z.sq)); if (!z) return;
+        const h = man.by[0] === a.to ? G : { t: c.get(man.by[0]).type, sq: man.by[0] }; list.push({ kind: 'pin', hit: L.sq === a.to ? G : { t: L.t, sq: L.sq }, by: h, prey: [P(man), P(z)], only: true });
+      };
+      if (LONG.has(F.type)) pin({ t: F.type, sq: a.to }); if (mans.length > 1) list.push({ kind: 'double', hit: G, prey: mans.slice(0, 2).map(P), by: mans.slice(0, 2).map((p) => ({ t: c.get(p.by[0]).type, sq: p.by[0] })) });
+      for (const L of men(c, me)) if (LONG.has(L.t) && L.sq !== a.to) pin(L);
+      const far = man.by.find((s) => s !== a.to && LONG.has(c.get(s).type) && between(s, a.from, man.sq)); if (far) list.push({ kind: 'open', mover: { t: a.t, sq: a.from }, hit: { t: c.get(far).type, sq: far }, prey: [P(man)] });
+      if (a.got && back && back.attackers(man.sq, foe).includes(a.to)) list.push({ kind: 'guard', hit: G, guard: { t: a.got, sq: a.to }, prey: [P(man)], by: { t: c.get(man.by[0]).type, sq: man.by[0] } });
+      if (man.by.includes(a.to)) list.push({ kind: 'trap', hit: G, prey: [P(man)], stuck: all(c).filter((x) => x.from === man.sq).every((x) => play(c, x, () => swap(c, x.to) - worth(x)) >= 80) });
     }
-    if (mans.length > 1) return { kind: 'double', v, hit: G, prey: mans.slice(0, 2).map(P), by: mans.slice(0, 2).map((p) => ({ t: c.get(p.by[0]).type, sq: p.by[0] })) };
-    const far = man.by.find((s) => s !== a.to && LONG.has(c.get(s).type) && between(s, a.from, man.sq)); if (far) return { kind: 'open', v, mover: { t: a.t, sq: a.from }, hit: { t: c.get(far).type, sq: far }, prey: [P(man)] };
-    if (a.got && back && back.attackers(man.sq, foe).includes(a.to)) return { kind: 'guard', v, hit: G, guard: { t: a.got, sq: a.to }, prey: [P(man)], by: { t: c.get(man.by[0]).type, sq: man.by[0] } };
-    if (!man.by.includes(a.to)) return null; const stuck = all(c).filter((x) => x.from === man.sq).every((x) => play(c, x, () => swap(c, x.to) - worth(x)) >= 80);
-    return { kind: 'trap', v, hit: G, prey: [P(man)], stuck };
+    if (again && list.some((x) => x.prey.some(same))) return null;
+    for (const x of list) { const w = sure(c, (x.only ? x.prey.slice(0, 1) : x.prey).filter((p) => p.t !== 'k').map((p) => p.sq)); if (w >= 80 && net >= w * .35) return { ...x, v: Math.min(net, w) }; }
+    return null;
   });
   const top = t && !(got && (got.v >= t.v || (!got.at && got.v >= 300))) ? t : got, big = top && top.v >= 300; // фигуру берут прямо сейчас — это и скажем, без вилок и пешек, которые будут потом
   const up = R.s.findIndex((x, i) => !(i % 2) && x.up === 'q'); // пешка проходит
@@ -102,12 +119,12 @@ function saidLost(P, m, Q, r) {
   if (r.kind === 'guard') return res('guard', `Соперник возьмёт ${on(r.guard)}, а ${they(r.guard)} защищал${a_(r.guard)} ${on(p)}`, [r.guard.sq]);
   if (r.kind === 'trap') return res('trap', `${Up(who(h))} соперника нападёт с ${h.to} на ${whom(p)} ${p.sq}, и ${r.stuck ? `${to(p)} некуда уйти` : `спасти ${it(p)} нельзя`}`);
   // взяли: почему это стало можно
-  const hits = `${it(p)} бьёт ${by(h)}`, F = flip(P), moved = m.to === p.sq, was = F && hit(F, h.sq, p.sq) >= 80;
+  const chk = r.check && p.t === 'p', hits = `${it(p)} бьёт ${chk ? 'с шахом ' : ''}${by(h)}`, F = flip(P), moved = m.to === p.sq, was = F && hit(F, h.sq, p.sq) >= 80;
   if (moved && m.got) return res('trade', `Взяли ${WORD[m.got][3]} на ${p.sq}, но отдали ${whom(p)}: ${hits}`);
   if (moved) return res('into', F && F.attackers(m.from, Q.turn()).length && swap(F, m.from) >= 80 ? `${Up(who(p))} ${went(p)} из-под боя, но и на ${p.sq} ${it(p)} бьёт ${by(h)}` : `${Up(who(p))} встал${a_(p)} на ${p.sq} под удар: ${hits}`);
-  if (was) return res('left', `${Up(who(p))} на ${p.sq} был${a_(p)} под боем, а ${to(p)} не помогли: ${hits}`);
+  if (was) return res('left', `${Up(who(p))} на ${p.sq} был${a_(p)} под боем и остал${she(p.t) ? 'ась' : 'ся'} там: ${hits}`);
   const mv = { t: m.t, sq: m.from };
-  if (F && LONG.has(h.t) && between(h.sq, m.from, p.sq) && !P.attackers(p.sq, Q.turn()).includes(h.sq)) return res('open', `${Up(who(mv))} ${went(mv)} с ${m.from} и открыл${a_(mv)} дорогу: ${by(h)} бьёт ${on(p)}`, [m.from]);
+  if (F && LONG.has(h.t) && between(h.sq, m.from, p.sq) && !P.attackers(p.sq, Q.turn()).includes(h.sq)) return res('open', `${Up(who(mv))} ${went(mv)} с ${m.from} и открыл${a_(mv)} дорогу: ${by(h)} бьёт ${on(p)}${chk ? ' с шахом' : ''}`, [m.from]);
   if (P.attackers(p.sq, P.turn()).includes(m.from) && !Q.attackers(p.sq, P.turn()).includes(m.to)) return res('unguard', r.free ? `${Up(who(mv))} ${went(mv)} с ${m.from}, и ${who(p)} на ${p.sq} остал${she(p.t) ? 'ась' : 'ся'} без защиты: ${hits}` : `${Up(who(mv))} ${went(mv)} с ${m.from} и больше не защищает ${on(p)}: ${hits}`, [m.from]);
   if (r.free) return res('hang', `${Up(who(p))} на ${p.sq} остал${she(p.t) ? 'ась' : 'ся'} без защиты, ${hits}`);
   if (COST[h.t] < COST[p.t]) return res('cheap', `${Up(on(p))} бьёт ${by(h)}, а ${who(h)} дешевле ${of(p)}`);
@@ -118,7 +135,7 @@ const they = (p) => (she(p.t) ? 'она' : 'он');
 // Что упустил: P — доска до хода, r — свой приём, который был
 function saidMissed(r, prev) {
   const h = r.hit, p = r.prey[0], res = (kind, text, more = []) => ({ kind, text, from: p ? p.sq : h.sq, by: h.sq, squares: [...new Set([h.sq, ...r.prey.map((x) => x.sq), ...more].filter(Boolean))], on: 'before' }), could = (x) => (she(x.t) ? 'могла' : 'мог');
-  if (r.kind === 'take') return prev && prev.captured && prev.to === p.sq ? res('back', `Не взяли в ответ ${on(p)}: ${it(p)} ${could(h)} взять ${by(h)}`)
+  if (r.kind === 'take') return prev && prev.captured && prev.to === p.sq ? res('back', `Соперник взял ${WORD[prev.captured][3]}, а вы не взяли в ответ: ${on(p)} ${could(h)} взять ${by(h)}`)
     : r.free ? res('free', `Не взяли ${on(p)}: ${they(p)} стоял${a_(p)} без защиты, ${it(p)} ${could(h)} взять ${by(h)}`)
       : COST[h.t] < COST[p.t] ? res('gain', `Не взяли ${on(p)}: ${it(p)} ${could(h)} взять ${by(h)}, а ${who(h)} дешевле`) : res('gain', `Не взяли ${on(p)}: ${it(p)} ${could(h)} взять ${by(h)}, защиты там не хватало`);
   if (r.kind === 'pass') return res('missPass', r.now ? `Не провели пешку: ${by(h)} могла стать ферзём` : `${Up(who(h))} с ${h.sq} могла пройти в ферзи`);
@@ -175,33 +192,78 @@ function saidCalm(P, a) {
     const threat = all(F).find((x) => play(F, x, () => F.isCheckmate())), k = kingOf(P, me), after = play(P, a, () => all(P).some((x) => play(P, x, () => P.isCheckmate())));
     if (threat && !after) return res('stopMate', `${Up(by({ t: threat.t, sq: threat.from }))} грозит матом на ${threat.to}, этот ход спасает короля`, k, threat.from, [threat.to]);
     const need = men(P, me).filter((p) => p.t !== 'k').map((p) => ({ ...p, v: swap(F, p.sq) })).filter((p) => p.v >= 80).sort((x, y) => y.v - x.v)[0]; // кто под боем
-    if (need && !after) { const left = play(P, a, () => settle(P)), hitter = F.attackers(need.sq, foe).find((s) => hit(F, s, need.sq) >= 80); if (left < 80 && hitter && !a.got) { const H = { t: F.get(hitter).type, sq: hitter }; return res('save', need.sq === a.from ? `${Up(on(need))} бьёт ${by(H)}, здесь ${to(need)} безопасно` : `${Up(on(need))} бьёт ${by(H)}, этот ход ${it(need)} спасает`, need.sq, hitter); } }
+    if (need && !after && play(P, a, () => settle(P)) < 80) { // после хода терять нечего; чем именно он помог — только если видно на доске
+      const z = need.sq, foes = F.attackers(z, foe).filter((q) => hit(F, q, z) >= 80).map((q) => ({ t: F.get(q).type, sq: q })), by_ = foes[0] || h, castle = a.t === 'k' && Math.abs(X(a.from) - X(a.to)) === 2, left = play(P, a, () => foes.filter((q) => q.sq !== a.to && P.attackers(z, foe).includes(q.sq)));
+      if (foes.length && z === a.from) return res('save', `${Up(who(need))} уходит из-под боя: на ${z} ${it(need)} бьёт ${by(by_)}`, z, by_.sq);
+      const eat = foes.find((q) => q.sq === a.to); if (eat && !left.length) return res('save', `${Up(who(h))} берёт ${whom(eat)}, котор${she(eat.t) ? 'ая' : 'ый'} бил${a_(eat)} ${on(need)}`, z, eat.sq);
+      const shut = foes.find((q) => LONG.has(q.t) && between(q.sq, a.to, z)); if (shut && !a.got && !left.length) return res('save', `${Up(by(h))} закрывает дорогу: ${by(shut)} бьёт ${on(need)}`, z, shut.sq, [a.to]);
+      if (left.length && !castle && !P.attackers(z, me).includes(a.from) && play(P, a, () => P.attackers(z, me).includes(a.to))) return res('save', `${Up(by(h))} защищает ${on(need)}: ${it(need)} бьёт ${by(left[0])}`, z, left[0].sq, [a.to]);
+    }
   }
   if (a.t === 'k' && Math.abs(X(a.from) - X(a.to)) === 2) return res('castle', 'Рокировка прячет короля и выводит ладью', a.from, a.from);
   return null;
+}
+
+// ---------- что будет дальше ----------
+const still = (c) => !c.isCheck() && settle(c) < 80 && !all(c).some((x) => x.up === 'q' && play(c, x, () => swap(c, x.to)) < 800); // спокойно: ни шаха, ни выгодного взятия, ни превращения у того, чей ход
+// Фигуры по ходу варианта глазами того, кто ходит первым: k — сколько полуходов сыграно, net — насколько больше стало, d — каких фигур, calm — спокойно ли
+function walk(fen, pv, n) {
+  const c = new Chess(fen), me = c.turn(), count = () => { const s = {}; for (const p of c.board().flat()) if (p && p.type !== 'k') s[p.color + p.type] = (s[p.color + p.type] || 0) + 1; return s; }, a = count(), out = [];
+  for (const u of pv.slice(0, n)) {
+    const x = find(c, u); if (!x) break; c._makeMove(x.m); const z = count(), d = {}, more = (k) => (z[k] || 0) - (a[k] || 0); let net = 0; for (const t of 'pnbrq') { d[t] = more(me + t) - more(other(me) + t); net += d[t] * COST[t]; }
+    out.push({ k: out.length + 1, net, d, new: 'nbrq'.split('').some((t) => more(me + t) > 0) ? 'me' : more(other(me) + 'q') > 0 ? 'foe' : '', mate: c.isCheckmate(), calm: still(c) });
+  } return out;
+}
+const MANY = { p: 'пешек', n: 'коней', b: 'слонов', r: 'ладей', q: 'ферзей' }, much = (t, n, f) => (n === 1 ? WORD[t][f] : f === 1 || (f === 3 && !she(t)) ? `${['двух', 'трёх', 'четырёх'][n - 2]} ${MANY[t]}` : `${[she(t) ? 'две' : 'два', 'три', 'четыре'][n - 2]} ${WORD[t][1]}`), row = (l) => l.join(', ').replace(/, ([^,]*)$/, ' и $1'); // f: 0 — кто, 1 — без кого, 3 — за кого
+// Размен словами: «у вас ладья и конь за ферзя», «вы останетесь без слона». Конь и слон стоят поровну
+function trade(x) {
+  if (x.new === 'me') return ''; if (x.new === 'foe') return 'у соперника будет новый ферзь'; const d = { ...x.d }; if (d.n * d.b < 0) { const k = Math.min(Math.abs(d.n), Math.abs(d.b)), g = Math.sign(d.n); d.n -= g * k; d.b += g * k; }
+  const of_ = (g, f) => 'qrbnp'.split('').filter((t) => d[t] * g > 0).map((t) => (Math.abs(d[t]) > 4 ? '' : much(t, Math.abs(d[t]), f))), got = of_(1, 0), lost = of_(-1, got.length ? 3 : 1); if (!lost.length || lost.concat(got).includes('')) return '';
+  return got.length ? `у вас ${row(got)} за ${row(lost)}` : `вы останетесь без ${row(lost)}`;
+}
+const RU = { p: '', n: 'К', b: 'С', r: 'Л', q: 'Ф', k: 'Кр' }, ruSan = (m) => (m.san[0] === 'O' ? 'рокировкой' : RU[m.piece] + m.san.replace(/^[NBRQK]/, '').replace(/=([NBRQ])/, (_, k) => '=' + RU[k.toLowerCase()])).replace(/[+#]/, '');
+// Причина не доказана: говорим только то, что видно на доске, — ответ соперника и, если фигур к спокойному концу варианта стало меньше, а при лучшем ходе не стало, чего не хватит
+function tale(fen, Q, line, best) {
+  const u = line.pv[1], x = u && find(Q, u); if (!x) return null; const y = Q.move({ from: x.from, to: x.to, promotion: x.up || undefined }), first = `Соперник ответит ${ruSan(y)}${Q.isCheckmate() ? ' и поставит мат' : Q.isCheck() ? ' с шахом' : ''}`; Q.undo();
+  const calm = walk(fen, line.pv, 12).filter((w) => w.calm && w.k > 1), last = calm.filter((w) => w.k < 9).pop(), end = last && calm.find((w) => w.k < 9 && Math.abs(w.net - last.net) <= 50 && calm.every((x) => x.k < w.k || x.net <= w.net + 50)), B = walk(fen, best.pv, 8), b = B.filter((w) => w.calm).pop() || B[B.length - 1];
+  const said = end && end.net <= -80 && b && b.net >= end.net + 80 && trade(end), n = end ? end.k >> 1 : 0, text = said ? `${first}, и ${n > 1 ? `через ${['два', 'три', 'четыре'][n - 2]} хода ` : ''}${said}` : first;
+  return { x, text: text.length > 90 ? first : text, k: said && text.length <= 90 ? end.k : 0 };
+}
+const SHOW = 5; // столько полуходов варианта вместе с самим ходом показываем статуями, не больше
+// Сколько полуходов варианта проиграть: до спокойной доски, где видна выгода (up — своя, иначе соперника); варианта нет — 0
+export function reel(fen, pv, up = false) {
+  const w = walk(fen, pv, 8); if (w.length < 2) return 0; const l = w.filter((x) => x.k > 1 && x.k <= SHOW), end = w.filter((x) => x.calm).pop(), seen = (x) => (up ? x.net >= 80 : x.net <= -80), last = (f) => l.filter(f).pop(), x = l.find((y) => y.mate) || l.find((y) => y.calm && seen(y) && Math.abs(y.net - end.net) <= 50) || l.find((y) => y.calm && seen(y)) || last(seen) || last((y) => y.calm) || l[l.length - 1]; return x.k;
 }
 
 // ---------- одна функция на двоих ----------
 const line_ = (l) => ({ cp: l.cp, pv: l.pv && l.pv.length ? l.pv : [l.uci] });
 const cut = (cp) => Math.max(-1000, Math.min(1000, cp));
 // Почему ход таков. line — вариант движка, pv[0] — сам ход, cp — оценка глазами того, кто ходит.
-// Без best — чем ход хорош (подсказка); сказать нечего — null. С best (лучший вариант из той же позиции) — чем он плох; не доказано — вид 'edge'. plain — без догадок, сразу 'edge'; wait — 0: говорить только о первом же ответе соперника. prev — прошлый ход соперника, как в chess.history({ verbose: true }): взятие в ответ называется иначе.
+// Без best — чем ход хорош (подсказка); сказать нечего — null. С best (лучший вариант из той же позиции) — чем он плох; не доказано — вид 'edge'. plain — без догадок, сразу 'edge'; wait — 0: говорить только о первом же ответе соперника. prev — прошлый ход соперника, как в chess.history({ verbose: true }): взятие в ответ называется иначе. only — '-', если только этот ответ соперника и наказывает, '+', если держал только лучший ход: тогда и малое взятие объясняет всю потерю.
 // → { kind, text, from: клетка того, о ком речь, by: клетка виновника, squares: что подсветить, on: 'before' | 'after' — на доске до хода или после него }
-export function why(fen, line, { best = null, prev = null, plain = false, wait = 4 } = {}) {
+export function why(fen, line, { best = null, prev = null, plain = false, wait = 4, only = '' } = {}) {
   let P; try { P = new Chess(fen); } catch (e) { return null; } line = line_(line); const m = find(P, line.pv[0]); if (!m) return null;
   if (!best) { const own = line.cp > 9000 && saidMyMate(P, line, true); if (own) return own; const t = trick(P, line.pv, 0, 0); return t ? saidHint(t, prev) : saidCalm(P, m); }
   best = line_(best); const Q = new Chess(fen); Q._makeMove(m.m);
-  const edge = () => { const a = chance(best.cp), z = chance(line.cp), to_ = m.to; return { kind: 'edge', text: a <= 42 ? 'Соперник и так стоял лучше, а после этого хода — намного лучше' : z <= 42 ? 'После этого хода у соперника перевес' : a >= 60 && z <= 58 ? 'После этого хода перевес пропал: силы равны' : a >= 60 ? 'После этого хода перевес стал меньше' : 'После этого хода играть стало труднее', from: to_, by: to_, squares: [m.from, to_], on: 'after' }; };
+  const edge = () => {
+    const t = tale(fen, Q, line, best), a = chance(best.cp), z = chance(line.cp); if (t) return { kind: 'edge', text: t.text, from: t.x.got ? t.x.to : t.x.from, by: t.x.from, squares: [t.x.from, t.x.to], on: 'after', ...(t.k ? { show: Math.min(t.k, SHOW) } : {}) };
+    return { kind: 'edge', text: a <= 42 ? 'Соперник и так стоял лучше, а после этого хода — намного лучше' : z <= 42 ? 'После этого хода у соперника перевес' : a >= 60 && z <= 58 ? 'После этого хода перевес пропал: силы равны' : a >= 60 ? 'После этого хода перевес стал меньше' : 'После этого хода играть стало труднее', from: m.to, by: m.to, squares: [m.from, m.to], on: 'after' }; // ответа в варианте нет
+  };
   if (Q.isStalemate()) return { kind: 'stale', text: 'Это пат: шаха нет, а ходить сопернику нечем. Вместо победы — ничья', from: kingOf(Q, Q.turn()), by: m.to, squares: [kingOf(Q, Q.turn()), m.to], on: 'after' };
   if (Q.isCheckmate()) return null; if (plain) return edge();
   // мат ближе двух ходов важнее всего
   const theirs = line.cp < -9000 ? saidMate(P, m, Q, line) : null, ours = best.cp > 9000 && line.cp < 9000 ? saidMyMate(P, best) : null;
   if (theirs && theirs.kind !== 'mateN') return theirs; if (ours && ours.kind !== 'missMateN') return ours;
   // фигуры: что отдали и что не взяли. Причина должна объяснять заметную часть потери (фигуры всегда довольно), а лучший ход — её избегать
-  const L = run(P, line.pv), B = run(P, best.pv), drop = cut(best.cp) - cut(line.cp), fits = (r) => r && r.v >= Math.min(drop * (r.at ? .3 : .22), 300), foe = trick(Q, line.pv.slice(1), worth(m) - B.end, wait, B.s.filter((_, i) => i % 2)), own = trick(P, best.pv, L.end, 0, L.s.filter((_, i) => !(i % 2)));
-  const l = fits(foe) && !(foe.kind === 'take' && foe.v < worth(m) + 80) && foe, o = fits(own) && !(m.got && own.prey.some((x) => x.sq === m.to)) && own; // размен поровну — не «отдали»; взяли ту же фигуру — не «не взяли»
-  const top = l && (!o || l.v >= o.v) ? l : o, far = theirs || ours; if (far && (!top || top.v < 500)) return far; // дальний мат важнее мелочи, но потерянную ладью или ферзя понять проще
-  if (top) return top === l ? saidLost(P, m, Q, l) : saidMissed(o, prev);
+  const L = run(P, line.pv), B = run(P, best.pv), drop = cut(best.cp) - cut(line.cp), fits = (r, k = .22, one = '') => r && (r.v >= Math.min(drop * (r.at ? .3 : k), 300) || (r.kind === 'take' && !r.at && one && only.includes(one)));
+  const seek = (had, got) => { // had и got — чем кончатся варианты сыгранного и лучшего хода
+    const foe = trick(Q, line.pv.slice(1), worth(m) - got, wait, B.s.filter((_, i) => i % 2), only.includes('-')), own = trick(P, best.pv, had, 0, L.s.filter((_, i) => !(i % 2)), only.includes('+'));
+    const l = fits(foe, .22, '-') && !(foe.kind === 'take' && foe.v < worth(m) + 80) && foe, o = fits(own, prev && prev.captured && own && own.kind === 'take' && own.prey[0].sq === prev.to ? .15 : .22, '+') && !(m.got && own.prey.some((x) => x.sq === m.to)) && own; // размен поровну — не «отдали»; взяли ту же фигуру — не «не взяли»
+    return l && (!o || l.v >= o.v) ? { r: l, say: () => saidLost(P, m, Q, l) } : o ? { r: o, say: () => saidMissed(o, prev) } : null;
+  };
+  let top = seek(L.end, B.end); if (!top) { const [x, y] = [[line, L], [best, B]].map(([l, r]) => (r.mate ? r.end : (walk(fen, l.pv, 12).filter((w) => w.calm).pop() || { net: r.end }).net)); if (x !== L.end || y !== B.end) top = seek(x, y); } // вариант мог оборваться посреди размена: тогда верим последней спокойной доске
+  const far = theirs || ours; if (far && (!top || top.r.v < 500)) return far; // дальний мат важнее мелочи, но потерянную ладью или ферзя понять проще
+  if (top) return top.say();
   // фигуры целы, но король сам отказался от рокировки, а в лучшем варианте она есть
   const b = find(P, best.pv[0]), rook = (c) => /[KQ]/.test(c.fen().split(' ')[2].replace(P.turn() === 'w' ? /[kq]/g : /[KQ]/g, '').toUpperCase());
   if (m.t === 'k' && !m.got && Math.abs(X(m.from) - X(m.to)) === 1 && b && b.t !== 'k' && L.end >= B.end && B.s.some((x, i) => !(i % 2) && x.t === 'k' && Math.abs(X(x.from) - X(x.to)) === 2) && rook(P) && men(P, other(P.turn())).some((p) => p.t === 'q')) return { kind: 'castle', text: `Король ушёл с ${m.from}: рокировки больше не будет, а в центре ему опасно`, from: m.to, by: m.to, squares: [m.from, m.to], on: 'after' };
@@ -223,7 +285,7 @@ async function ask(engine, fen, o, signal) {
 
 // moves — ходы партии (строка или массив uci), me — сторона человека, mode — 'friend': смотрим обе стороны, won — кто победил ('w', 'b', ''), если известно, z — начальная позиция, если необычная.
 // onFirst(ошибка) — первая найденная, она точно останется в ответе; onProgress(0…1); signal — отмена: обещание тут же отклоняется с AbortError, движок свободен.
-// → { turning, mistakes, count, good }. Ошибка: { ply — номер полухода с нуля, side, uci, before, after, loss — шансы, why, line — чем накажут, best: { uci, line, why } }
+// → { turning, mistakes, count, good }. Ошибка: { ply — номер полухода с нуля, side, uci, before, after, loss — шансы, why, line — чем накажут, best: { uci, line, show, why } }. show (у why и у best) — сколько полуходов line показать, вместе с самим ходом
 export async function review(engine, { moves, me = 'w', mode = 'bot', won, z }, { onProgress = () => {}, onFirst = () => {}, signal = null } = {}) {
   const list = Array.isArray(moves) ? moves : String(moves || '').split(' ').filter(Boolean), g = z ? new Chess(z) : new Chess(), fens = [g.fen()], step = [];
   for (const u of list) { let m; try { m = g.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); } catch (e) { break; } step.push({ uci: u, side: m.color, captured: m.captured || '', to: m.to }); fens.push(g.fen()); }
@@ -238,13 +300,13 @@ export async function review(engine, { moves, me = 'w', mode = 'bot', won, z }, 
   const deep = {}; const check = async (i) => {
     if (i in deep) return deep[i]; const A = await score(i, { depth: 14, pv: 2, ms: 300 }), Z = await score(i + 1, { depth: 13, pv: 3, ms: 300 });
     if (Math.abs(lost(i, A, Z) - LIMIT) < 5 && A.lines.length && Z.lines.length) for (const [k, x] of [[i, A], [i + 1, Z]]) { const d = await score(k, { depth: 16, ms: 400 }), t = d.lines[0], old = x.lines.findIndex((l) => l.uci === t.uci); x.cp = d.cp; if (old >= 0) x.lines.splice(old, 1); x.lines.unshift(t); } // на самой границе — ещё глубже
-    const loss = lost(i, A, Z), easy = a_mate(A.cp) && Z.cp > -9000; S[i] = { ...S[i], cp: A.cp }; S[i + 1] = { ...S[i + 1], cp: Z.cp };
+    const loss = lost(i, A, Z), gap = (l) => l.length > 1 && chance(l[0].cp) - chance(l[1].cp) >= loss * .5, only = (gap(Z.lines) ? '-' : '') + (gap(A.lines) ? '+' : ''), easy = a_mate(A.cp) && Z.cp > -9000; S[i] = { ...S[i], cp: A.cp }; S[i + 1] = { ...S[i + 1], cp: Z.cp };
     if (!A.lines.length || (easy ? chance(-Z.cp) < WON && loss < LIMIT : loss < LIMIT || !live(i, A, Z))) return (deep[i] = null);
     const u = step[i].uci, prev = i ? step[i - 1] : null, mk = (l) => ({ uci: u, cp: l ? -l.cp : -Z.cp, pv: [u, ...(l ? l.pv : [])] }), list = [];
     for (const [ai, a] of A.lines.entries()) if (a.uci !== u && chance(a.cp) >= chance(A.cp) - 4) for (const [zi, z] of (Z.lines.length ? Z.lines : [null]).entries()) {
       const l = mk(z); if (zi && chance(a.cp) - chance(l.cp) < Math.max(LIMIT, loss * .7)) continue;
-      const w = i === n - 1 && again ? { kind: 'repeat', text: 'Позиция повторилась третий раз, и это ничья, а перевес был', from: step[i].to, by: step[i].to, squares: [u.slice(0, 2), step[i].to], on: 'after' } : why(fens[i], l, { best: a, prev }), v = (EASE[w ? w.kind : 'edge'] || 0) + ai + zi * .6 + (/[rbn]$/.test(a.uci.slice(4)) ? 1.5 : 0); // в ладью вместо ферзя превращаем, только если ферзь хуже
-      if (w) list.push({ v, w, l, a });
+      const w = i === n - 1 && again ? { kind: 'repeat', text: 'Позиция повторилась третий раз, и это ничья, а перевес был', from: step[i].to, by: step[i].to, squares: [u.slice(0, 2), step[i].to], on: 'after' } : why(fens[i], l, { best: a, prev, only: only.replace(zi ? '-' : '', '').replace(ai ? '+' : '', '') }), v = (EASE[w ? w.kind : 'edge'] || 0) + ai + zi * .6 + (/[rbn]$/.test(a.uci.slice(4)) ? 1.5 : 0); // в ладью вместо ферзя превращаем, только если ферзь хуже
+      if (w) list.push({ v, w, l, a, far: ai + zi });
     }
     // «его бьёт слон», но в варианте соперник сперва ходит иначе: спросим движок, объясняет ли именно это взятие большую часть потери
     let top = null; for (const x of list.sort((a, b) => a.v - b.v)) {
@@ -252,8 +314,8 @@ export async function review(engine, { moves, me = 'w', mode = 'bot', won, z }, 
       if (!y) continue; c._makeMove(y.m); const d = await think(c.fen(), { depth: 12, ms: 200 }); if (d.lines[0] && chance(A.cp) - chance(d.lines[0].cp) >= loss * .6) { top = x; break; }
       const w = why(fens[i], x.l, { best: x.a, prev, wait: 0 }); if (w && w.kind !== 'edge') { top = { ...x, w }; break; } // не оно: что даёт первый же ответ
     }
-    if (!top && list.length) { const { l, a } = list[0]; top = { l, a, w: why(fens[i], l, { best: a, plain: true }) }; }
-    if (!top) return (deep[i] = null); return (deep[i] = { ply: i, side: step[i].side, uci: u, before: Math.round(chance(A.cp)), after: Math.round(chance(-Z.cp)), loss: Math.round(loss), why: top.w, line: top.l.pv, best: { uci: top.a.uci, line: top.a.pv, why: why(fens[i], top.a, { prev }) } });
+    if (list.length && (!top || top.w.kind === 'edge')) { const { l, a } = [...list].sort((x, y) => x.far - y.far)[0]; top = { l, a, w: why(fens[i], l, { best: a, plain: true }) }; }
+    if (!top) return (deep[i] = null); top.w.show = top.w.show || reel(fens[i], top.l.pv); return (deep[i] = { ply: i, side: step[i].side, uci: u, before: Math.round(chance(A.cp)), after: Math.round(chance(-Z.cp)), loss: Math.round(loss), why: top.w, line: top.l.pv, best: { uci: top.a.uci, line: top.a.pv, show: reel(fens[i], top.a.pv, true), why: why(fens[i], top.a, { prev }) } });
   };
   let first = null; const tell = (m) => { if (!first && m) { first = m; onFirst(m); } };
 
@@ -276,6 +338,6 @@ export async function review(engine, { moves, me = 'w', mode = 'bot', won, z }, 
   // сильный ход: единственный, который выигрывал или спасал, и не само собой разумеется — не взятие даром, не ответное взятие
   let good = null; const strong = [];
   for (const i of open) if (mine(i) && i > 7 && S[i].lines[0] && S[i].lines[0].uci === step[i].uci && chance(S[i].cp) >= 40 && !(step[i].captured && step[i - 1].to === step[i].to)) { const c = new Chess(fens[i]), a = find(c, step[i].uci); if (a && all(c).length > 3 && !(a.got && take(c, a) >= 80)) strong.push(i); }
-  for (const i of strong) { const r = await think(fens[i], { depth: 9, pv: 2, ms: 200 }), l = r.lines; if (l.length > 1 && l[0].uci === step[i].uci && chance(l[0].cp) - chance(l[1].cp) >= 25) { const d = await think(fens[i], { depth: 14, pv: 2, ms: 500 }), [x, y] = d.lines; if (!y || x.uci !== step[i].uci) continue; const a = chance(x.cp), z = chance(y.cp); if (a - z < 25 || a < 40 || (good && good.gap >= a - z)) continue; good = { ply: i, side: step[i].side, uci: step[i].uci, gap: Math.round(a - z), text: a >= 70 ? 'Единственный ход, который вёл к победе' : z <= 30 ? 'Единственный ход, который спасал партию' : 'Единственный ход, который держал равновесие', line: x.pv, why: why(fens[i], x) }; } }
+  for (const i of strong) { const r = await think(fens[i], { depth: 9, pv: 2, ms: 200 }), l = r.lines; if (l.length > 1 && l[0].uci === step[i].uci && chance(l[0].cp) - chance(l[1].cp) >= 25) { const d = await think(fens[i], { depth: 14, pv: 2, ms: 500 }), [x, y] = d.lines; if (!y || x.uci !== step[i].uci) continue; const a = chance(x.cp), z = chance(y.cp); if (a - z < 25 || a < 40 || (good && good.gap >= a - z)) continue; good = { ply: i, side: step[i].side, uci: step[i].uci, gap: Math.round(a - z), text: a >= 70 ? 'Единственный ход, который вёл к победе' : z <= 30 ? 'Единственный ход, который спасал партию' : 'Единственный ход, который держал равновесие', line: x.pv, show: reel(fens[i], x.pv, true), why: why(fens[i], x) }; } }
   onProgress(1); return { turning, mistakes: main, count: found.length, good };
 }
