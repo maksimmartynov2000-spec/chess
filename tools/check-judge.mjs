@@ -153,10 +153,10 @@ FACTS.push([/^Соперник ответит ([КСЛФрa-h1-8x=]+|рокир�
   const back = (i) => W.some((w, j) => j > i && w.calm && w.net > W[i].net + .5); if (back(i)) return 'потом отыгрывает'; if (W.some((w, j) => j > 0 && j < Math.min(i, k - 1) && fits(w) && !back(j))) return 'это случится раньше'; const B = track(P, top.slice(0, 8), me), b = B.filter((w) => w.calm).pop() || B[B.length - 1]; return b.net < W[i].net + .8 ? 'при лучшем ходе то же самое' : {};
 }]);
 
-// Обещанный удар есть и в другом варианте, и там берут ту же фигуру — значит, потеря не из-за него
+// Обещанный удар есть и в другом варианте, скоро (8 полуходов), и там берут ту же фигуру — значит, потеря не из-за него
 function again({ P, me, line, best, hint, w }, text, v) {
   if (typeof v === 'string' || !v.act || hint || !line || !best) return v; const foul = w && w.on === 'after', alt = foul ? best : line, zs = new Set([...text.matchAll(/[a-h][1-8]/g)].map((x) => x[0])); let B = P, was = false; // zs — названные клетки, пока на них стоит та самая фигура
-  for (const u of alt) { const x = can(B, u.slice(0, 4)); if (!x) break; const his = (B.turn === me) !== foul, z = u.slice(2, 4); if (his && was && B.b[at(z)] && zs.has(z)) return `то же самое и в другом варианте: ${v.act}, потом ${u}`; if (his && u.slice(0, 4) === v.act.slice(0, 4)) was = true; zs.delete(z); zs.delete(u.slice(0, 2)); B = go(B, u); } return v;
+  for (const u of alt.slice(0, 8)) { const x = can(B, u.slice(0, 4)); if (!x) break; const his = (B.turn === me) !== foul, z = u.slice(2, 4); if (his && was && B.b[at(z)] && zs.has(z)) return `то же самое и в другом варианте: ${v.act}, потом ${u}`; if (his && u.slice(0, 4) === v.act.slice(0, 4)) was = true; zs.delete(z); zs.delete(u.slice(0, 2)); B = go(B, u); } return v;
 }
 export function verify(ctx, text) { // → { bad: что не так, act: ход, который обещан }
   for (const [r, f] of FACTS) { const k = text.match(r); if (!k) continue; const v = again(ctx, text, f(ctx, k.slice(1).map((x) => (x && !/^[a-h][1-8]$/.test(x) ? x.toLowerCase() : x)), text)); if (typeof v !== 'string' && v.act && /бьёт с шахом|бьёт \S+ на \S+ с шахом$/.test(text) && !inCheck(go(ctx.Q, v.act), ctx.me)) return { bad: 'шаха нет' }; return typeof v === 'string' ? { bad: v } : v; } return { bad: 'незнакомая фраза' };
