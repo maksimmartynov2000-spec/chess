@@ -38,7 +38,7 @@ const inside = (b, m) => { let out = 63; for (let i = 0; i < 8; i++) { const x =
   out &= (c[0] < -w) | (c[0] > w) << 1 | (c[1] < -w) << 2 | (c[1] > w) << 3 | (c[2] < -w) << 4 | (c[2] > w) << 5; } return !out; };
 const trim = (g, v, view) => { let a = Infinity, b = 0; ORDER.forEach((w, i) => { const { from, to, box } = g.userData.walls[i]; if (to > from && v[w] >= .004 && (!view || inside(box, view))) { a = Math.min(a, from); b = Math.max(b, to); } }); g.setDrawRange(b ? a : 0, b ? b - a : 0); };
 class Shell {
-  constructor() { this.P = []; this.UV = []; this.A = []; this.I = []; this.seam = []; this.M = new T.Matrix4(); this.grp = 4; }
+  constructor() { this.P = []; this.UV = []; this.A = []; this.I = []; this.seam = []; this.L = []; this.M = new T.Matrix4(); this.grp = 4; }
   get count() { return this.P.length / 3; }
   // R — кольца [x, y, z] одной длины. to / from — точка, к которой поверхность обращена лицом / спиной
   loft(R, o = {}) {
@@ -47,10 +47,10 @@ class Shell {
     const U = [0], V = [0], mid = R[n >> 1];
     for (let j = 1; j < w; j++) U.push(U[j - 1] + d(mid[j % m], mid[j - 1]));
     for (let i = 1; i < n; i++) { let s = 0; for (let j = 0; j < m; j++) s = Math.max(s, d(R[i][j], R[i - 1][j])); V.push(V[i - 1] + s); }
-    const ao = o.ao, tint = o.tint || [1, 1, 1], mat = o.mat ?? 1, raw = o.raw ? 1 : 0;
+    const ao = o.ao, tint = o.tint || [1, 1, 1], mat = o.mat ?? 1, raw = o.lit ? this.L.push(o.lit) + 1 : o.raw ? 1 : 0, us = K * (o.us || 1);   // lit — свой свет куска вместо общего shade
     for (let i = 0; i < n; i++) for (let j = 0; j < w; j++) {
       const p = R[i][j % m]; v.set(p[0], p[1], p[2]).applyMatrix4(this.M); this.P.push(v.x, v.y, v.z);
-      const uv = o.uv ? o.uv(p, i, j) : [(U[j] + (o.u0 || 0)) * K, (V[i] + (o.v0 || 0)) * K]; this.UV.push(uv[0], uv[1]);
+      const uv = o.uv ? o.uv(p, i, j) : [(U[j] + (o.u0 || 0)) * us, (V[i] + (o.v0 || 0)) * us]; this.UV.push(uv[0], uv[1]);
       this.A.push(ao ? (typeof ao === 'function' ? ao(i, j % m) : ao[j % m]) : 1, mat, this.grp, tint[0], tint[1], tint[2], raw);
     }
     const nrm = (i, j) => { const a = R[i][j % m], p = R[i + 1][j % m], q = R[i][(j + 1) % m], e = [p[0] - a[0], p[1] - a[1], p[2] - a[2]], f = [q[0] - a[0], q[1] - a[1], q[2] - a[2]]; return [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]]; };
@@ -81,7 +81,7 @@ class Shell {
     for (let s = 0; s < this.seam.length; s += 2) { const a = this.seam[s] * 3, b = this.seam[s + 1] * 3; for (let k = 0; k < 3; k++) N[a + k] = N[b + k] = N[a + k] + N[b + k]; }
     for (let i = 0; i < n; i++) {
       const k = i * 3, q = i * 7, A = this.A, l = Math.hypot(N[k], N[k + 1], N[k + 2]) || 1;
-      if (A[q + 6]) { out[0] = out[1] = out[2] = 1; out[3] = 0; } else shade(P[k], P[k + 1], P[k + 2], N[k] / l, N[k + 1] / l, N[k + 2] / l, out);
+      if (A[q + 6] === 1) { out[0] = out[1] = out[2] = 1; out[3] = 0; } else (this.L[A[q + 6] - 2] || shade)(P[k], P[k + 1], P[k + 2], N[k] / l, N[k + 1] / l, N[k + 2] / l, out);
       const ao = A[q];
       col[k] = out[0] * ao * A[q + 3]; col[k + 1] = out[1] * ao * A[q + 4]; col[k + 2] = out[2] * ao * A[q + 5];
       aux[k] = out[3] * ao * (A[q + 3] + A[q + 4] + A[q + 5]) / 3; aux[k + 1] = A[q + 1]; aux[k + 2] = A[q + 2];
@@ -235,6 +235,8 @@ export function buildHall(scene, tex, renderer) {
     ...jamb.map(([y, f]) => ({ x: uc + a, y, nx: 1, ny: 0, k: 1, f })).reverse()];
   const bead = (r, d) => [[r + .16, d, .72], [r + .10, d + .07, 1], [r - .04, d + .04, 1], [r - .07, d - .10, .95], [r, d - .17, .7]]; // валик на ребре уступа
   const RM = 1.25, PROF = [[RM, 0, 1, 0, 0], [RM, 0, 1], ...bead(.85, 0), [.85, -.45, .45], ...bead(.45, -.45), [.45, -.9, .4], ...bead(0, -.9), [0, -WALL, .5, 1, 0]];
+  // цоколь откоса: [r, d] и куда уходить внутрь; PL — вынос от откоса в проём и вперёд
+  const PL = .46, PLINTH = [[RM + .3, PL, 0, 1], [1, PL, 0, 1], [.5, PL, .4, 1], [.5, PL, .4, 1], [.02, -.02, .7, .7], [-PL, -.5, 1, .4], [-PL, -.5, 1, .4], [-PL, -.72, 1, 0], [-PL, -.95, 1, 0], [-PL, -1.18, 1, 0], [-PL, -WALL - .1, 1, 0], [-PL, -WALL - .1, 1, 0], [.35, -WALL - .1, 1, -.1]];
   const RS = .62, PROF_S = [[RS, 0, 1, 0, 0], [RS, 0, 1], ...bead(.38, 0), [.38, -.5, .45], ...bead(0, -.5), [0, -1.1, .5, 1, 0]];
   const RA = .3, PROF_A = [[RA, 0, 1, 0, 0], [RA, 0, 1], [.13, 0, .75], [.07, .05, 1], [-.03, .02, 1], [-.04, -.1, .9], [0, -.16, .65], [0, -.9, .4, 1, 0]];
   const JAMB = (y0, ys) => [[y0, .3], [y0 + .5, .3], [y0 + .56, .24], [y0 + .63, .29], [y0 + .71, .22], [y0 + .79, .11], [y0 + .86, .15], [y0 + .93, .12], [y0 + 1, 0], [2.4, 0], [3.8, 0],
@@ -328,11 +330,32 @@ export function buildHall(scene, tex, renderer) {
     })), { to: map(uc, ytop, 30), tint: [7, 7, 7], ao: (i, j) => .78 + .22 * Math.cos(j / nu * Math.PI * 3 + seed), uv: (p, i, j) => [.01 + .98 * i / nv, (kind ? .246 : .496) - .242 * j / nu] });
     S.loft([-1, 1].map((e) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => map(uc + e * w * .62, ytop + .05 + b * .035, .07 + a * .035))), { closed: true, tint: [.2, .16, .12], from: map(uc, ytop + .05, .07) });
   };
-  // ---- факел: чаша на кованом кронштейне; огонь — отдельный прямоугольник, всегда лицом к зрителю
-  const torch = (x, z, dx, dz, y = 2.8) => {
-    const cx = x + dx * .42, cz = z + dz * .42, iron = [.11, .095, .085];
-    S.loft([[.03, y - .95], [.07, y - .88], [.08, y - .25], [.26, y - .06], [.31, y + .06], [.25, y + .08], [.02, y - .02]].map(([r, h]) => Array.from({ length: 8 }, (_, i) => [cx + r * Math.cos(i * Math.PI / 4), h, cz + r * Math.sin(i * Math.PI / 4)])), { closed: true, tint: iron, from: [cx, y - .5, cz] });
-    S.loft([[x, z], [cx, cz]].map(([px, pz]) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [px - dz * a * .04, y - .45 + b * .04, pz + dx * a * .04])), { closed: true, tint: iron, from: [(x + cx) / 2, y - .45, (z + cz) / 2] });
+  // ---- факел: кованая корзина на рукояти, обручи, накладка на колонне и кронштейн; огонь — отдельный прямоугольник, всегда лицом к зрителю.
+  // Железо освещено по-своему: холодный блик со стороны торцового окна, тёплый край от колонны, которую греет огонь; край корзины и её нутро горят.
+  // Всё лежит в общей сетке камня, лишних вызовов нет. off — где поверхность колонны считая от (x, z) вдоль (dx, dz)
+  // far — факелы в глубине хора: близко к ним камера не подходит, граней вдвое меньше
+  const torch = (x, z, dx, dz, off, y = 2.8) => {
+    const far = Math.abs(z) > CROSS + 2, cx = x + dx * .42, cz = z + dz * .42, W = world(S.M, cx, y, cz), D = world(S.M, cx + dx, y, cz + dz).sub(W), F = W.clone().setY(y + .26);
+    const Q = new V3(D.z, 0, -D.x); if (Q.z * (W.z > .1 ? 1 : -1) < 0) Q.negate();   // вбок, к ближнему торцовому окну
+    const C = Q.clone().multiplyScalar(.8).addScaledVector(D, .5).setY(.3).normalize(), H = Q.clone().multiplyScalar(-.75).addScaledVector(D, .6).setY(.25).normalize();
+    const iron = (heat) => (px, py, pz, nx, ny, nz, out) => {
+      const c = Math.max(0, nx * C.x + ny * C.y + nz * C.z), h = Math.max(0, nx * H.x + ny * H.y + nz * H.z), b = .015 * (1 + .35 * ny), k = .03 * c + .34 * c ** 8, vx = F.x - px, vy = F.y - py, vz = F.z - pz, l = Math.hypot(vx, vy, vz);
+      out[0] = b + .55 * k; out[1] = b * 1.02 + .74 * k; out[2] = b * 1.2 + 1.05 * k;
+      out[3] = heat * Math.max(0, (nx * vx + ny * vy + nz * vz) / l + .1) / (1 + l * l * 6) + .20 * sm(py, y - .01, y + .09) * (1 - .55 * Math.max(0, ny)) + (.36 * h ** 6 + .012) * Math.exp(-1.6 * Math.max(0, y - .2 - py));
+    };
+    const turn = (prof, lit, from) => S.loft(prof.map(([q, h]) => Array.from({ length: far ? 6 : 10 }, (_, i) => { const t = i * Math.PI / (far ? 3 : 5); return [cx + q * Math.cos(t), y + h, cz + q * Math.sin(t)]; })), { closed: true, from: [cx, y + from, cz], lit, us: 3 });
+    turn([[.01, -1.03], [.045, -1.01], [.064, -.965], [.045, -.92], [.034, -.905], [.046, -.89], [.056, -.5], [.056, -.5], [.092, -.49], [.10, -.455], [.092, -.42], [.06, -.41], [.066, -.24], [.066, -.24], [.105, -.232], [.115, -.205], [.09, -.18],
+      [.15, -.15], [.235, -.07], [.285, .015], [.285, .015], [.325, .02], [.338, .055], [.325, .09], [.325, .09], [.285, .096]], iron(.42), -.96);
+    turn([[.285, .096], [.262, .05], [.19, -.01], [.19, -.01], [.01, .01]], (px, py, pz, nx, ny, nz, out) => { const q = Math.hypot(px - F.x, pz - F.z) / .285; out[0] = .02 + .75 * (1 - q) ** 1.5; out[1] = .012 + .10 * (1 - q) ** 2; out[2] = .012; out[3] = .13; }, -.9);   // угли
+    for (let i = 0; i < 6; i++) {   // шесть полос корзины с отогнутыми концами
+      const t = Math.atan2(dz, dx) + (i + .5) * Math.PI / 3, ct = Math.cos(t), st = Math.sin(t);
+      S.loft([[.112, -.19, .020], [.172, -.153, .022], [.254, -.073, .024], [.306, .010, .025], [.354, .045, .026], [.374, .15, .022], [.350, .25, .008]].map(([q, h, w]) => [[-w, 0], [w, 0], [0, -.026]].map(([a, b]) => [cx + (q + b) * ct - a * st, y + h, cz + (q + b) * st + a * ct])), { closed: true, from: [cx + .12 * ct, y - .14, cz + .12 * st], lit: iron(.5), us: 3 });
+    }
+    const at = (u, h, d) => [x + dx * d - dz * u, y + h, z + dz * d + dx * u], back = [x - dx, y - .45, z - dz];
+    S.loft([[.012, -.86], [.075, -.79], [.085, -.74], [.05, -.68], [.058, -.45], [.05, -.24], [.085, -.18], [.075, -.13], [.012, -.06]].map(([w, h]) => [[-w, off - .06], [-w, off + .022], [0, off + .045], [w, off + .022], [w, off - .06]].map(([u, d]) => at(u, h, d))), { from: back, lit: iron(.28), us: 3 });   // накладка
+    const bar = (st, w) => S.loft(st.map(([d, h, nd, nh]) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => at(a * w, h + b * w * nh, d + b * w * nd))), { closed: true, from: at(0, (st[0][1] + st[1][1]) / 2, (st[0][0] + st[1][0]) / 2), lit: iron(.35), us: 3 });
+    bar([[off, -.455, 0, 1], [.42, -.455, 0, 1]], .03);
+    bar([[off, -.76, .2, 1], [mix(off, .42, .35), -.75, -.3, .95], [mix(off, .42, .7), -.66, -.7, .7], [mix(off, .42, .88), -.49, -1, .1]], .022);
     torches.push({ p: world(S.M, cx, y - .1, cz), grp: S.grp });
   };
 
@@ -349,6 +372,9 @@ export function buildHall(scene, tex, renderer) {
   const arm = () => {
     const { a, ys, h } = ARCH, front = (u, y, d) => [u, y, -CROSS + d], to = [0, 4, 30];
     sweep(S, front, path(a, ys, h, 14, JAMB(FLOOR, ys)), PROF, { to });
+    // под уступами откоса — цельный цоколь со скошенным углом: без него ступени сечения стояли на полу рваным краем
+    for (const sg of [-1, 1]) S.loft([[0, 0], [.08, 0], [.25, 0], [.25, 0], [.32, .07], [.32, .07], [.32, .5]].map(([y, k]) => PLINTH.map(([r, d, kr, kd]) => front(sg * (a + r + kr * k), FLOOR + y, d - kd * k))), { to, ao: (i) => [.42, .85, 1, 1.5, 1.5, .9, .5][i],   // ребро стёрто и светлее, у пола — тень
+      lit: (x, y, z, nx, ny, nz, out) => { shade(x, y, z, nx, ny, nz, out); const m = (out[0] + out[1] + out[2]) / 3; for (let i = 0; i < 3; i++) out[i] = mix(out[i], m, .55) * .85; out[3] = Math.max(out[3], .045); } });   // боковая грань — в тени, но с отсветом тёплого пола: синей она быть не должна
     archWall(front, { a, ys, h, rm: RM, xo: NAVE, y1: SIDE.top, top: (x) => SIDE.top + archH(x, NAVE, SIDE.rise), rows: [FLOOR, 1.6, 3.4, ys], n: 14, to, uv: uvXY });
     shaft(front, 0, ys + h + RM - .1, SIDE.top + SIDE.rise - .15, .24);
     S.loft([[0, .02], [.34, .3], [.44, .62], [.3, .96], [.02, 1.12]].map(([r, y]) => [-1, -.6, 0, .6, 1].map((c) => front(r * c, ys + h + RM - .62 + y, .02 + r * Math.sqrt(1 - c * c) * 1.3))), { from: front(0, ys + h + RM, -9), ao: [.6, 1, 1, 1, .6] });   // замковый камень
@@ -371,7 +397,7 @@ export function buildHall(scene, tex, renderer) {
       grid(S, span(ARM.face, ARM.aisle, 3).map((x) => x * sg), [FLOOR, 3, 6, 8.9], (x, y) => [x, y, -ARM.end], { mat: 0, to, uv: uvXY });
       // полотнища на шестах: висят поперёк хора, лицом к доске
       banner((u, y, d) => [sg * u, y, zb[1] + .95 + d], ARM.face - 1.05, 8.6, 1.45, 4.3, sg < 0 ? 0 : 1, sg + 2);
-      torch(sg * (ARM.x - .78), zb[2], -sg, 0);
+      torch(sg * (ARM.x - .78), zb[2], -sg, 0, .02);
     }
     const end = (u, y, d) => [u, y, -ARM.end + d];
     archWall(end, { ...WIN, rm: 0, xo: ARM.face, y1: ARM.top, top: (x) => ARM.top + archH(x, ARM.face, ARM.rise), rows: [FLOOR, WIN.y0, 3.6, WIN.ys], n: 10, to, uv: uvXY });
@@ -400,8 +426,8 @@ export function buildHall(scene, tex, renderer) {
     grid(S, span(-CROSS, CROSS, 8), [FLOOR, 2.5, 5, 7.5, 10.2], (z, y) => [-SIDE.out, y, z], { mat: 0, to: [0, 3, 0], uv: uvZY });
     grid(S, [-SIDE.out, -SIDE.face - 1.1], [-CROSS, 0, CROSS], (x, z) => [x, 10.2, z], { mat: 0, to: [-10, 0, 0], uv: uvXZ });
     banner((u, y, d) => [-SIDE.face + .34 + d, y, u], 0, 11.6, 1.5, 4.6, 1, 1);
-    torch(-NAVE + .98, 0, 1, 0);
-    for (const s of [-1, 1]) torch(-NAVE + .72, s * (CROSS - .72), .707, -s * .707);
+    torch(-NAVE + .98, 0, 1, 0, .10);
+    for (const s of [-1, 1]) torch(-NAVE + .72, s * (CROSS - .72), .707, -s * .707, -.088);
   };
   put(new T.Matrix4(), 2, () => side(1));
   put(new T.Matrix4().makeScale(-1, 1, 1), 3, () => side(.32));
@@ -447,8 +473,8 @@ export function buildHall(scene, tex, renderer) {
     for (const g of glows) { const dx = g[0] - x, dy = g[1] - y, dz = g[2] - z, d2 = dx * dx + dy * dy + dz * dz, d = Math.sqrt(d2) || 1; const f = 1 + d2 / (g[4] * g[4]); c += GLOW * g[3] * Math.max(0, ((nx * dx + ny * dy + nz * dz) / d + .3) / 1.3) / (f * f); }
     for (const f of torches) { const dx = f.p.x - x, dy = f.p.y + .3 - y, dz = f.p.z - z, d2 = dx * dx + dy * dy + dz * dz, d = Math.sqrt(d2) || 1; if (d < 9) w += FIRE * Math.max(0, ((nx * dx + ny * dy + nz * dz) / d + .35) / 1.35) / (1 + d2 * .75) ** 1.6; }   // тепло только рядом с огнём: камень сам холодный
     out[0] = AMB[0] * k + COOL[0] * c; out[1] = AMB[1] * k + COOL[1] * c; out[2] = AMB[2] * k + COOL[2] * c; out[3] = w / (1 + w * .85);
-    if (ny > .5 && y > 2.2 && (y < 4.9 || y > 5.4)) { for (let i = 0; i < 4; i++) out[i] *= .58; }   // верх полок и подоконников: в раскрытом зале он светился бы плоским пятном
-    else if (ny > .5 && y > 2.2) { const l = (out[0] + out[1] + out[2]) / 3 * .62; out[0] = l * 1.12; out[1] = l; out[2] = l * .92; out[3] = out[3] * .30 + .03; }   // верх капителей: снизу его не видно, а в раскрытом зале он на виду. Луна до него не достаёт — камень в тени, чуть тёплый от огня внизу, а не синяя плита
+    if (ny > .5 && y > 2.2 && (y < 4.25 || y > 5.4)) { for (let i = 0; i < 4; i++) out[i] *= .58; }   // верх полок и подоконников: в раскрытом зале он светился бы плоским пятном
+    else if (ny > .08 && y > 4.25 && y < 5.4) { const l = (out[0] + out[1] + out[2]) / 3 * .62, q = sm(ny, .08, .5); [l * 1.12, l, l * .92, out[3] * .30 + .03].forEach((v, i) => { out[i] = mix(out[i], v, q); }); }   // верх капителей: снизу его не видно, а в раскрытом зале он на виду. Луна до него не достаёт — камень в тени, чуть тёплый от огня внизу, а не синяя плита
   };
 
   const gaze = new V3(0, 9, 9), open = { value: [0, 1, 9, 0] }, eye = { value: [0, 1, 1, 0] }, deep = { value: BEND.tall.slice() };
@@ -467,6 +493,7 @@ export function buildHall(scene, tex, renderer) {
       shade(x, FLOOR, z, 0, 1, 0, o4);
       { const c = .55 * pool(x, z) * sm(x, -SIDE.out + 2, -SIDE.out + 5); for (let i = 0; i < 3; i++) o4[i] += COOL[i] * c; }   // те же лунные пятна, что на доске и помосте
       { const u = ax - 4.7, v = az - 6.9; o4[3] += .30 * Math.exp(-u * u * .34 - v * v * .34); }   // отсвет ближних факелов перед ступенями: на iPhone стоя это низ экрана
+      { const d = Math.max(ARCH.a - PL - ax, CROSS - PL - az, (ARCH.a + .5 + CROSS - PL - ax - az) * .707, az - CROSS - WALL - .1, ax - ARCH.a - RM); k *= mix(.12, 1, sm(d, -.05, .75)); }   // тень у цоколя арки
       for (const p of piers) k *= mix(.42, 1, sm(Math.hypot(x - p[0], z - p[1]) - p[2], -.15, .9));
       k *= mix(.5, 1, sm(Math.max(ax, az) - 5.7, 0, 1.6));   // у самого помоста пол темнее: не спорит с доской
       if (ax > ARCH.a + .9) k *= mix(.45, 1, sm(Math.abs(az - CROSS - WALL / 2) - WALL / 2, -.1, .8));
