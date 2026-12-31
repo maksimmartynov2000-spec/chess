@@ -50,13 +50,14 @@ function bent({ J, A }, v, ang, w) {
 // twist — доворот корпуса в замахе; lean и push — наклон и подача вперёд в замахе и в ударе; sec — замах, пауза, удар, пронос, возврат
 const BLOW = {
   r: { up: [2.45, 1.45, 0], low: [.55, .1, 0], lag: [1, 1.7, 1], twist: -.28, lean: [-.07, .15], push: [-.10, .06], sec: [.46, .1, .17, .16, .42] },
-  n: { up: [.75, .35, .35], low: [-.35, -.35, -1.35], lag: [1, 1.3, 1.5], sec: [] }, // рубит в прыжке, см. leap
+  n: { up: [.8, .35, .3], low: [.35, -.3, -2.0], lag: [1, 1.2, 1.25] }, // рубит в прыжке, см. charge
   b: { up: [1.25, .35, -1.45], low: [.8, .05, -2.05], lag: [1, 1.5, 1.1], twist: -.2, lean: [-.06, .14], push: [-.08, .08], sec: [.5, .1, .2, .16, .46] }, // третий угол — посох: верхом вперёд
   k: { up: [1.55, .1, 1.75], low: [.75, 0, .2], lag: [1, 1, 1.5], twist: 0, lean: [-.08, .15], push: [-.10, .06], sec: [.75, .2, .26, .2, .6] }, // двумя руками, медленно и тяжело
   q: { up: [.5, 1.05, .45], low: [-.75, 1.0, -1.5], lag: [1.2, 1, 1.4], twist: .35, aim: -.35, lean: [-.03, .10], push: [0, .10], sec: [.42, .1, .2, .14, .45] }, // наотмашь: плечо вокруг вертикали, подъём, локоть
   p: { up: [2.5, 1.2, 0], low: [.55, .15, 0], lag: [1, 1.7, 1], twist: -.3, lean: [-.08, .16], push: [-.08, .08], sec: [.42, .08, .16, .15, .4] },
 };
 
+const STAND = .72; // на таком расстоянии от жертвы конь опускается и всадник рубит
 const TURN = { n: .8 }; // конь стоит вполоборота: прямо со спины его голову закрывает всадник, и фигуру не узнать
 export class Stage {
   constructor(canvas) {
@@ -276,7 +277,7 @@ export class Stage {
 
   shootHit(p, v, a, b, dir, len, ep) {
     const gap = p.K.radius + v.K.radius + .03;
-    return this.shoot({ p, v, a, b, stand: p.kind === 'n' ? b.clone().addScaledVector(dir, -.5) : ep ? b : b.clone().addScaledVector(dir, -Math.min(gap, len)) });
+    return this.shoot({ p, v, a, b, stand: p.kind === 'n' ? b.clone().addScaledVector(dir, -STAND) : ep ? b : b.clone().addScaledVector(dir, -Math.min(gap, len)) });
   }
 
   // Каменный шаг: дрогнула, пошла, встала. Стоит ровно там, где была, и останавливается ровно в центре клетки.
@@ -298,40 +299,60 @@ export class Stage {
     }).then(() => { if (full) { this.puff(b, .3, .42, 3); this.sound('stop', p.kind); this.shake = Math.max(this.shake, .012); } });
   }
 
-  // Прыжок коня: присел, взлетел дугой, приземлился. Если внизу чужая фигура — всадник рубит её мечом на лету, и конь опускается на обломки.
-  // Рубит вперёд, поэтому в прыжке конь поворачивается туда, куда летит, а потом встаёт как стоял
+  // Прыжок коня: присел, взлетел дугой, приземлился. Если внизу чужая фигура — charge (или копытами сверху, если рука у всадника не поднимается)
   async leap(p, a, b, victim) {
-    const d = a.distanceTo(b), dir = b.clone().sub(a).normalize(), M = victim && p.K.bend && BLOW.n, face = new Q4().setFromAxisAngle(UP, p.face), q = new Q4(), tl = new V3(1, 0, 0).applyQuaternion(face), R = this.rate;
-    const yaw = M ? Math.atan2(-dir.x, -dir.z) - p.face : 0, to = Math.atan2(Math.sin(yaw), Math.cos(yaw)), vq = victim && victim.g.quaternion.clone().invert();
-    const fwd = M || new V3(0, 0, -1).applyQuaternion(face).dot(dir) >= 0 ? 1 : -1;
-    const turn = (k) => { if (!M) return; p.turn = to * k; face.setFromAxisAngle(UP, p.face + p.turn); tl.set(1, 0, 0).applyQuaternion(face); };
+    if (victim && p.K.bend) return this.charge(p, a, b, victim);
+    const d = a.distanceTo(b), face = new Q4().setFromAxisAngle(UP, p.face), q = new Q4(), tl = new V3(1, 0, 0).applyQuaternion(face), R = this.rate;
+    const fwd = new V3(0, 0, -1).applyQuaternion(face).dot(b.clone().sub(a).normalize()) >= 0 ? 1 : -1;
     const top = victim ? victim.K.height + .55 : 1.25;
     this.sound('slide', 'n', .22 / R, .6);
     await this.tween(.2 / R, (t) => { q.setFromAxisAngle(tl, .07 * fwd * Math.sin(t * Math.PI / 2)); p.g.quaternion.copy(q).multiply(face); });
     this.puff(a, .3, .4, 4); this.sound('jump', 'n');
     const land = victim ? victim.K.height + p.K.radius * .2 : 0, // удар — когда край наклонённого постамента коснулся макушки
       T1 = (.5 + .05 * d) / R;
-    const RISE = .5, CUT = .62; // доля пути: рука поднята; начал рубить
-    const fly = (t) => {
-      turn(ease(Math.min(1, t / RISE)));
+    await this.tween(T1, (t) => {
       p.g.position.lerpVectors(a, b, t);
       p.g.position.y = land * t + 4 * (top - land * .5) * t * (1 - t);
       q.setFromAxisAngle(tl, fwd * lerp(.07, victim ? -.26 : -.05, ease(t)) + fwd * .24 * Math.sin(t * Math.PI) * (1 - t)); p.g.quaternion.copy(q).multiply(face);
-      if (!M) return null; const s = clamp((t - CUT) / (1 - CUT), 0, 1), k = ease(Math.min(1, t / RISE));
-      const ang = t < CUT ? M.up.map((x) => x * k) : this.blow(M, s * s); this.arm(p, ang); return ang;
-    };
-    let end = 1, point = null;
-    if (M) { for (let t = CUT; t < 1 && !point; t += .01) if ((point = this.reached(p, victim, fly(t), vq))) end = t; fly(0); this.arm(p); }
-    await this.tween(T1 * end, (t) => fly(t * end));
+    });
     if (victim) {
-      this.shatter(victim, dir, point || p.g.position.clone().setY(victim.K.height * .75), 1.15, true);
-      if (end < 1) await this.tween(T1 * (1 - end), (t) => fly(lerp(end, 1, t)));
-      await this.tween(.3 / R, (t) => { p.g.position.y = land * (1 - t ** 1.7); q.setFromAxisAngle(tl, fwd * lerp(-.26, 0, ease(t))); p.g.quaternion.copy(q).multiply(face); if (M) this.arm(p, M.low.map((x) => x * (1 - ease(t)))); });
-      this.arm(p);
+      this.shatter(victim, b.clone().sub(a).normalize(), p.g.position.clone().setY(victim.K.height * .75), 1.15, true);
+      await this.tween(.3 / R, (t) => { p.g.position.y = land * (1 - t ** 1.7); q.setFromAxisAngle(tl, fwd * lerp(-.26, 0, ease(t))); p.g.quaternion.copy(q).multiply(face); });
     } else await this.tween(.1 / R, (t) => { q.setFromAxisAngle(tl, fwd * lerp(-.05, 0, t)); p.g.quaternion.copy(q).multiply(face); });
     p.g.position.copy(b); p.g.quaternion.copy(face);
     this.puff(b, .42, .6, 8); this.sound('land', 'n'); this.shake = Math.max(this.shake, .05);
-    await this.tween(.16 / R, () => {}); if (M) await this.face(p, 0);
+    await this.tween(.16 / R, () => {});
+  }
+
+  // Конь берёт: в прыжке поворачивается к жертве, всадник заносит меч; опускаясь перед ней, рубит сверху; конь проносится сквозь обломки на её клетку и встаёт как стоял
+  async charge(p, a, b, v) {
+    const R = this.rate, B = p.K.bend, M = BLOW.n, dir = b.clone().sub(a).setY(0).normalize(), H = v.K.height, vq = v.g.quaternion.clone().invert();
+    const f = new V3().crossVectors(UP, B.A[0]), right = B.tips[0].at.dot(B.A[0]); // куда смотрит конь в своих осях; насколько меч правее середины
+    const yaw = Math.atan2(-dir.x, -dir.z) - Math.atan2(-f.x, -f.z) + Math.atan2(right, STAND) - p.face, to = Math.atan2(Math.sin(yaw), Math.cos(yaw));
+    const c = b.clone().addScaledVector(dir, -STAND), low = clamp(H - 1.05, .12, .9), top = Math.max(1.3, low + .75), face = new Q4(), q = new Q4(), ax = new V3(dir.z, 0, -dir.x);
+    const pose = (k, tilt) => { p.turn = to * k; face.setFromAxisAngle(UP, p.face + p.turn); q.setFromAxisAngle(ax, tilt); p.g.quaternion.copy(q).multiply(face); };
+    this.sound('slide', 'n', .22 / R, .6);
+    await this.tween(.2 / R, (t) => pose(0, .07 * Math.sin(t * Math.PI / 2)));
+    this.puff(a, .3, .4, 4); this.sound('jump', 'n');
+    const UPTO = .5, CUT = .6, cut = (t) => clamp((t - CUT) / (1 - CUT), 0, 1) ** 2; // доля полёта: рука поднята; начал рубить
+    const fly = (t) => {
+      p.g.position.lerpVectors(a, c, t).setY(low * t + 4 * (top - low * .5) * t * (1 - t));
+      const k = ease(Math.min(1, t / UPTO)); pose(k, lerp(.07, -.10, ease(t)) + .24 * Math.sin(t * Math.PI) * (1 - t));
+      const ang = t < CUT ? M.up.map((x) => x * k) : this.blow(M, cut(t)); this.arm(p, ang); return ang;
+    };
+    let end = 1, hit = null; for (let t = CUT; t < 1 && !hit; t += .008) if ((hit = this.reached(p, v, fly(t), vq))) end = t;
+    const point = hit || p.g.localToWorld(bent(B, B.tips[0].at.clone(), fly(1))); p.g.position.copy(a); pose(0, .07); this.arm(p);
+    await this.tween((.56 + .05 * a.distanceTo(b)) / R * end, (t) => fly(t * end));
+    this.shatter(v, dir, point, 1.15);
+    await this.tween(.05 / R, () => {});
+    const from = p.g.position.clone(), s0 = cut(end), tilt = lerp(.07, -.10, ease(end));
+    await this.tween(.36 / R, (t) => {
+      const k = easeOut(t) * .5 + t * .5; p.g.position.lerpVectors(from, b, k).setY(from.y * (1 - t ** 1.7)); pose(1, lerp(tilt, 0, ease(t)));
+      this.arm(p, t < .4 ? this.blow(M, lerp(s0, 1, t / .4)) : M.low.map((x) => x * (1 - ease((t - .4) / .6))));
+    });
+    p.g.position.copy(b); this.arm(p); pose(1, 0);
+    this.puff(b, .42, .6, 8); this.sound('land', 'n'); this.shake = Math.max(this.shake, .05);
+    await this.tween(.1 / R, () => {}); await this.face(p, 0);
   }
 
   // Удар: замах, рывок, касание
