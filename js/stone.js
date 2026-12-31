@@ -144,11 +144,11 @@ const SIDES2 = {
   b: { stone: 0x525d6d, deep: 0x090c13, dust: 0x656e72, edge: 0xc6d1de, gild: 0xb8803c, vein: 0xa2afc0, vk: .28, thin: 0, metal: .05, rough: .56, rim: 0xff9238, rimK: .42, moon: .62, lift: 1.24, face: 1, wear: .40, env: .9, eye: 0x3fa4ff },
 };
 
-function stone2(side, normal, data) {
+function stone2(side, normal, data, kind) {
   const c = SIDES2[side];
   const m = new T.MeshStandardMaterial({ color: 0xffffff, normalMap: normal, normalMapType: T.ObjectSpaceNormalMap, roughness: c.rough, metalness: c.metal, envMapIntensity: c.env });
   const u = {
-    tData: { value: data }, cStone: { value: new T.Color(c.stone) }, cDeep: { value: new T.Color(c.deep) }, cDust: { value: new T.Color(c.dust) }, cEdge: { value: new T.Color(c.edge) }, cVein: { value: new T.Color(c.vein) }, uVein: { value: c.vk }, uThin: { value: c.thin }, uMoon: { value: c.moon }, uLift: { value: c.lift }, uFace: { value: c.face }, uWear: { value: c.wear },
+    tData: { value: data }, cStone: { value: new T.Color(c.stone) }, cDeep: { value: new T.Color(c.deep) }, cDust: { value: new T.Color(c.dust) }, cEdge: { value: new T.Color(c.edge) }, cVein: { value: new T.Color(c.vein) }, uVein: { value: c.vk }, uThin: { value: c.thin }, uMoon: { value: c.moon }, uLift: { value: c.lift }, uFace: { value: c.face }, uWear: { value: c.wear }, uSoft: { value: kind === 'queen' ? 1 : 0 },   // uSoft — ткань вместо лат: россыпь раковин на ней похожа на пузырьки, поэтому камень ровнее, а сколы редкие
     cGild: { value: new T.Color(c.gild) }, cRim: { value: new T.Color(c.rim) }, uRim: { value: c.rimK }, uFire: shared.fire, uFireDir: shared.fireDir, uGlow: { value: 0 }, tGrain: shared.grain, uPool: shared.pool, uFine: shared.fine,
     uLive: { value: 0 }, uAng: { value: Array(8).fill(0) }, uJoint: { value: Array.from({ length: 8 }, () => new T.Vector3()) }, uAxis: { value: new Float32Array(32) }, // подвижные части: углы, места и оси суставов
     uEyes: { value: 0 }, uEye: { value: new Float32Array(16).fill(-9) }, uSlit: { value: [1, 1, 1, 1] }, cEye: { value: new T.Color(c.eye) }, // глаза: яркость, места и радиусы, во сколько раз сплющены, цвет
@@ -171,7 +171,7 @@ function stone2(side, normal, data) {
         float own = length(modelMatrix[0].xyz); vOwn.x = abs(own - 1.) > ${(OWN * .6).toFixed(4)} ? .5 : (own - 1.) / ${OWN.toFixed(4)} + .5; // обломок, исчезая, уменьшается — его это не касается
         vec3 wp = (modelMatrix * vec4(transformed, 1.)).xyz; vOwn.y = mix(1., mix(.84, 1.03, pool(POOL_AT(wp))) * uLift, uPool);   // lift: на доске фигуры чуть светлее своих клеток, иначе белые на белом и чёрные на чёрном сливаются`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vObj; varying vec4 vTurn; varying vec2 vOwn; uniform sampler2D tData, tGrain; uniform vec3 cStone, cDeep, cDust, cEdge, cGild, cRim, cEye, cVein, uFireDir; uniform vec4 uEye[4]; uniform float uRim, uFire, uGlow, uEyes, uSlit[4], uVein, uThin, uMoon, uFace, uWear, uFine;\n${NOISE}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vObj; varying vec4 vTurn; varying vec2 vOwn; uniform sampler2D tData, tGrain; uniform vec3 cStone, cDeep, cDust, cEdge, cGild, cRim, cEye, cVein, uFireDir; uniform vec4 uEye[4]; uniform float uRim, uFire, uGlow, uEyes, uSlit[4], uVein, uThin, uMoon, uFace, uWear, uSoft, uFine;\n${NOISE}`)
       .replace('#include <color_fragment>', `
         vec3 dm = texture2D(tData, vNormalMapUv).rgb;
         float cav = dm.r, bronze = smoothstep(.16, .7, dm.g), bright = smoothstep(.86, .97, dm.g), edge = smoothstep(.57, .88, dm.b), ridge = smoothstep(.66, .98, dm.b), pit = 1. - smoothstep(.18, .46, dm.b);
@@ -189,8 +189,8 @@ function stone2(side, normal, data) {
         // Глыба: слои и редкие тонкие прожилки идут одним наклоном сквозь всю статую, у каждой со своего места; через лицо и руки не проходят.
         // Поры, сколы на рёбрах, стёртая бронза — из того же шума и зерна. hurt — место, где именно эту статую когда-то задели: рёбра там отбиты
         float dent = 0., mott = 1., vein = 0., pore = 0., chip = 0., worn = 0., bed = dot(vObj, vec3(.66, 1.02, .42)) + vOwn.x * 5.3 + n3 * .30;
-        if (uFine > 0. && nigh > 0.) { float q = nigh * (1. - .85 * skin) * (1. - .8 * bronze) * (1. - .8 * plinth), sp = smoothstep(.36, .70, n1); dent = q * smoothstep(.12, .26, -ht) * sp; mott = 1. + q * ht * 1.3;
-          hew *= q * (1.5 + 1.8 * sp * smoothstep(.03, .09, length(hew))); }   // пологое — почти ровно, крутое — резко: сколы с краем, а не рябь
+        if (uFine > 0. && nigh > 0.) { float q = nigh * (1. - .85 * skin) * (1. - .8 * bronze) * (1. - .8 * plinth), sp = mix(smoothstep(.36, .70, n1), smoothstep(.46, .66, n1) * smoothstep(.07, .15, -ht), uSoft); dent = q * smoothstep(.12, .26, -ht) * sp; mott = 1. + q * ht * 1.3;
+          hew *= q * (mix(1.5, .55, uSoft) + mix(1.8, 2.6, uSoft) * sp * smoothstep(.03, .09, length(hew))); }   // пологое — почти ровно, крутое — резко: сколы с краем, а не рябь
         if (uFine > 0.) {
           float bare = 1. - skin, at = vOwn.x * 23., hurt = 1. - smoothstep(.10, .20, length(vObj - vec3(.20 * sin(at), .34 + .5 * fract(at * .37), .20 * cos(at))));
           vein = (1. - smoothstep(.004, .010 + .016 * n1, abs(fract(bed * 1.35) - .5))) * smoothstep(.62, .36, n3) * bare;
@@ -281,7 +281,7 @@ export async function loadPieces(renderer, tick) {
       fetch(`models/${k}.bin`).then((r) => { if (!r.ok) throw new Error(k); return r.arrayBuffer(); }), tex(`models/${k}-n.webp`), tex(`models/${k}-d.webp`)]);
     tick();
     const p = parse(buf);
-    p.make = (side) => (p.look === 2 ? stone2 : stone)(side, n, d);
+    p.make = (side) => (p.look === 2 ? stone2 : stone)(side, n, d, k);
     p.mat = { w: p.make('w'), b: p.make('b') };
     p.cut = cut;
     out[k] = p;
