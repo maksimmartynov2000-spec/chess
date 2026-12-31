@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2026-12-31·83cad896">
+<meta name="app-build" content="2026-12-31·9d47d287">
 <meta name="app-version" content="22">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
@@ -143,7 +143,7 @@
   .apart { margin-top: 18px; padding-top: 6px; border-top: 1px solid var(--line); } /* «Сдаться» — в стороне от остальных: случайно не нажать */
   #moves { font: 20px/1.3 var(--serif); color: var(--muted); } #moves span { display: grid; grid-template-columns: 2.6em 1fr 1fr; padding: 7px 4px; border-bottom: 1px solid rgba(201, 160, 90, .16); }
   #moves b { color: var(--text); font-weight: 400; } #moves b.now { color: var(--gold2); }
-  .line { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 54px; margin-top: 18px; padding: 0; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; } .line b { font: 600 19px/1.2 var(--serif); } .line span { color: var(--gold2); font-size: 17px; text-align: right; } .line span::after { content: "›"; margin-left: 8px; color: var(--muted); }
+  .line { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 54px; margin-top: 18px; padding: 0; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; } .line b { font: 600 19px/1.2 var(--serif); } .line b { flex: none; margin-right: auto; } .line span { display: flex; min-width: 0; white-space: pre; color: var(--gold2); font-size: 17px; } .line em { font-style: normal; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .line::after { content: "›"; margin-left: -4px; color: var(--muted); }
   .line + details summary { margin-top: 0; } .bad, .line span.bad { color: var(--danger); } #cloudLine { color: var(--gold2); } #cloudLine.bad { color: var(--danger); }
   dialog input { width: 100%; min-width: 0; min-height: 52px; padding: 10px 14px; border-radius: 13px; border: 1px solid var(--line); background: rgba(0, 0, 0, .3); color: var(--text); font: 20px/1.2 var(--sans); outline: none; -webkit-user-select: text; user-select: text; } dialog input:focus { border-color: var(--gold); } dialog input::placeholder { color: var(--muted); opacity: .7; }
   #cloudCode { text-transform: uppercase; letter-spacing: .08em; } .shelves { display: grid; gap: 8px; } .shelf { display: flex; align-items: center; justify-content: space-between; min-height: 54px; padding: 8px 16px; border-radius: 13px; border: 1px solid var(--line); background: rgba(255, 255, 255, .04); font-size: 19px; text-align: left; } .shelf b { font-weight: 400; overflow: hidden; text-overflow: ellipsis; } .shelf span { color: var(--muted); font-size: 16px; white-space: nowrap; } .shelf[aria-pressed="true"] { background: var(--ribbon); border-color: var(--gold); color: var(--gold2); }
@@ -234,7 +234,7 @@
   <div class="seg" data-set="sound"><button type="button" data-v="on">Включены</button><button type="button" data-v="off">Выключены</button></div>
   <h3>Музыка</h3>
   <div class="seg" data-set="music"><button type="button" data-v="on">Включена</button><button type="button" data-v="off">Выключена</button></div>
-  <button type="button" class="line" id="openCloud"><b>Сохранение в облаке</b><span id="cloudVal">нет</span></button>
+  <button type="button" class="line" id="openCloud" aria-label="Сохранение в облаке" aria-describedby="cloudVal"><b>Облако</b><span id="cloudVal">нет</span></button>
   <details id="more"><summary>Ещё</summary>
     <h3>Разрушение фигур</h3>
     <div class="seg" id="smash"><button type="button" data-v="on">Есть</button><button type="button" data-v="off">Нет</button></div>

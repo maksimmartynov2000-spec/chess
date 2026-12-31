@@ -40,7 +40,7 @@ export class Cloud {
   state() { return this.now.on() ? this.now.state : null; }
   row() { // строка в настройках
     const s = this.state(), x = this.T.list.find((q) => q.id === this.T.on), t = !s ? 'нет' : s[1] === 'ok' ? 'сохранено' : s[1] === 'bad' ? 'нужно внимание' : ['net', 'offline'].includes(s[0]) ? 'нет связи' : 'сохраняю';
-    $('#cloudVal').textContent = (x.name ? x.name + ' · ' : '') + t; $('#cloudVal').classList.toggle('bad', !!s && s[1] === 'bad');
+    $('#cloudVal').innerHTML = (x.name ? `<em>${esc(x.name)}</em> · ` : '') + t; $('#cloudVal').classList.toggle('bad', !!s && s[1] === 'bad');
   }
   shelves() { const T = this.T; return T.list.filter((x) => x.id === T.on || T.coded(x.id) || !T.empty(x.id)); }
   draw() {
@@ -68,7 +68,7 @@ export class Cloud {
       <button type="button" class="btn sec" data-c="form">${s ? 'Добавить другой код' : 'Ввести личный код'}</button><button type="button" class="btn sec" data-c="out">Выйти и убрать с устройства</button>`;
     this.line();
   }
-  line() { const e = $('#cloudLine'), s = this.state(); if (!e) return; const cut = s && s[0] === 'ok' && this.now.cut; e.textContent = !s ? 'Эти партии хранятся только на этом устройстве.' : CLOUD_TXT[s[0]] + (s[0] === 'ok' ? ` · код\u00a0${this.mask(this.T.on).replace('-', '\u2011')}` : '') + (cut ? `. У старых партий сохранён только итог: ${cut}` : ''); e.className = s ? s[1] : ''; }
+  line() { const e = $('#cloudLine'), s = this.state(); if (!e) return; const cut = s && s[0] === 'ok' && this.now.cut; e.textContent = !s ? 'Эти партии хранятся только на этом устройстве.' : CLOUD_TXT[s[0]] + (s[0] === 'ok' && this.shelves().length < 2 ? ` · код\u00a0${this.mask(this.T.on).replace('-', '\u2011')}` : '') + (cut ? `. У старых партий сохранён только итог: ${cut}` : ''); e.className = s ? s[1] : ''; }
   bind() {
     const el = $('#cloudBox'), say = (t, bad) => { const m = $('#cloudMsg'); if (m) { m.textContent = t; m.classList.toggle('bad', !!bad); } };
     el.addEventListener('click', (e) => {
