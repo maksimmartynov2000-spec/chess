@@ -687,6 +687,9 @@ def weights(P, k):
         C, E, W = (B[f'j_{b}.{s}'] for b in ('upperarm01', 'lowerarm01', 'wrist')); i = 2 + 2 * n
         if k == n:
             w[:, i] = 1; w[:, i + 1] = smooth((P - E) @ unit(unit(W - E) + unit(E - C)), -.028, .028)
+            if k == 2:                                                   # щит каменный: весь идёт за предплечьем и у локтя не гнётся
+                F = need('frames'); q = P - F['h_c']; a = q @ F['h_s']; back = -(q @ F['h_n'] + a ** 2 / (2 * SH_R)) - SH_T / 2
+                w[:, i + 1] = np.maximum(w[:, i + 1], (1 - smooth(back, .0, .006)) * (back > -SH_T - .012) * (np.abs(a) < SH_W + .008) * (np.abs(q @ F['h_t'] - (SH_UP - SH_DN) / 2) < (SH_UP + SH_DN) / 2 + .008))
         elif not k:
             x = P[:, 0] * sg; c = C[0] * sg
             w[:, i] = .7 * smooth(x, c - .055, c + .010) * smooth(z - mantle_hem(P[:, 0], P[:, 1], M), -.012, .004) * (1 - smooth(z, C[2] + .035, C[2] + .055))       # поля шлема стоят

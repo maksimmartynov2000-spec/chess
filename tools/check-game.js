@@ -226,10 +226,10 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
         s.flush = (x) => { const t = performance.now(); fl(x); r.cost += performance.now() - t; r.n++; };
         s.shatter = (...a) => { // обломки появляются там, где была ожившая фигура: щит — у поднятого щита
           const pos = v.ang && s.shape(v.K, v.ang, 0, v.K.n, 1, new Float32Array(v.K.n * 3), 0), was = new Set(s.scene.children); let lo = 0; sh(...a); if (!pos) return;
-          const V = v.g.position.constructor, q = new V(), box = (get, n) => { let m = -9, k = -9; for (let i = 0; i < n; i++) { get(i); m = Math.max(m, q.y); k = Math.max(k, Math.hypot(q.x - v.g.position.x, q.z - v.g.position.z) * (q.y > .7)); } return [m, k]; };
+          const V = v.g.position.constructor, q = new V(), box = (get, n) => { let m = -9, k = -9; for (let i = 0; i < n; i++) { get(i); m = Math.max(m, q.y); k = Math.max(k, Math.hypot(q.x - v.g.position.x, q.z - v.g.position.z)); } return [m, k]; };
           const whole = box((i) => v.g.localToWorld(q.fromArray(pos, i * 3)), v.K.n); let bits = [-9, -9];
           for (const m of s.scene.children) if (!was.has(m) && m.isMesh && Array.isArray(m.material)) { m.updateMatrixWorld(); const g = m.geometry.attributes.position, b = box((i) => m.localToWorld(q.fromBufferAttribute(g, i)), g.count); bits = bits.map((x, i) => Math.max(x, b[i])); }
-          r.gap = Math.max(...bits.map((x, i) => Math.abs(x - whole[i])));
+          r.gap = Math.max(...bits.map((x, i) => Math.abs(x - whole[i]))); r.out = whole[1] - v.K.radius;
         };
         __app.go(mv).then(() => { done = true; }); await new Promise((q) => setTimeout(q));
         for (; r.t < 20 && !(done && __app.idle); r.t += 1 / 30) {
@@ -241,7 +241,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       }, [mv, stop]);
       for (const [name, at] of [['пробуждении', .8], ['замахе', 2.3]]) { const r = await play('h1h7', at); h.ok(r.a > .5 && r.back, `отменили ход на ${name}: глаза погасли, все застыли`); await h.same('статуи на местах'); }
       let r = await play('h1h7'); h.ok(r.a === 1 && r.b === 1 && r.look > .2 && r.rise > .03, `ладья проснулась: глаза, взгляд ${r.look.toFixed(2)}, плечи`); h.ok(r.shield > .7, 'пешка вскинула щит');
-      h.ok(r.gap !== null && r.gap < .03, `раскололась из той же позы: расхождение ${r.gap && r.gap.toFixed(3)}`); h.ok(r.back, 'ладья снова застыла'); h.ok(r.t < 6, `весь показ ${r.t} с`); h.ok(r.ms < 3, `поза за кадр считается ${r.ms} мс`); await h.same('статуи на местах');
+      h.ok(r.gap !== null && r.gap < .03 && r.out > .05, `раскололась из той же позы: щит вынесен на ${r.out && r.out.toFixed(2)}, расхождение ${r.gap && r.gap.toFixed(3)}`); h.ok(r.back, 'ладья снова застыла'); h.ok(r.t < 6, `весь показ ${r.t} с`); h.ok(r.ms < 3, `поза за кадр считается ${r.ms} мс`); await h.same('статуи на местах');
       await h.p.evaluate(() => { __app.stage.kino = 'off'; }); r = await play('h8h7'); h.ok(r.a === 0 && r.b === 0 && r.back, 'кино выключено — никто не оживает');
       await h.p.evaluate(() => { __app.stage.kino = 'hits'; }); await h.same('статуи на местах');
     }],
