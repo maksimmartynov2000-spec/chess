@@ -142,9 +142,12 @@ export class Rubble {
   settle(x, h) {
     const v = x.vel, w = x.spin, on = x.floor === this.t || x.sup.length; if (!on) return;
     const f = this.firm(x), tired = clamp(this.t - 1.8, 0, 1);
+    // way — куда его уже толкают. На узком ребре ближний край то с одной стороны, то с другой: держимся первой, иначе толчки гасят друг друга и он замирает стоя
+    if (x.way && Math.abs(f) < .06 && this.dx * x.way[0] + this.dz * x.way[1] < -.5) [this.dx, this.dz] = x.way; else x.way = [this.dx, this.dz];
     const more = x.swept < (x.sup.length ? .8 : 1.6); if (f < FIRM && more) { x.swept += h; const a = w.x * this.dz - w.z * this.dx; if (a < 2.4) { const g = Math.min(2.4 - a, 34 * h); w.x += this.dz * g; w.z -= this.dx * g; } } // подталкиваем туда, куда ближе упасть
     const p = x.m.position, o = x.m.quaternion; if (!x.mark || x.mark.distanceToSquared(p) > 1.5e-4 || Math.abs(x.turn.dot(o)) < .9992) { (x.mark || (x.mark = new V3())).copy(p); (x.turn || (x.turn = new Q4())).copy(o); x.still = 0; return; } // сдвинулся или повернулся — ещё не лежит
-    x.still += h; if (f < FIRM && more) return; if (x.still < (f > .06 ? .1 : .25 - .1 * tired)) return; // стоит на ребре — ждём, пока завалится; зажат соседями и не падает — тоже лежит
+    x.still += h; if (f < FIRM && more) return; if (f < .06 && !x.sup.length && (x.wait = (x.wait || 0) + h) < .4) return; // толкать уже хватит, но он ещё качается: замрёт, когда ляжет на грань, а не посреди качания
+    if (x.still < (f > .06 ? .1 : .25 - .1 * tired)) return; // стоит на ребре — ждём, пока завалится; зажат соседями и не падает — тоже лежит
     x.rest = true; x.since = this.t; x.low = x.floor === this.t; v.set(0, 0, 0); w.set(0, 0, 0); x.on = [...new Set(x.sup.map((s) => s.y))].filter(Boolean);
   }
 
