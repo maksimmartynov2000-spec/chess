@@ -230,20 +230,24 @@ function askPromo(c) {
   });
 }
 
-// Кто сейчас под шахом: k — клетка короля, by — кто нападает (лучше тот, кто только что пошёл), again — шахи идут подряд: был на прошлом ходу или в ответ на него, say — объявить, один раз: в кино — на лице короля, без него — после хода
+// Кто сейчас под шахом: k — клетка короля, by — кто нападает (лучше тот, кто только что пошёл), again — короля крупно уже показывали: при «Главном» — в этой партии, при «Всегда» — на прошлом ходу или в ответ на него; say — объявить, один раз: в кино — на лице короля, без него — после хода
 function danger() {
   if (!chess.isCheck()) return null;
   const k = chess.board().flat().find((p) => p && p.type === 'k' && p.color === chess.turn()).square, by = chess.attackers(k, other(chess.turn())), last = game.moves.at(-1).slice(2, 4); let told = false;
-  return { k, by: by.includes(last) ? last : by[0], mate: chess.isCheckmate(), again: chess.history().slice(-3, -1).some((m) => m.endsWith('+')), say: () => { if (!told) { told = true; call('Шах'); sound.play('check'); } } };
+  return { k, by: by.includes(last) ? last : by[0], mate: chess.isCheckmate(), again: chess.history().slice(set.kino === 'all' ? -3 : 0, -1).some((m) => m.endsWith('+')), say: () => { if (!told) { told = true; call('Шах'); sound.play('check'); } } };
 }
 
-// Насколько взятие весомо: 2 — всегда целиком (первое в партии, шах, превращение, ферзь или ладья с выигрышем), 1 — целиком, если показа только что не было (фигура, жертва), 0 — коротко (пешка, размен на той же клетке): к двадцатому разу долгий показ утомляет
+// Как показать взятие при «Главном»: 2 — целиком всегда (ферзь, первый шах партии, превращение, мат), 1 — целиком: такой бой, «кто кого», в этой партии впервые, 0 — коротко: такой уже видели, или это ответ на той же клетке.
+// Считаем по ходам партии: отменили ход или начали новую — счёт сам вернулся
 const COST = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 99 };
-function weight(m) {
-  const h = chess.history({ verbose: true }), was = h[h.length - 2], back = was && was.captured && was.to === m.to, win = COST[m.captured] - (back ? COST[was.captured] : 0); // back — размен: считаем, что вышло в итоге
-  if (chess.isCheck() || m.promotion || !h.slice(0, -1).some((x) => x.captured) || win >= 4) return 2;
-  if (back || bored > 1) return 0; if (m.captured !== 'p' || m.isEnPassant()) return 1; // на проходе — редкость, и не всякий её знает: пусть разглядит
-  return m.piece !== 'k' && COST[m.piece] >= 3 && chess.attackers(m.to, other(m.color)).length > 0 && !chess.attackers(m.to, m.color).length ? 1 : 0; // пешку ценой фигуры — жертва
+function weight() {
+  const h = chess.history({ verbose: true }), seen = new Set(); let k = 1, checked = false;
+  h.forEach((x, i) => {
+    const first = !checked && /[+#]$/.test(x.san) || /#$/.test(x.san); checked = checked || first; if (!x.captured) return;
+    const was = h[i - 1], back = was && was.captured && was.to === x.to, win = COST[x.captured] - (back ? COST[was.captured] : 0), pair = x.piece + x.captured + (x.isEnPassant() ? '*' : ''); // back — размен: считаем, что вышло в итоге. На проходе — свой бой: не всякий его знает
+    k = first || x.promotion || (x.captured === 'q' && win >= 4) ? 2 : back || seen.has(pair) ? 0 : 1; if (k) seen.add(pair);
+  });
+  return k === 1 && bored > 1 ? 0 : k;
 }
 
 // Сделать ход: правила и сохранение — сразу, картинка догоняет
@@ -255,7 +259,7 @@ async function go(uci, gift = false) {
   const cap = m.captured ? (m.isEnPassant() ? m.to[0] + m.from[1] : m.to) : null, r = m.to[1];
   const rook = m.isKingsideCastle() ? ['h' + r, 'f' + r] : m.isQueensideCastle() ? ['a' + r, 'd' + r] : null;
   const next = nextBot(), c = danger(); // соперник думает, пока фигура идёт
-  if (stage) { await stage.calm(); if (g !== gen) return; stage.hurry = skipped = false; const w = cap ? weight(m) : 1; await stage.play({ from: m.from, to: m.to, capture: cap, weight: w, promo: m.promotion || null, rook, check: c && (c.mate || !c.again) ? c : null }); stage.hurry = false; if (cap && w && bored < 2) bored = skipped ? bored + 1 : 0; }
+  if (stage) { await stage.ready(!!cap); if (g !== gen) return; stage.hurry = skipped = false; const w = cap ? weight() : 1; await stage.play({ from: m.from, to: m.to, capture: cap, weight: w, promo: m.promotion || null, rook, check: c && (c.mate || !c.again || set.kino === 'hits') ? c : null }); stage.hurry = false; if (cap && w && bored < 2) bored = skipped ? bored + 1 : 0; }
   if (g !== gen) return;
   playing = false;
   const byBot = game.mode === 'bot' && m.color !== game.me;
@@ -271,6 +275,7 @@ function nextBot() {
   thinking = true;
   const c = new Chess(), t = Date.now(); for (const m of game.moves) c.move({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] }); // партия целиком: соперник видит повторения
   const u = botMove(engine, bot(), c, game.rate).then(async ({ uci, hard, gift }) => { // простое — сразу, над трудным думает: от полсекунды до четырёх; у каждого свой темп
+    const back = c.history({ verbose: true }).at(-1); if (back && back.captured && uci.slice(2, 4) === back.to) hard *= .2; // взять в ответ — долго думать не о чем
     const rest = (450 + (hard ? 250 : 0) + hard * 2600 + Math.random() * 450) * (bot().pace || 1) * (set.tempo === 'fast' ? .45 : 1) - (Date.now() - t); if (rest > 0) await new Promise((r) => setTimeout(r, rest)); return { uci, gift };
   });
   u.catch(() => {}); return u; // движок может отказать, пока фигура ещё идёт: разберётся answer
@@ -446,7 +451,8 @@ function drawSet() {
   seg($('#smash'), set.effects === 'off' ? 'off' : 'on', (v) => { set.effects = v === 'off' ? 'off' : calm ? 'calm' : 'full'; keepSet(); apply(); });
 }
 drawSet();
-function kinoHint() { $('#kinoHint').textContent = calm ? 'На устройстве включено «Уменьшение движения» — кино не показывается.' : set.effects === 'off' ? 'Без разрушения кино не показывается.' : ''; }
+const KINO = $('#kinoHint').textContent; // что значит «Главное» — написано в index.html
+function kinoHint() { $('#kinoHint').textContent = calm ? 'На устройстве включено «Уменьшение движения» — кино не показывается.' : set.effects === 'off' ? 'Без разрушения кино не показывается.' : KINO; }
 kinoHint();
 function apply() {
   hear(); sound.set(); sound.unlock();
