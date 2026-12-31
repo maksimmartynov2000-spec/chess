@@ -123,14 +123,15 @@ export class Review {
   best(x) { const { m } = this.other(x.ply, x.best.uci); return `${(x.ply >> 1) + 1}${m.color === 'w' ? '.' : '…'} ${this.a.san(m)}`; }
   light() { // что подсветить: ход, о ком речь и кто бьёт
     const x = this.focus, l = [], w = x && (this.alt ? null : x.why), last = this.at && !this.alt ? this.mv[this.at - 1] : null; let a = null;
+    const count = (kind, list) => { for (const q of list || []) if (this.maps[this.at][q] && !l.some((m) => m[1] === q && m[0] !== 'last')) l.push([kind, q]); }; // «бьют двое, защищает один»: синим — фигуры того, кто ошибся, красным — против него
     if (this.far) { if (this.far.m) l.push(['last', this.far.m.from], ['last', this.far.m.to]); }
     else if (this.alt) { const u = x.best.uci; l.push(['best', u.slice(0, 2)], ['best', u.slice(2, 4)]); a = ['best', u.slice(0, 2), u.slice(2, 4)]; }
     else {
       const before = w && w.on === 'before' && this.at === x.ply, after = w && w.on !== 'before' && this.at === x.ply + 1 && x.t === 'bad';
       if (last && !before) l.push(['last', last.from], ['last', last.to]);
-      if (before) { for (const q of w.squares || []) l.push(['best', q]); if (w.by && w.from && w.by !== w.from) a = ['best', w.by, w.from]; }
+      if (before) { for (const q of w.squares || []) if (!(w.guards || []).includes(q)) l.push(['best', q]); count('best', w.hits); count('check', w.guards); if (w.by && w.from && w.by !== w.from) a = ['best', w.by, w.from]; }
       if (after && w.kind === 'edge') { const u = x.line && x.line[1]; if (u) a = ['bad', u.slice(0, 2), u.slice(2, 4)]; }
-      else if (after) { for (const q of w.squares || []) if (q !== w.by && this.maps[this.at][q]) l.push(['check', q]); if (w.by && w.from && w.by !== w.from && this.maps[this.at][w.by]) a = ['bad', w.by, w.from]; }
+      else if (after) { for (const q of w.squares || []) if (q !== w.by && this.maps[this.at][q] && !(w.guards || []).includes(q)) l.push(['check', q]); count('check', w.hits); count('best', w.guards); if (w.by && w.from && w.by !== w.from && this.maps[this.at][w.by]) a = ['bad', w.by, w.from]; }
     }
     if (this.going && !this.alt && !this.far) { a = null; l.splice(0, l.length, ...l.filter((m) => m[0] === 'last')); } this.s.setMarks(l); this.arrow(a); // пока статуя идёт, красного ещё нет: сначала ход, потом чем он плох
   }
