@@ -88,7 +88,7 @@ function heap(list, scale, cell) {
     for (const c of cells.values()) for (const b of c.by.values()) { b.i = P.length / 3; P.push(c.s.x + x, c.s.y - low, c.s.z + z); U.push(b.u / b.n, b.v / b.n); Q.push(turn.x, turn.y, turn.z, turn.w); }
     geo.groups.forEach((g, m) => { for (let t = g.start; t < g.start + g.count; t += 3) { const [a, b, c] = [0, 1, 2].map((k) => where[ix[t + k]]); if (a[0] !== b[0] && b[0] !== c[0] && c[0] !== a[0]) I[m].push(a[1].i, b[1].i, c[1].i); } });
   }
-  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); g.setAttribute('bend', new T.Float32BufferAttribute(Q, 4)); g.setAttribute('rim', new T.BufferAttribute(new Float32Array(P.length).fill(9), 3));
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); g.setAttribute('bend', new T.Float32BufferAttribute(Q, 4)); g.setAttribute('rim', new T.BufferAttribute(Float32Array.from(P, (_, i) => i % 3 === 1 ? 19 : 10), 3));
   g.setIndex([...I[0], ...I[1]]); g.addGroup(0, I[0].length, 0); g.addGroup(I[0].length, I[1].length, 1); g.computeVertexNormals(); return g;
 }
 const wrap = (x) => Math.atan2(Math.sin(x), Math.cos(x));
