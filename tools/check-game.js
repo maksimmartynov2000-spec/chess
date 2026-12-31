@@ -236,6 +236,23 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       await play('пешка', 'e4d5'); await play('ферзь', 'd8d5'); await go('b1c3'); await go('a7a6'); await play('конь', 'c3d5'); await go('c7c6'); await play('конь ещё раз', 'd5e7'); await play('слон', 'f8e7');
       await go('d1h5'); await go('a6a5'); await play('ферзь вдаль', 'h5f7'); await play('король', 'e8f7'); await h.same('статуи на местах');
     }],
+    ['прыжок рыцаря: прервать и быстрый режим', { moves: 'e2e4 d7d5 b1c3 a7a6'.split(' '), set: { spin: 'off', kino: 'off' } }, async (h) => {
+      // ход прервали в полёте, на ударе и сразу после него: конь на своей клетке, стоит прямо, рука опущена
+      for (const [name, when] of [['в полёте', 's.leapT > .5'], ['на ударе', 's.hitT > 0'], ['сразу после удара', 's.hitT > .25']]) {
+        const r = await h.p.evaluate(async (when) => {
+          const s = __app.stage, p = s.pieces.get('c3'), K = p.K, sh = s.shatter.bind(s), ready = new Function('s', 'return ' + when), was = Object.fromEntries([...s.pieces].map(([q, x]) => [q, x.id])); let out = null; s.still = false; s.leapT = s.hitT = 0;
+          s.shatter = (...a) => { s.hitT = 1e-6; return sh(...a); }; __app.go('c3d5');
+          for (let i = 0; i < 400 && !out; i++) {
+            s.step(1 / 60); if (s.hitT) s.hitT += 1 / 60; else if (p.g.position.y > .3) s.leapT += 1 / 60; await new Promise((q) => setTimeout(q));
+            if (ready(s)) { const y = p.g.position.y; document.querySelector('#undo').click(); for (let k = 0; k < 200 && !(__app.idle && !s.moving); k++) { s.step(1 / 30); await new Promise((q) => setTimeout(q)); } const n = s.pieces.get('c3'); out = [+y.toFixed(2), !!n && n.mesh.geometry === K.body && n.turn === 0 && Math.hypot(n.g.position.x + 1.5, n.g.position.y, n.g.position.z - 1.5) < 1e-6, s.pieces.size]; }
+          }
+          s.shatter = sh; return out;
+        }, when);
+        h.ok(r && r[1] && r[2] === 32, `отменили ход ${name} (высота ${r && r[0]}) — рыцарь на месте, жертва цела`); await h.same('статуи на местах');
+      }
+      const r = await h.p.evaluate(async () => { const s = __app.stage; s.still = false; document.querySelector('#openSet').click(); document.querySelector('[data-v="fast"]').click(); document.querySelector('#dlgSet').close(); let done = false, t = 0; __app.go('c3d5').then(() => { done = true; }); await new Promise((q) => setTimeout(q)); for (; t < 20 && !(done && __app.idle); t += 1 / 30) { s.step(1 / 30); await new Promise((q) => setTimeout(q)); } return +t.toFixed(2); });
+      h.ok(r > .3 && r < 2.2, `быстрый режим: взятие за ${r} с`); await h.same('статуи на местах');
+    }],
     ['чёткий кадр в покое', { moves: ['e2e4'], d: 3 }, async (h) => {
       const at = (sharp) => h.p.waitForFunction((k) => __app.stage.sharp === k && (!k || !__app.stage.raf), sharp, { timeout: 20000 }).then(() => h.p.evaluate(() => __app.stage.canvas.width), () => 0);
       await h.p.evaluate(() => { __app.stage.manual = false; __app.stage.wake(); }); h.ok(await at(true) === 1179, 'сцена замерла — рисует в полной плотности экрана и больше не тратит заряд');
