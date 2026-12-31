@@ -56,7 +56,7 @@ export class Review {
   done(r) { this.res = r; const first = !this.focus; this.found(r.mistakes); if (r.good) this.items.push({ ...r.good, t: 'good' }); if (first && !this.moved && !this.items.some((x) => x.t === 'bad') && r.good) this.focus = null; this.draw(); }
 
   // ---------- доска ----------
-  stand(n) { this.run++; this.going = false; this.at = n; this.s.effects = this.fx; this.s.tempo = this.beat; this.s.setPosition(this.maps[n], true); }
+  stand(n) { this.run++; this.going = false; this.far = null; this.at = n; this.s.effects = this.fx; this.s.tempo = this.beat; this.s.setPosition(this.maps[n], true); }
   // Ход на доске: статуя просто идёт, взятая уходит в пол — без боя, иначе листать долго
   async walk(m) {
     this.going = true; this.light(); const g = ++this.run, r = m.to[1], cap = m.captured ? (m.isEnPassant() ? m.to[0] + m.from[1] : m.to) : null, rook = m.isKingsideCastle() ? ['h' + r, 'f' + r] : m.isQueensideCastle() ? ['a' + r, 'd' + r] : null;
@@ -65,22 +65,34 @@ export class Review {
     this.going = false; this.s.effects = this.fx; this.s.tempo = this.beat; return true;
   }
   step(n, go) { // листает сам: go — вперёд на один ход, статуя идёт
-    if (n < 0 || n > this.n) return; this.moved = true; const near = go && !this.alt && n === this.at + 1 && !this.a.still; this.alt = false;
+    if (n < 0 || n > this.n) return; this.moved = true; if ((this.alt || this.far) && this.focus && n === this.at - 1) { this.back(); return; }
+    const near = go && !this.alt && !this.far && n === this.at + 1 && !this.a.still; this.alt = false;
     if (near) { if (this.s.moving) this.stand(this.at); this.at = n; this.walk(this.mv[n - 1]).then((ok) => { if (ok) this.draw(); }); } else this.stand(n);
     this.focus = this.items.find((x) => x.ply + 1 === n) || null; if (this.focus) this.seen.add(this.focus.ply); this.draw();
   }
   // Показать ошибку: доска до неё, потом сам ход — видно, что поменялось. «Не взяли» и «упустили» смотрим на доске до хода
   async show(x) {
-    this.focus = x; this.seen.add(x.ply); this.alt = false; const before = x.t === 'bad' && x.why.on === 'before'; this.stand(before ? x.ply : x.ply + (this.a.still ? 1 : 0)); this.draw(); if (before || this.a.still) return;
+    this.focus = x; this.shown = ''; this.seen.add(x.ply); this.alt = false; const before = x.t === 'bad' && x.why.on === 'before'; this.stand(before ? x.ply : x.ply + (this.a.still ? 1 : 0)); this.draw(); if (before || this.a.still) return;
     const g = this.run; await this.s.wait(.45 * this.beat); if (g !== this.run || !this.on) return; this.at = x.ply + 1; this.draw(); if (await this.walk(this.mv[x.ply])) this.draw();
   }
+  back() { const x = this.focus; this.alt = false; this.stand(x.why.on === 'before' ? x.ply : x.ply + 1); this.draw(); }
   async better() { // лучший ход вместо сделанного
-    const x = this.focus; this.alt = true; this.stand(x.ply); this.draw(); const c = new Chess(); for (const m of this.o.moves.slice(0, x.ply)) c.move({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] });
-    const u = x.best.uci, m = c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); if (this.a.still) { this.s.setPosition(mapOf(c), true); return; }
+    const x = this.focus; this.alt = true; this.shown = ''; this.stand(x.ply); this.draw(); const { c, m } = this.other(x.ply, x.best.uci); if (this.a.still) { this.s.setPosition(mapOf(c), true); return; }
     const g = this.run; await this.s.wait(.3 * this.beat); if (g === this.run && this.on && await this.walk(m)) this.light();
   }
+  line() { const x = this.focus; if (!x || x.t !== 'bad') return null; const l = this.alt ? x.best.line : x.why.kind === 'edge' ? x.line : null, n = Math.min(l ? l.length : 0, this.alt ? x.best.show ?? 4 : x.why.show ?? 4); return n > 1 ? l.slice(0, n) : null; } // что показать кнопкой «Что дальше»: у доказанной причины и так всё видно
+  told() { return this.shown === (this.alt ? 'best' : 'bad') + this.focus.ply; }
+  async ahead() { // статуи сами проходят вариант, потом доска возвращается
+    const x = this.focus, alt = this.alt, l = this.line(), c = new Chess(); this.shown = (alt ? 'best' : 'bad') + x.ply; for (const m of this.o.moves.slice(0, x.ply)) c.move({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] });
+    c.move({ from: l[0].slice(0, 2), to: l[0].slice(2, 4), promotion: l[0][4] }); this.run++; this.going = false; this.far = { ply: x.ply + 1, map: mapOf(c), m: null }; this.s.setPosition(this.far.map, true); this.draw(); let g = this.run;
+    for (let i = 1; i < l.length; i++) {
+      const u = l[i], m = c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }), map = mapOf(c); await this.s.wait((this.a.still ? .9 : i > 1 ? .35 : .15) * this.beat); if (g !== this.run || !this.on) return;
+      this.far = { ply: x.ply + i, map, m }; this.draw(); if (this.a.still) this.s.setPosition(map, true); else { if (!await this.walk(m)) return; g = this.run; } this.light();
+    }
+    await this.s.wait(1.6 * this.beat); if (g !== this.run || !this.on) return; this.far = null; this.run++; if (alt) { const { c: k } = this.other(x.ply, x.best.uci); this.s.setPosition(mapOf(k), true); } else { this.at = x.ply + 1; this.s.setPosition(this.maps[this.at], true); } this.draw();
+  }
   next() { const now = this.focus ? this.focus.ply : this.at - 1, l = this.items.filter((x) => x !== this.focus && !this.seen.has(x.ply)); return l.find((x) => x.ply > now) || l[0] || null; } // что ещё не смотрели: сначала дальше по партии, потом пропущенное
-  first() { const x = this.focus; if (x && x.t === 'bad') { if (this.alt) this.show(x); else this.better(); } else { const n = this.next() || this.items[0]; if (n) this.show(n); else this.close(); } }
+  first() { const x = this.focus; if (x && x.t === 'bad') { if (!this.far && !this.told() && this.line()) this.ahead(); else if (this.alt) this.show(x); else this.better(); } else { const n = this.next() || this.items[0]; if (n) this.show(n); else this.close(); } }
   second() { const n = this.next(); if (n) this.show(n); else this.close(); }
 
   // ---------- карточка ----------
@@ -91,25 +103,28 @@ export class Review {
     let h = this.at ? this.label(this.at - 1) : 'Начало партии', side_ = '', t = '', A = '', B = '';
     if (x && x.t === 'bad') {
       const i = bad.indexOf(x) + 1; h = `Ошибка${side(x.side, o.mode)}${busy || bad.length < 2 ? '' : ` ${i} из ${bad.length}`}`; side_ = this.label(x.ply); t = `${x.why.text}.`;
-      if (this.res && this.res.turning && this.res.turning.ply === x.ply) t += ' Этот ход решил партию.';
-      if (this.alt) { h = 'Лучше так'; side_ = this.best(x); t = x.best.why ? `${x.best.why.text}.` : 'Этот ход сохранял шансы.'; }
-      A = this.alt ? 'Как было' : 'Лучший ход'; B = next ? (next.t === 'good' ? 'Сильный ход' : 'Следующая') : busy ? '' : 'Готово';
+      if (this.res && this.res.turning && this.res.turning.ply === x.ply && !/^mate/.test(x.why.kind) && t.length < 88) t += ' Это решило партию.'; // про мат и так ясно; карточка — до трёх строк
+      if (this.alt) { h = 'Лучше так'; side_ = this.best(x); t = x.best.why ? `${x.best.why.text}.` : x.before >= 60 ? 'Перевес оставался у вас.' : x.before > 40 ? 'Силы были равны.' : 'Так было бы легче держаться.'; if (o.mode === 'friend' && !x.best.why && x.before >= 60) t = `Перевес оставался у ${x.side === 'w' ? 'белых' : 'чёрных'}.`; }
+      if (this.far) { h = 'Что было бы дальше'; side_ = this.far.m ? `${(this.far.ply >> 1) + 1}${this.far.m.color === 'w' ? '.' : '…'} ${this.a.san(this.far.m)}` : side_; }
+      A = !this.far && !this.told() && this.line() ? 'Что дальше' : this.alt ? 'Как было' : 'Лучший ход'; B = next ? (next.t === 'good' ? 'Сильный ход' : 'Следующая') : busy ? '' : 'Готово';
     } else if (x) { h = 'Сильный ход'; side_ = this.label(x.ply); t = `${x.text}.`; B = next ? 'Следующая' : 'Готово'; }
     else if (busy) t = 'Смотрю партию. Ходы пока можно листать.';
     else if (o.won === null) { t = 'Разобрать ошибки можно, когда партия закончится.'; B = 'Вернуться к партии'; }
     else if (this.fail) { t = 'Разобрать не получилось. Закройте и попробуйте ещё раз.'; B = 'Готово'; }
     else if (!bad.length) { const u = this.res.turning; if (this.at === this.n) { h = 'Крупных ошибок нет'; t = (o.mode === 'friend' ? 'Обе стороны играли ровно.' : 'Вы ни разу не отдали большой перевес.') + (u && u.side !== o.me && o.mode !== 'friend' ? ` Партию решила ошибка соперника: ${this.label(u.ply)}.` : ''); } if (this.items.length) A = 'Сильный ход'; B = 'Готово'; }
     else { A = next ? (next.t === 'good' ? 'Сильный ход' : next.ply >= this.at ? 'Следующая ошибка' : 'К ошибке') : 'К первой ошибке'; }
-    $('#revHead').textContent = h; $('#revSide').textContent = side_; $('#revText').textContent = t.replace(/([.!?…])\.$/, '$1'); $('#revHead').className = x && x.t === 'bad' && !this.alt ? 'bad' : '';
+    $('#revHead').textContent = h; $('#revSide').textContent = side_; $('#revText').textContent = t.replace(/([.!?…])\.$/, '$1'); $('#revHead').className = x && x.t === 'bad' && !this.alt && !this.far ? 'bad' : '';
     for (const [id, v] of [['#revA', A], ['#revB', B]]) { $(id).textContent = v; $(id).classList.toggle('hid', !v); } $('#revLoad').classList.toggle('hid', !busy || !!(A && B)); this.bar();
-    $('#revB').classList.toggle('sec', !!A); const r = $('#revAt'); r.value = this.at; r.setAttribute('aria-valuetext', this.at ? this.label(this.at - 1) : 'начало'); $('#revPrev').disabled = !this.at; $('#revNext').disabled = this.at === this.n;
+    $('#revB').classList.toggle('sec', !!A); const r = $('#revAt'); r.value = this.at; r.setAttribute('aria-valuetext', this.at ? this.label(this.at - 1) : 'начало'); $('#revPrev').disabled = !this.at && !this.alt && !this.far; $('#revNext').disabled = this.at === this.n;
     $('#revTicks').innerHTML = this.items.map((q) => `<i class="${q.t}${q === x ? ' on' : ''}" style="left:${(q.ply + 1) / this.n * 100}%"></i>`).join('');
     this.light();
   }
-  best(x) { const c = new Chess(); for (const m of this.o.moves.slice(0, x.ply)) c.move({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] }); const u = x.best.uci, m = c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); return `${(x.ply >> 1) + 1}${m.color === 'w' ? '.' : '…'} ${this.a.san(m)}`; }
+  other(ply, u) { const c = new Chess(); for (const m of [...this.o.moves.slice(0, ply), u]) c.move({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] }); return { c, m: c.history({ verbose: true }).at(-1) }; } // ход, которого в партии не было
+  best(x) { const { m } = this.other(x.ply, x.best.uci); return `${(x.ply >> 1) + 1}${m.color === 'w' ? '.' : '…'} ${this.a.san(m)}`; }
   light() { // что подсветить: ход, о ком речь и кто бьёт
     const x = this.focus, l = [], w = x && (this.alt ? null : x.why), last = this.at && !this.alt ? this.mv[this.at - 1] : null; let a = null;
-    if (this.alt) { const u = x.best.uci; l.push(['best', u.slice(0, 2)], ['best', u.slice(2, 4)]); a = ['best', u.slice(0, 2), u.slice(2, 4)]; }
+    if (this.far) { if (this.far.m) l.push(['last', this.far.m.from], ['last', this.far.m.to]); }
+    else if (this.alt) { const u = x.best.uci; l.push(['best', u.slice(0, 2)], ['best', u.slice(2, 4)]); a = ['best', u.slice(0, 2), u.slice(2, 4)]; }
     else {
       const before = w && w.on === 'before' && this.at === x.ply, after = w && w.on !== 'before' && this.at === x.ply + 1 && x.t === 'bad';
       if (last && !before) l.push(['last', last.from], ['last', last.to]);
@@ -117,7 +132,7 @@ export class Review {
       if (after && w.kind === 'edge') { const u = x.line && x.line[1]; if (u) a = ['bad', u.slice(0, 2), u.slice(2, 4)]; }
       else if (after) { for (const q of w.squares || []) if (q !== w.by && this.maps[this.at][q]) l.push(['check', q]); if (w.by && w.from && w.by !== w.from && this.maps[this.at][w.by]) a = ['bad', w.by, w.from]; }
     }
-    if (this.going && !this.alt) { a = null; l.splice(0, l.length, ...l.filter((m) => m[0] === 'last')); } this.s.setMarks(l); this.arrow(a); // пока статуя идёт, красного ещё нет: сначала ход, потом чем он плох
+    if (this.going && !this.alt && !this.far) { a = null; l.splice(0, l.length, ...l.filter((m) => m[0] === 'last')); } this.s.setMarks(l); this.arrow(a); // пока статуя идёт, красного ещё нет: сначала ход, потом чем он плох
   }
   arrow(a) {
     for (const m of [...this.arrows.children]) { this.arrows.remove(m); m.geometry.dispose(); } this.arrows.visible = !!a; if (!a) { this.s.wake(); return; }
