@@ -2,8 +2,8 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2026-12-31·187641f8">
-<meta name="app-version" content="14">
+<meta name="app-build" content="2026-12-31·68cc9abf">
+<meta name="app-version" content="15">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070d1c">
@@ -100,6 +100,7 @@
   .ribbon { position: relative; display: inline-block; background: var(--ribbon); color: var(--gold2); font-family: var(--serif); letter-spacing: .06em; text-transform: uppercase; padding: 12px 34px; clip-path: polygon(0 0, 100% 0, calc(100% - 16px) 50%, 100% 100%, 0 100%, 16px 50%); }
   .ribbon::before { content: ""; position: absolute; inset: 3px 0; border-top: 2px solid var(--gold); border-bottom: 2px solid var(--gold); }
   #call { position: fixed; z-index: 3; left: 50%; top: 27%; transform: translate(-50%, -50%) scale(.9); font-size: 27px; opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; white-space: nowrap; }
+  .kino #call { top: 84%; }
   #call.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 
   #splash { position: fixed; inset: 0; z-index: 10; background: radial-gradient(ellipse at 50% 38%, #16234a, #070d1c 62%); display: grid; place-items: center; transition: opacity .7s; }
@@ -199,7 +200,7 @@
   <h3>Разрушение</h3>
   <div class="seg" data-set="effects"><button type="button" data-v="full">Полное</button><button type="button" data-v="fast">Быстрое</button><button type="button" data-v="off">Без него</button></div>
   <h3>Кино во время хода</h3>
-  <div class="seg" data-set="kino"><button type="button" data-v="all">Всегда</button><button type="button" data-v="hits">Взятия</button><button type="button" data-v="off">Нет</button></div>
+  <div class="seg" data-set="kino"><button type="button" data-v="all">Всегда</button><button type="button" data-v="hits">Главное</button><button type="button" data-v="off">Нет</button></div>
   <p class="hint" id="kinoHint"></p>
   <h3>Звук</h3>
   <div class="seg" data-set="sound"><button type="button" data-v="on">Включён</button><button type="button" data-v="off">Выключен</button></div>

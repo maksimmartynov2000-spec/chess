@@ -134,6 +134,13 @@ function askPromo(c) {
   });
 }
 
+// Кто сейчас под шахом: k — клетка короля, by — кто нападает (лучше тот, кто только что пошёл), say — объявить, один раз: в кино — на лице короля, без него — после хода
+function danger() {
+  if (!chess.isCheck()) return null;
+  const k = chess.board().flat().find((p) => p && p.type === 'k' && p.color === chess.turn()).square, by = chess.attackers(k, other(chess.turn())), last = game.moves.at(-1).slice(2, 4); let told = false;
+  return { k, by: by.includes(last) ? last : by[0], mate: chess.isCheckmate(), say: () => { if (!told) { told = true; call('Шах'); sound.play('check'); } } };
+}
+
 // Сделать ход: правила и сохранение — сразу, картинка догоняет
 async function go(uci) {
   const g = gen, m = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
@@ -141,13 +148,13 @@ async function go(uci) {
   playing = true; render();
   const cap = m.captured ? (m.isEnPassant() ? m.to[0] + m.from[1] : m.to) : null, r = m.to[1];
   const rook = m.isKingsideCastle() ? ['h' + r, 'f' + r] : m.isQueensideCastle() ? ['a' + r, 'd' + r] : null;
-  const next = nextBot(); // соперник думает, пока фигура идёт
-  if (stage) { stage.hurry = false; await stage.play({ from: m.from, to: m.to, capture: cap, promo: m.promotion || null, rook }); stage.hurry = false; }
+  const next = nextBot(), c = danger(); // соперник думает, пока фигура идёт
+  if (stage) { stage.hurry = false; await stage.play({ from: m.from, to: m.to, capture: cap, promo: m.promotion || null, rook, check: c }); stage.hurry = false; }
   if (g !== gen) return;
   playing = false;
   const byBot = game.mode === 'bot' && m.color !== game.me;
   if (over()) { if (next) next.catch(() => {}); finish(); return; }
-  if (chess.isCheck()) { call('Шах'); sound.play('check'); if (byBot) say('check', .5); } else if (m.captured) say(byBot ? 'take' : 'lose', .4);
+  if (c) { c.say(); if (byBot) say('check', .5); } else if (m.captured) say(byBot ? 'take' : 'lose', .4);
   render();
   if (game.mode === 'friend' && set.spin === 'on' && stage) stage.look({ az: seat(chess.turn() === 'w'), zoom: eye ? eye.zoom : 1, sec: .9 });
   if (next) answer(next, g);
@@ -200,7 +207,7 @@ async function finish() {
     const s = store.get('score', {}), k = s[game.bot] || [0, 0, 0]; k[r.win === null ? 1 : r.win === game.me ? 0 : 2]++; s[game.bot] = k; store.set('score', s); game.counted = true; save();
   }
   render(); call(chess.isCheckmate() ? 'Мат' : r.win ? 'Партия окончена' : 'Ничья', 1900); sound.play('end');
-  if (stage && r.win) { const k = chess.board().flat().find((p) => p && p.type === 'k' && p.color !== r.win); if (k) await stage.fall(k.square); } else await new Promise((q) => setTimeout(q, 900));
+  if (stage && r.win) { const k = chess.board().flat().find((p) => p && p.type === 'k' && p.color !== r.win); if (k) await stage.fall(k.square, chess.isCheckmate() ? danger().by : null); } else await new Promise((q) => setTimeout(q, 900));
   await figs.shut; if (g === gen) showEnd();
 }
 function showEnd() {
@@ -254,7 +261,7 @@ $('#openSet').onclick = () => {
 };
 $('#openAbout').onclick = () => { $('#dlgSet').close(); open_('#dlgAbout'); };
 document.querySelectorAll('[data-set]').forEach((b) => seg(b, set[b.dataset.set], (v) => { set[b.dataset.set] = v; store.set('settings', set); apply(); }));
-function kinoHint() { $('#kinoHint').textContent = calm ? 'На устройстве включено «Уменьшение движения» — кино не показывается.' : set.effects === 'off' ? 'Без разрушения кино не показывается.' : 'Камера опускается к доске и показывает ход вблизи. Коснитесь экрана, чтобы пропустить.'; }
+function kinoHint() { $('#kinoHint').textContent = calm ? 'На устройстве включено «Уменьшение движения» — кино не показывается.' : set.effects === 'off' ? 'Без разрушения кино не показывается.' : 'Камера опускается к доске и показывает ход вблизи. «Главное» — взятия, шах, превращение и мат. Коснитесь экрана, чтобы пропустить.'; }
 kinoHint();
 function apply() {
   sound.on = set.sound === 'on'; if (sound.on) sound.unlock(); else sound.sleep();
@@ -316,7 +323,7 @@ async function begin() {
   try {
     s = new Stage($('#hall')); s.effects = set.effects; s.kino = set.kino; s.eco = set.eco === 'on';
     s.sound = (w, k, a, v) => sound.play(w, k, a, v); s.onPick = onPick; s.still = calm;
-    s.onFilm = (k) => { for (const q of ['#top', '#bottom', '#shade']) { const e = $(q).style, o = Math.max(0, 1 - 1.8 * k); e.opacity = o; e.visibility = o ? '' : 'hidden'; } }; // на время показа экран чистый
+    s.onFilm = (k) => { document.body.classList.toggle('kino', k > .5); for (const q of ['#top', '#bottom', '#shade']) { const e = $(q).style, o = Math.max(0, 1 - 1.8 * k); e.opacity = o; e.visibility = o ? '' : 'hidden'; } }; // на время показа экран чистый
     await s.load((k) => { $('#load i').style.transform = `scaleX(${k})`; });
   } catch (e) {
     console.error(e); $('.intro').style.visibility = ''; $('#oops').textContent = navigator.onLine === false ? 'Нет интернета, а приложение ещё не скачалось целиком. Откройте его с интернетом один раз.' : 'Зал не открылся. Закройте приложение и откройте снова. Партия сохранена.';
