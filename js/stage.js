@@ -148,8 +148,9 @@ export class Stage {
     };
     for (const k of ['dot', 'hit']) { const m = this.markKind[k]; this.markKind[k + '2'] = { geo: m.geo, mat: m.mat.clone() }; this.markKind[k + '2'].mat.opacity = .42; } // ход соперника: куда пойдёт моя фигура — бледнее
     this.markKind.best = mk((x, n) => { x.strokeStyle = 'rgba(150,235,255,.95)'; x.shadowColor = 'rgba(90,200,255,1)'; x.shadowBlur = 12; x.lineWidth = 7; x.strokeRect(12, 12, n - 24, n - 24); x.fillStyle = 'rgba(90,190,255,.20)'; x.fillRect(12, 12, n - 24, n - 24); }, 1); // подсказка: холодный свет, с ходом не спутать
+    this.markKind.alarm = mk((x, n) => { ringOf('rgba(255,46,24,1)', .40, .485, 12)(x, n); }, 1); // шах: кольцо шире жетона, видно и сверху
     const aim = mk((x, n) => { x.fillStyle = 'rgba(255,205,110,.34)'; x.fillRect(5, 5, n - 10, n - 10); x.strokeStyle = 'rgba(255,226,150,1)'; x.shadowColor = 'rgba(255,190,80,1)'; x.shadowBlur = 8; x.lineWidth = 8; x.strokeRect(9, 9, n - 18, n - 18); }, 1);
-    this.aim = new T.Mesh(aim.geo, aim.mat); this.aim.renderOrder = 6; this.aim.visible = false; this.scene.add(this.aim); // клетка, куда встанет фигура под пальцем
+    this.aim = new T.Mesh(aim.geo, aim.mat); this.aim.renderOrder = 6; this.aim.visible = false; this.scene.add(this.aim); const halo = mk((x, n) => { ringOf('rgba(255,222,150,.95)', .435, .465, 9)(x, n); }, 1); this.halo = new T.Mesh(halo.geo, halo.mat); this.halo.scale.setScalar(2.3); this.halo.position.y = .004; this.halo.renderOrder = 6; this.halo.visible = false; this.aim.add(this.halo); // клетка, куда встанет фигура под пальцем
     this.marks = new T.Group(); this.scene.add(this.marks);
     // тёмное пятно под каждым постаментом
     this.blobs = new T.InstancedMesh(new T.PlaneGeometry(1.16, 1.16).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: canvasTex(64, (x, n) => { const g = x.createRadialGradient(n / 2, n / 2, n * .22, n / 2, n / 2, n * .5); g.addColorStop(0, 'rgba(0,2,8,.85)'); g.addColorStop(.4, 'rgba(0,2,8,.45)'); g.addColorStop(1, 'rgba(0,2,8,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); }), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 120);
@@ -158,7 +159,7 @@ export class Stage {
 
   setMarks(list) { // [[вид, клетка], …]
     this.marks.clear(); this.marked = list;
-    const o = { last: 1, check: 2, sel: 3, dot: 4, hit: 4, dot2: 4, hit2: 4, best: 5 };
+    const o = { last: 1, check: 2, alarm: 5, sel: 3, dot: 4, hit: 4, dot2: 4, hit2: 4, best: 5 };
     for (const [kind, sq] of list) {
       const k = this.markKind[kind], m = new T.Mesh(k.geo, k.mat); m.position.copy(at(sq)); m.position.y = .004; m.renderOrder = o[kind]; this.marks.add(m);
     }
@@ -178,7 +179,7 @@ export class Stage {
       const map = new T.CanvasTexture(c); map.colorSpace = T.SRGBColorSpace; map.anisotropy = 4;
       this.nums = new T.Mesh(g, new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false, fog: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })); this.nums.renderOrder = 1; this.scene.add(this.nums);
     }
-    const t = this.tall > .5; if (t !== this.numsIn) { this.numsIn = t; this.hall.numbers(!t); }
+    const t = this.tall > .5; if (t !== this.numsIn || white !== this.numsFor) { this.numsIn = t; this.numsFor = white; this.hall.numbers(!t, white); }
     this.nums.visible = on; this.nums.geometry.setDrawRange(white ? 0 : 48, 48);
   }
 
@@ -365,18 +366,18 @@ export class Stage {
   }
 
   // ---------- фигура в руке ----------
-  // Повели от своей фигуры — она поднимается и идёт за пальцем; клетка, куда она встанет, светится чуть выше пальца, чтобы её было видно
+  // Повели от своей фигуры — она поднимается и идёт за пальцем. Клетка — та, что под пальцем; сама фигура держится чуть выше, а вокруг клетки кольцо шире пальца: видно и что несёшь, и куда
   lift(sq, touch) {
     const p = this.pieces.get(sq); if (!p || this.film || p.busy) return null; p.tok = {}; // начатое движение этой фигуры больше не в счёт
-    this.held = { p, sq, up: touch ? 38 : 0, k: 0, to: null, at: p.g.position.clone(), v: new V3() }; p.air = false; this.onLift(sq); this.emit('lift', p); this.wake(); return this.held;
+    this.held = { p, sq, up: touch ? 34 : 0, k: 0, to: null, at: p.g.position.clone(), see: p.g.position.clone(), v: new V3() }; p.air = false; this.halo.visible = !!touch; this.onLift(sq); this.emit('lift', p); this.wake(); return this.held;
   }
-  carry(x, y) { // точка пола под пальцем (на телефоне — чуть выше него) и клетка, которую из неё выберет игра
+  carry(x, y) { // at — точка пола под пальцем, по ней игра выбирает клетку; see — где держится фигура: на телефоне чуть выше пальца
     const h = this.held; if (!h) return; this.camera.updateMatrixWorld(); h.x = x; h.y = y;
-    const ray = new T.Raycaster(); ray.setFromCamera(new T.Vector2(x / this.w * 2 - 1, 1 - (y - h.up * h.k) / this.h * 2), this.camera); const c = ray.ray.intersectPlane(new T.Plane(UP, 0), new V3()); if (!c) return;
-    h.at.set(clamp(c.x, -4.6, 4.6), 0, clamp(c.z, -4.6, 4.6)); const to = this.onCarry(h.sq, h.at); if (to !== h.to) { h.to = to; this.aim.visible = !!to; if (to) { this.aim.position.copy(at(to)).setY(.005); this.onOver(to); } } this.wake();
+    const ray = new T.Raycaster(), floor = (dy, to) => { ray.setFromCamera(new T.Vector2(x / this.w * 2 - 1, 1 - (y - dy) / this.h * 2), this.camera); const c = ray.ray.intersectPlane(new T.Plane(UP, 0), new V3()); if (c) to.set(clamp(c.x, -4.6, 4.6), 0, clamp(c.z, -4.6, 4.6)); return !!c; }; if (!floor(0, h.at)) return; floor(h.up * h.k, h.see);
+    const to = this.onCarry(h.sq, h.at); if (to !== h.to) { h.to = to; this.aim.visible = !!to; if (to) { this.aim.position.copy(at(to)).setY(.005); this.onOver(to); } } this.wake();
   }
   sway(dt) { // тяжёлая: догоняет палец не мгновенно и чуть отклоняется назад
-    const h = this.held, g = h.p.g, was = g.position.clone(); h.k = Math.min(1, h.k + dt * 7); if (h.k < 1) this.carry(h.x, h.y); const k = 1 - Math.exp(-dt * 20), aim = h.to ? at(h.to).lerp(h.at, .45) : h.at;
+    const h = this.held, g = h.p.g, was = g.position.clone(); h.k = Math.min(1, h.k + dt * 7); if (h.k < 1) this.carry(h.x, h.y); const k = 1 - Math.exp(-dt * 20), aim = h.see;
     g.position.x = lerp(g.position.x, aim.x, k); g.position.z = lerp(g.position.z, aim.z, k); g.position.y = LIFT * ease(h.k);
     h.v.lerp(g.position.clone().sub(was).setY(0).divideScalar(Math.max(dt, .001)), .25); const s = Math.min(h.v.length() * .035, .22); QA.setFromAxisAngle(UP, h.p.face + h.p.turn); if (s > .002) { QB.setFromAxisAngle(AX.set(-h.v.z, 0, h.v.x).normalize(), s); g.quaternion.copy(QB).multiply(QA); } else g.quaternion.copy(QA);
     this.shadows = true;
@@ -845,6 +846,7 @@ export class Stage {
     const E = g.clone().addScaledVector(d, r), ax = new V3(d.z, 0, -d.x), pose = (a) => { const o = a < 0 ? g.clone().addScaledVector(d, -r) : E; q.setFromAxisAngle(ax, a); p.g.position.copy(v.copy(g).sub(o).applyQuaternion(q).add(o)); p.g.quaternion.copy(q).multiply(face); };
     this.emit('tip', p); let fell = 0;
     await this.tween(.55, (t) => { pose(-.05 * Math.sin(t * Math.PI) + Math.sin(t * 38) * .008 * t); if (p.life && t - fell > .1) { fell = t; this.shed(p, 8, 1); } });
+    if (film.look) { const lat = Math.abs(Math.sin(film.look.az - Math.atan2(d.x, d.z))), top = H * 1.1 + r; film.move(g.clone().addScaledVector(d, top * .5).setY(H * .28), Math.max(H * .62, (top * .5 * lat + .42) / film.asp), .75); } // камера ведёт падение: корона остаётся в кадре и на узком экране
     await this.tween(.8, (t) => pose(1.44 * t ** 2.7));
     if (this.pieces.get(p.sq) === p) this.pieces.delete(p.sq);
     this.shatter(p, d.clone(), g.clone().addScaledVector(d, H * .8).setY(.2), 1.1); this.emit('land', p); this.emit('doom', p); this.shake = Math.max(this.shake, .1); for (const s of [.35, .75, 1.1]) this.puff(g.clone().addScaledVector(d, H * s * .8), .34, .8, 4, .9);
