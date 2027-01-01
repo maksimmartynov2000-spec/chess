@@ -3,15 +3,15 @@
 // Запуск: node tools/check-game.js
 const { chromium } = require('playwright');
 const http = require('http'), fs = require('fs'), path = require('path');
-const ROOT = path.resolve(__dirname, '..'), WORK = path.join(ROOT, '.work');
+const ROOT = path.resolve(__dirname, '..'), WORK = path.join(ROOT, '.work'), VER = +/name="app-version" content="(\d+)"/.exec(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'))[1];
 const TYPES = { js: 'text/javascript', html: 'text/html; charset=utf-8', wasm: 'application/wasm', webp: 'image/webp', png: 'image/png', txt: 'text/plain; charset=utf-8' };
-const server = http.createServer((q, s) => {
+const give = (q, s) => {
   const f = path.join(ROOT, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html'));
   if (!f.startsWith(ROOT) || !fs.existsSync(f)) { s.writeHead(404); s.end(); return; }
   s.writeHead(200, { 'Content-Type': TYPES[f.split('.').pop()] || 'application/octet-stream', 'Cache-Control': 'no-store' }); fs.createReadStream(f).pipe(s);
-});
+}, server = http.createServer(give);
 let fails = 0; const out = [];
-const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-precise-memory-info', '--js-flags=--expose-gc'];
 
 (async () => {
   fs.mkdirSync(WORK, { recursive: true });
@@ -21,11 +21,11 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
   // Отдельная вкладка на каждый случай: moves — партия, с которой начинаем
   async function scene(title, o, fn) {
     const log = []; const ok = (c, t) => { if (process.env.LIVE) console.log(c ? '  ✓' : '  ✗', t); log.push((c ? '  ✓ ' : '  ✗ ') + t); if (!c) fails++; };
-    const ctx = await browser.newContext({ viewport: { width: o.w || 393, height: o.h || 852 }, deviceScaleFactor: o.d || +process.env.DPR || 1, hasTouch: true, serviceWorkers: 'block', reducedMotion: o.motion ? 'no-preference' : 'reduce' });
+    let net = null; const ctx = await browser.newContext({ viewport: { width: o.w || 393, height: o.h || 852 }, deviceScaleFactor: o.d || +process.env.DPR || 1, hasTouch: true, serviceWorkers: o.net ? 'allow' : 'block', reducedMotion: o.motion ? 'no-preference' : 'reduce' });
     const p = await ctx.newPage(); p.setDefaultTimeout(40000); const errs = [];
     p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
     try {
-      const data = { settings: { effects: 'full', sound: 'on', eco: 'off', spin: 'on', ...o.set }, ...o.store };
+      const data = { settings: { effects: 'full', sound: 'on', eco: 'off', spin: 'on', ...o.set }, smooth: { v: VER, rung: 0, by: 'probe', ms: 5, bad: 0 }, ...o.store }; // smooth — устройство уже измерено и тянет полную картинку: здесь рисует процессор, и замер выбрал бы самую лёгкую
       if (o.moves && !o.raw) data.game = { v: 1, mode: o.mode || 'friend', bot: o.bot || 'fitil', me: o.me || 'w', moves: o.moves, over: null };
       await p.addInitScript((d) => { if (sessionStorage.getItem('был')) return; sessionStorage.setItem('был', '1'); for (const k in d) localStorage.setItem('app--:' + k, JSON.stringify(d[k])); }, data);
       const boot = async () => {
@@ -42,9 +42,10 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
           };
         });
       };
-      await p.goto(url); await boot(); if (o.moves && !o.motion) await p.evaluate(() => pump());
+      net = o.net ? { down: false, asked: [], site: http.createServer((q, s) => { if (net.down) { net.asked.push(q.url); s.destroy(); } else give(q, s); }) } : null; if (net) await new Promise((r) => net.site.listen(0, '127.0.0.1', r)); // свой сайт, который можно выключить
+      await p.goto(net ? `http://127.0.0.1:${net.site.address().port}/` : url); await boot(); if (o.moves && !o.motion) await p.evaluate(() => pump());
       const h = {
-        p, ok, boot,
+        p, ok, boot, net, ctx,
         pump: () => p.evaluate(() => pump()),
         until: (f) => p.evaluate((s) => pump(new Function('return ' + s)), f),
         tap: async (sq, y = .02) => { const [x, z] = await p.evaluate(([q, y]) => __app.stage.screen(q, y), [sq, y]); await p.touchscreen.tap(x, z); await p.waitForTimeout(40); },
@@ -60,7 +61,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       ok(!errs.length, 'без ошибок ' + errs.join('; '));
     } catch (e) { ok(false, e.message.split('\n')[0]); }
     out.push(title + ':\n' + log.join('\n')); console.log(out[out.length - 1]);
-    await ctx.close();
+    await ctx.close(); if (net) net.site.close();
   }
 
   const only = process.argv[2];
@@ -420,7 +421,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       r = await run('garda'); h.ok(!r.full, 'Гарду знаем по законченной партии'); r = await run('skrip'); h.ok(!r.full, 'Скрипа — по прежнему счёту'); await h.pump(); r = await run('soroka'); h.ok(r.full, 'Сороку видим впервые');
       for (const [w, H] of [[320, 640], [667, 375], [744, 1133]]) { await h.p.setViewportSize({ width: w, height: H }); const o = await h.p.evaluate(() => { const e = document.querySelector('#meet'), bad = []; e.children[0].textContent = 'Королева-мать'; e.children[1].textContent = 'хранительница башни, сила 2000'; for (const [id, k] of Object.entries(__app.words)) for (const t of [...k.start, ...k.again]) { e.children[2].textContent = `«${t}»`; const R = [...e.children].map((x) => x.getBoundingClientRect()); if (R[0].top < innerHeight * .5 || R[2].bottom > innerHeight - 8 || R.some((q) => q.left < 8 || q.right > innerWidth - 8 || q.width > innerWidth)) bad.push(id + ': ' + t); } return bad; }); h.ok(!o.length, `${w}×${H}: имя и любые первые слова помещаются под лицом ` + o.slice(0, 3).join('; ')); } await h.p.setViewportSize({ width: 393, height: 852 });
       await h.p.evaluate(() => { __app.set.kino = __app.stage.kino = 'all'; }); r = await run('soroka'); h.ok(r.full, '«Кино: всегда» — каждый раз'); const tri = await draw('moh'); h.ok(tri > 100 && tri <= 520, `не больше 520 тысяч треугольников вместе с тенями: ${tri}`);
-      for (const [name, on, off] of [['«Кино: нет»', "__app.set.kino = __app.stage.kino = 'off'", "__app.set.kino = __app.stage.kino = 'all'"], ['экономный режим', "__app.set.eco = 'on'; __app.stage.eco = true", "__app.set.eco = 'off'; __app.stage.eco = false"], ['«Уменьшение движения»', '__app.stage.still = true', '__app.stage.still = false']]) { await h.pump(); await h.p.evaluate(on); r = await run('alembik'); h.ok(!r.full && !r.flare && !/kindle/.test(r.heard), name + ' — сразу доска'); await h.pump(); await h.p.evaluate(off); }
+      for (const [name, on, off] of [['«Кино: нет»', "__app.set.kino = __app.stage.kino = 'off'", "__app.set.kino = __app.stage.kino = 'all'"], ['экономный режим', "__app.set.pic = 'lite'; __app.stage.eco = true", "__app.set.pic = 'auto'; __app.stage.eco = false"], ['«Уменьшение движения»', '__app.stage.still = true', '__app.stage.still = false']]) { await h.pump(); await h.p.evaluate(on); r = await run('alembik'); h.ok(!r.full && !r.flare && !/kindle/.test(r.heard), name + ' — сразу доска'); await h.pump(); await h.p.evaluate(off); }
     }],
     ['Рокировки', { moves: 'e2e4 e7e5 g1f3 b8c6 f1c4 d7d6 d2d3 c8g4 c1e3 d8d7 b1c3'.split(' '), set: { spin: 'off' } }, async (h) => {
       await h.p.evaluate(() => { __app.go('e8c8'); }); await h.pump(); h.ok((await h.fen()).startsWith('2kr1bnr/'), 'длинная у чёрных'); await h.same('статуи на местах');
@@ -684,7 +685,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
     }],
     ['Сверху, сдача, настройки', { moves: 'e2e4 e7e5'.split(' '), mode: 'bot', bot: 'garda', w: 744, h: 1133 }, async (h) => {
       await h.menu('#view'); h.ok(await h.until('__app.stage.isTop && __app.stage.badgeOn > .99'), 'вид сверху: медальоны видны'); await h.move('g1', 'f3'); h.ok(await h.until('__app.game.moves.length === 4 && __app.idle'), 'ход касанием сверху'); await h.shot('top');
-      await h.menu('#openSet'); await h.shot('settings'); await h.p.click('#more summary'); await h.p.click('#smash [data-v="off"]'); await h.p.click('[data-set="eco"] [data-v="on"]'); h.ok(await h.p.evaluate(() => __app.stage.effects === 'off' && __app.stage.eco), 'настройки действуют сразу'); await h.p.click('#openAbout'); h.ok(/GPL/.test(await h.text('#dlgAbout')), 'лицензия движка указана'); await h.p.click('#dlgAbout [data-close]');
+      await h.menu('#openSet'); await h.shot('settings'); await h.p.click('#more summary'); await h.p.click('#smash [data-v="off"]'); await h.p.click('[data-set="pic"] [data-v="lite"]'); h.ok(await h.p.evaluate(() => __app.stage.effects === 'off' && __app.stage.eco), 'настройки действуют сразу'); await h.p.click('#openAbout'); h.ok(/GPL/.test(await h.text('#dlgAbout')), 'лицензия движка указана'); await h.p.click('#dlgAbout [data-close]');
       await h.menu('#resign'); h.ok(await h.p.evaluate(() => document.querySelector('#dlgQuit').open && !__app.game.over), 'сдаться — сначала вопрос'); await h.p.click('#dlgQuit [data-close]:not(.x)'); h.ok(await h.p.evaluate(() => !__app.game.over && !document.querySelector('#dlgQuit').open), 'играем дальше'); await h.menu('#resign'); await h.p.click('#quit'); h.ok(await h.until("document.querySelector('#dlgEnd').open"), 'сдались'); h.ok(/Гарда побеждает/.test(await h.text('#hEnd')), await h.text('#hEnd'));
     }],
     ['удобный вид и свой вид', { moves: ['e2e4', 'e7e5'] }, async (h) => { // доска важнее зала: клетки не мельче пальца; свой вид игра помнит, кнопка возвращает обычный
@@ -735,7 +736,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       }
       await h.p.setViewportSize({ width: 393, height: 852 }); await h.p.waitForTimeout(60); await h.menu('#openSet');
       const v = await h.p.evaluate(() => [...document.querySelectorAll('#dlgSet h3, #dlgSet summary')].filter((e) => e.checkVisibility()).map((e) => e.textContent)); h.ok(v.join() === 'Кино во время хода,Скорость ходов и боёв,Звуки,Музыка,Ещё', 'в настройках сверху только частое: ' + v.join(', '));
-      await h.p.click('#more summary'); h.ok(await h.p.evaluate(() => ['#smash', '[data-set=eco]', '[data-set=spin]', '#openAbout'].every((q) => document.querySelector(q).checkVisibility())), 'остальное — в «Ещё»'); await h.shot('more'); await h.p.click('#dlgSet [data-close]');
+      await h.p.click('#more summary'); h.ok(await h.p.evaluate(() => ['#smash', '[data-set=pic]', '[data-set=spin]', '#openAbout'].every((q) => document.querySelector(q).checkVisibility())), 'остальное — в «Ещё»'); await h.shot('more'); await h.p.click('#dlgSet [data-close]');
       await h.p.setViewportSize({ width: 852, height: 393 }); await h.p.waitForTimeout(60); await h.menu('#openSet'); await h.p.click('#more summary'); await h.p.waitForTimeout(200);
       h.ok(await h.p.evaluate(() => document.querySelector('#more summary').getBoundingClientRect().top >= document.querySelector('#dlgSet .head').getBoundingClientRect().bottom - 1), 'открыли «Ещё» — его строка не под заголовком');
       h.ok(await h.p.evaluate(() => { const d = document.querySelector('#dlgSet'), x = d.querySelector('.x'); d.scrollTop = 1e5; const b = x.getBoundingClientRect(), w = d.getBoundingClientRect(); return d.scrollTop > 100 && b.top >= w.top && b.bottom < w.top + 80 && x.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); }), 'лёжа, настройки прокрутили до конца — крестик на месте'); await h.shot('settings-low'); await h.p.click('#dlgSet [data-close]'); await h.p.setViewportSize({ width: 393, height: 852 }); await h.p.waitForTimeout(60);
@@ -1435,7 +1436,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       await h.p.click('[data-set=sound] [data-v=off]'); await h.p.waitForTimeout(500); const c = await S_(); h.ok(!c.on && c.music && c.run === 'running' && !c.fire && c.tune && c.fx < .02, 'выключили звуки — осталась только музыка');
       h.ok(await h.p.evaluate(() => { const s = __app.sound, one = s.one; let n = 0; s.one = () => { n++; return null; }; s.play('hit', 'k'); s.one = one; return n === 0; }), 'удары при этом молчат'); await h.p.waitForTimeout(2600); h.ok(!(await S_()).playing, 'музыка не мешает обновлению');
       await h.p.click('[data-set=music] [data-v=off]'); await h.p.waitForTimeout(300); const d = await S_(); h.ok(!d.music && !d.tune && !d.timer && d.run === 'suspended', 'выключили всё — звук остановлен совсем, заряд не тратит');
-      await h.p.click('[data-set=sound] [data-v=on]'); await h.p.waitForTimeout(300); await h.p.click('#more summary'); await h.p.click('[data-set=eco] [data-v=on]'); await h.p.waitForTimeout(100); const e = await S_(); h.ok(e.run === 'running' && !e.fire, 'экономный режим: факелы молчат, остальное слышно'); await h.p.click('[data-set=eco] [data-v=off]'); h.ok((await S_()).fire, 'обычный режим вернул факелы');
+      await h.p.click('[data-set=sound] [data-v=on]'); await h.p.waitForTimeout(300); await h.p.click('#more summary'); await h.p.click('[data-set=pic] [data-v=lite]'); await h.p.waitForTimeout(100); const e = await S_(); h.ok(e.run === 'running' && !e.fire, 'экономный режим: факелы молчат, остальное слышно'); await h.p.click('[data-set=pic] [data-v=auto]'); h.ok((await S_()).fire, 'обычный режим вернул факелы');
       const saved = await h.p.evaluate(() => JSON.parse(localStorage.getItem('app--:settings'))); h.ok(saved.music === 'off' && saved.sound === 'on', 'выбор сохранён');
       await h.p.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }); await h.p.waitForTimeout(300); const f = await S_(); await h.p.evaluate(() => { delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange')); }); await h.p.waitForTimeout(300); h.ok(f.run === 'suspended' && (await S_()).run === 'running', 'свернули — тихо, вернулись — слышно');
     }],
@@ -1478,14 +1479,33 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       const r = await h.p.evaluate(async () => { const s = __app.stage, gl = s.renderer.getContext(); let link = 0; const o = gl.linkProgram; gl.linkProgram = function (...a) { link++; return o.apply(this, a); }; let done = false; __app.go('e4d5').then(() => { done = true; }); for (let i = 0; i < 1200 && !(done && __app.idle); i++) await new Promise((q) => setTimeout(q, 25)); delete gl.linkProgram; s.manual = true; s.draw = NO; delete s.density; s.density(); s.still = true; return { done, link, n: __app.game.moves.length }; });
       h.ok(r.done && r.n === 3 && !r.link, `бой после возврата: показан, шейдеров в нём собрано ${r.link}`); await h.pump(); await h.same('фигуры на местах');
     }],
-    ['плавность', { moves: ['e2e4'] }, async (h) => {
-      const o = await h.p.evaluate(() => { const s = __app.stage, seen = [], see = () => { const v = `${s.scale < 1 ? 'мельче точки' : 'всё полное'}${s.lean ? ', проще тени' : ''}`; if (seen.at(-1) !== v) seen.push(v); };
-        see(); for (let i = 0; i < 90; i++) s.tune(16.7); const calm = s.scale === 1 && !s.lean; for (let i = 0; i < 500; i++) { s.tune(30); see(); } const low = [s.scale, s.hall.key.shadow.mapSize.x];
-        s.pacing = [...Array(100).fill(20), ...Array(20).fill(40)]; document.querySelector('#openSet').click(); const text = document.querySelector('#pace').textContent; document.querySelector('#dlgSet').close(); s.setEco(false);
-        const cast = Object.values(s.kinds).filter((k) => k.cast); s.shadows = true; shot(); return { seen, calm, low, text, back: s.scale === 1 && !s.lean && s.hall.key.shadow.mapSize.x === 2048, n: cast.length, whole: cast.every((k) => k.body.drawRange.start === 0 && k.body.drawRange.count === k.cast[0]), tri: s.renderer.info.render.triangles }; });
-      h.ok(o.calm && o.seen.join(' → ') === 'всё полное → мельче точки → мельче точки, проще тени' && o.low[0] >= .55 && o.low[1] === 1024, `не успевает — ${o.seen.join(' → ')}`);
-      h.ok(o.back, 'настройка возвращает полную картинку'); h.ok(/50 кадров.*моменты 25/.test(o.text), `в настройках: «${o.text}»`);
+    ['плавность: ступени', { moves: ['e2e4'] }, async (h) => {
+      const o = await h.p.evaluate(() => { const s = __app.stage, P = s.pace, seen = [], kept = [], see = () => { const v = `${s.scale}${s.lean ? ', проще тени' : ''}`; if (seen.at(-1) !== v) seen.push(v); }, keep = P.keep; P.keep = (m) => kept.push(m);
+        // ms — от кадра до кадра, cpu и all — работа; ход — полсотни кадров, ступень меняется только между ходами
+        const go = (n, ms, cpu, all) => { let mid = true; for (let i = 0; i < n; i++) { for (let k = 0; k < 60; k++) { const was = s.scale; P.frame(ms); if (P.ask) P.weigh(cpu, all); if (s.scale !== was) mid = false; } if (P.turn()) s.rung(); see(); } return mid; }, r = {};
+        see(); go(4, 16.7, 4, 9); r.calm = P.rung === 0 && !kept.length; go(6, 33.3, 4, 9); r.saver = P.rung === 0 && P.saver && !kept.length; r.quiet = go(9, 30, 9, 29); r.low = [P.rung, s.scale, s.hall.key.shadow.mapSize.x]; r.bad = kept.at(-1).bad; go(2, 30, 9, 29); r.floor = P.rung;
+        P.round(); go(5, 16.7, 2, 5); r.up = P.rung; go(2, 30, 9, 29); const fell = P.rung; go(20, 16.7, 2, 5); r.once = P.rung === fell; r.again = kept.at(-1).bad; P.keep = keep; r.seen = seen;
+        s.setPic('full'); go(9, 30, 9, 29); r.full = P.rung === 0 && s.scale === 1 && !s.lean; s.setPic('lite'); r.lite = s.eco && s.hall.key.shadow.mapSize.x === 1024; s.setPic('auto'); r.back = [P.rung, s.eco];
+        P.mem = { v: 1, rung: 0, by: 'probe', ms: 5, bad: 0 }; s.setPic('auto'); const cast = Object.values(s.kinds).filter((k) => k.cast); s.shadows = true; shot(); return { ...r, n: cast.length, whole: cast.every((k) => k.body.drawRange.start === 0 && k.body.drawRange.count === k.cast[0]), tri: s.renderer.info.render.triangles }; });
+      h.ok(o.calm, 'успевает — ничего не меняется'); h.ok(o.saver, 'кадры редкие, а работа короткая (энергосбережение) — ступень прежняя и не запоминается');
+      h.ok(o.quiet && o.low.join() === '4,0.55,1024' && o.floor === 4, `не успевает — по ступени за ход: ${o.seen.join(' → ')}`); h.ok(o.bad === 1 && o.again === 2, 'партии, где не успевала, посчитаны: после двух подряд — новый замер');
+      h.ok(o.up < 4 && o.once, `есть запас — ступень выше (${o.up}); не удержалась — в этой партии больше не пробуем`); h.ok(o.full && o.lite && o.back.join() === `${o.back[0]},false`, '«Красиво» не понижается, «Легко» — экономный режим, «Авто» — снова по устройству');
       h.ok(o.n > 0 && o.whole, `модель для тени есть у ${o.n} фигур из 6, на экране рисуется основная`); h.ok(o.tri < 520000, `в движении ${Math.round(o.tri / 1000)} тысяч треугольников вместе с тенями`);
+      const text = await h.p.evaluate(() => { const P = __app.stage.pace; P.log = [...Array(100).fill(16.7), ...Array(20).fill(33.4), 71]; P.fights = [[16.7, 41, 16.7, 16.7, 16.7, 16.7, 16.7]]; document.querySelector('#openSet').click(); return document.querySelector('#pace').textContent; });
+      h.ok(/ступень 1 из 5.*замер.*обычно 16,7 мс.*долгий 71, в первом бою 41.*60 кадров.*Точек: 1 в движении, 1 в покое/.test(text), `в настройках: «${text}»`);
+    }],
+    ['плавность: замер', { moves: ['e2e4'] }, async (h) => {
+      const o = await h.p.evaluate(async () => { const { Pace } = await import(new URL('js/pace.js', location.href).href), spin = (ms) => { const t = performance.now(); while (performance.now() - t < ms); }, L = ['cost'];
+        // ms(ступень, номер серии) — сколько видеокарта считает кадр
+        const run = (ms, mem = null, away) => { let n = 0, due = 0, kept = null, k = 0; const p = new Pace({ finish: () => { spin(due); due = 0; k++; }, away: () => !!away && k > away, keep: (m) => { kept = m; } }); p.recall(mem, 33); const was = p.due, it = p.probe((g) => { n++; due += ms(g, k); }); let q; do q = it.next(); while (!q.done); const r = q.value; return { was, r: r && r.rung, rung: p.rung, kept: kept && kept.v, due: p.due, n }; };
+        return { fast: run(() => 3), mid: run((g) => 16 * [1, .83, .69, .58, .46][g]), slow: run(() => 70), zero: run(() => 0), wild: run((g, k) => (k === 5 ? 30 : 4)), gone: run(() => 3, null, 1), old: run(() => 3, { v: 32, rung: 2, by: 'play', ms: 9, bad: 0 }), twice: run(() => 3, { v: 33, rung: 2, by: 'play', ms: 9, bad: 2 }), known: run(() => 3, { v: 33, rung: 1, by: 'probe', ms: 9, bad: 1 }).was, junk: run(() => 3, { v: 'да', rung: 99 }).was }; });
+      h.ok(o.fast.was && o.fast.r === 0 && o.fast.kept === 33 && !o.fast.due, 'быстрое устройство — полная картинка, запомнено'); h.ok(o.mid.r === 2 || o.mid.r === 3, `среднее — ступень по силам: ${o.mid.r}`); h.ok(o.slow.r === 4 && o.slow.n <= 6, `слабое — самая лёгкая, и мерить долго не стали (кадров ${o.slow.n})`);
+      h.ok(['wild', 'gone'].every((k) => o[k].r === null && o[k].rung === 0 && o[k].kept === null && o[k].due), 'серии разошлись или страницу свернули — ступень прежняя, ничего не запомнено, померим в другой раз');
+      h.ok(o.old.was && o.old.r === 0 && o.twice.was && o.twice.r === 2 && !o.known && o.junk, 'новая версия — мерим заново; две партии подряд не успевала — мерим, но выше, чем она тянула, не ставим; измерено — не мерим');
+      // настоящий замер, на настоящей доске: по шагам, на экране его не видно
+      const a = await h.p.evaluate(async () => { const s = __app.stage, P = s.prep, gl = s.renderer.getContext(), no = s.draw, kept = s.pace.mem; delete s.draw; s.still = false; await P.rush(); s.sharp = true; s.density(); s.step(0); const see = () => { const b = new Uint8Array(s.canvas.width * s.canvas.height * 4); gl.readPixels(0, 0, s.canvas.width, s.canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, b); return b; }; s.shadows = true; s.draw(); const A = see(), kids = s.scene.children.length;
+        s.pace.mem = null; P.log.length = 0; P.more = true; let steps = 0, bad = 0; for (let ms = 1; ms && !s.pace.mem; ) { ms = P.next(); if (s.pace.mem) break; steps++; const B = see(); for (let i = 0; i < A.length; i++) if (Math.abs(A[i] - B[i]) > 2) bad++; await new Promise((r) => setTimeout(r)); } const m = s.pace.mem; while (P.next()); const o = { m, rung: s.pace.rung, scale: s.scale, steps, bad, log: P.log.length, kids: s.scene.children.length - kids, store: JSON.parse(localStorage.getItem('app--:smooth')), all: [...s.all].every((p) => p.g.visible), marks: s.marks.visible }; s.pace.mem = kept; s.setPic('auto'); s.draw = no; s.still = true; return o; });
+      h.ok(a.m && a.m.by === 'probe' && a.m.v > 0 && a.rung === a.m.rung && a.store.rung === a.rung, `здесь рисует процессор: кадр ${a.m && a.m.ms} мс, ступень ${a.rung + 1} из 5, запомнена`); h.ok(a.steps >= 3 && !a.bad && !a.kids && a.all && a.marks, `замер шёл ${a.steps} шагов, на экране отличий ${a.bad}`); await h.same('доска после замера обычная'); await h.shot('probe');
     }],
   ].filter((s, i) => { const part = /^(\d+)\/(\d+)$/.exec(only || ''); return part ? i % part[2] === part[1] - 1 : !only || s[0].includes(only); }); // «1/3» — каждый третий случай, начиная с первого: три таких прогона рядом — это весь набор
   const run = async () => { for (let s; (s = S.shift());) await scene(...s); };
