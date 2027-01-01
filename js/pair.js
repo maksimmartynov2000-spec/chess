@@ -98,9 +98,9 @@ export class Pair {
   async ask(what) { const t = this.live; if (!t || t.g.over || t.g.offer) return; this.wish = what; const r = await t.offer(what); if (!r.ok) this.wish = ''; else if (t.g && t.g.offer) this.app.toast(what === 'undo' ? 'Просим вернуть ход.' : 'Предложение отправлено.', 2600); this.tell(r); this.app.draw(); }
   async resign() { const t = this.live; if (t) this.tell(await t.resign()); }
   async play(f, me) { // новая партия: нажали оба разом — она одна, сервер покажет уже начатую
-    const t = this.link(f), on = () => f.g && !f.g.over && !(f.out && f.out.end); if (on()) { this.app.sit(f); return; } if (this.going === f && t.mayStart) return; this.going = f; // f.out.end — мат уже на доске, но до друга ещё не дошёл
+    const t = this.link(f), on = () => f.g && !f.g.over && !(f.out && f.out.end); if (on()) { this.app.sit(f); return; } if (this.going === f && t.mayStart) return; this.going = f; this.app.draw(); // f.out.end — мат уже на доске, но до друга ещё не дошёл
     const r = f.g && !f.g.over ? { error: 'turn' } : await t.start(me); if (this.going !== f) return; if (on()) { this.app.sit(f); return; }
-    if (r.error !== 'turn') this.going = null; this.tell(r, f); // turn — начинает друг: он ещё не видел, чем всё кончилось. Помним, что человек хочет играть: партия придёт и откроется сама
+    if (r.error !== 'turn') this.going = null; this.tell(r, f); this.app.draw(); // turn — начинает друг: он ещё не видел, чем всё кончилось. Помним, что человек хочет играть: партия придёт и откроется сама
   }
   quit() { for (const f of this.box.l) if (f.st !== 'none') this.link(f).leave(); this.box.gone = true; } // полку убирают с устройства: друг не должен ждать впустую
   add() { const f = { id: newId(8), key: newKey(), name: '', st: 'none', saw: null }; this.box.l.push(f); this.save(); return f; }

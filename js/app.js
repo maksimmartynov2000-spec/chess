@@ -106,7 +106,7 @@ function render() {
   for (let i = 0; i < h.length; i += 2) s += `<span>${i / 2 + 1}.&nbsp;<b${i === h.length - 1 ? ' class="now"' : ''}>${ruSan(h[i])}</b>${h[i + 1] ? ` <b${i + 1 === h.length - 1 ? ' class="now"' : ''}>${ruSan(h[i + 1])}</b>` : ''}</span> `;
   $('#moves').innerHTML = s.trim();
   const n = h.length - 1 >> 1; $('#myInfo').textContent = two && !end && pair.off ? 'Ждём интернет' : two && !end && pair.quiet ? 'Ответа пока нет' : h.length ? `${n + 1}. ` + h.slice(n * 2).map(ruSan).join(' ') : friend ? 'Партия вдвоём' : `Вы играете за ${me === 'w' ? 'белых' : 'чёрных'}`;
-  $('#undo').disabled = !canUndo(); document.body.classList.toggle('end', !!end && !playing); document.body.classList.toggle('fin', ending.g === gen); /* окно итога вот-вот откроется: кнопка под ним не мелькает */ if (end) { $('#anew span').textContent = won(result()); $('#anew b').textContent = $('#again').textContent = again(); }
+  $('#undo').disabled = !canUndo(); document.body.classList.toggle('end', !!end && !playing); document.body.classList.toggle('fin', ending.g === gen); /* окно итога вот-вот откроется: кнопка под ним не мелькает */ if (end) { $('#anew span').textContent = won(result()); $('#anew b').textContent = $('#again').textContent = again(); } $('#again').disabled = $('#anew').disabled = two && !!pair.going; // нажали, а начинает друг: кнопка спокойная
   if (stage) { viewName(stage.isHome); layout(); }
   M.sayTop(); marks(); // ряд взятых мог перейти на строку ниже — реплика под ним
 }
@@ -471,7 +471,7 @@ const seg = (box, v, cb) => { box.querySelectorAll('button').forEach((b) => { b.
 // pick — выбор в окне новой партии: с кем, какой силы, за кого; auto — силу подбирает игра
 let pick = { mode: 'bot', bot: 'fitil', side: 'w', ...store.get('pick', {}) }; pick.bot = botById(pick.bot).id;
 if (!okRate(pick.rate)) { pick.rate = store.get('pick', null) ? botById(pick.bot).rate : 600; pick.auto = !store.get('pick', null); }
-let asked = false; // окно новой партии уже показывали
+let asked = false, askOne = null; // asked — окно новой партии уже показывали, askOne — в нём выбрали «На одном экране»
 const LEVEL = [[600, 'новичок'], [1050, 'любитель'], [1500, 'крепкий любитель'], [1950, 'сильный'], [9999, 'мастер']]; // число ничего не говорит тому, кто не играл на рейтинг
 function drawFoe(score, slide) { // кто выбран: карточка, лента и ползунок показывают одно и то же
   const b = botById(pick.bot), c = $('#foeCard'), s = score[b.id]; $('#rate').value = pick.rate; $('#rate').setAttribute('aria-valuetext', `${pick.rate}, ${LEVEL.find((x) => pick.rate <= x[0])[1]}, ${b.name}`);
@@ -491,11 +491,13 @@ function openNew() {
   $('#fitBox p').innerHTML = R.sure ? `Ваша сила — примерно <b>${R.r}</b>.` : R.n ? `Определяем вашу силу: сыграно ${R.n} из ${CALIB}.` : 'Сила примерная. За пять партий игра узнает и вашу.'; $('#fit').classList.toggle('hid', !R.n);
   // Партия, которую сменит новая. С другом на двух экранах она ни при чём: та живёт отдельно, и если сейчас на доске она, к этой можно вернуться одним касанием
   const w = duo() ? shelves.game(shelves.on) : { game, chess }, n = w ? w.game.moves.length : 0, live = n > (duo() ? 0 : 1) && !w.game.over && !w.chess.isGameOver(), pal = live && w.game.mode === 'friend', who = live ? botById(w.game.bot).name : '', turn = `ход ${(n >> 1) + 1}`;
-  $('#goOn').classList.toggle('hid', !live || !duo()); $('#goOn').textContent = `Продолжить: ${pal ? 'вдвоём' : who}, ${turn}`; if (duo()) pick.mode = 'friend';
-  const mode = (v) => {
-    const f = v === 'friend'; pick.mode = v; $('#botBox').classList.toggle('hid', f); $('#pairBox').classList.toggle('hid', !f); $('#start').classList.toggle('hid', f); if (f) pair.card(true); else drawFoe(score);
-    $('#oldNote').textContent = live && !duo() ? `Не закончена ${pal ? 'партия вдвоём' : `партия, соперник — ${who}`}, ${turn}. Новая${f ? ' на одном экране' : ''} её заменит.` : '';
+  let one = false; const foot = () => { // на двух экранах ничего не сменится, поэтому о незаконченной партии говорим, только когда выбрали «На одном экране»
+    const f = pick.mode === 'friend'; $('#start').classList.toggle('hid', f && !one); $('#goOn').classList.toggle('hid', !live || !duo() || one); $('#pairBox').classList.toggle('one', one);
+    $('#oldNote').textContent = live && (f ? one : !duo()) ? `Не закончена ${pal ? 'партия вдвоём' : `партия, соперник — ${who}`}, ${turn}. Новая её заменит.` : '';
   };
+  askOne = () => { if (live && !one) { one = true; foot(); $('#start').scrollIntoView({ block: 'nearest' }); } else if (!live) $('#start').click(); };
+  $('#goOn').textContent = `Продолжить: ${pal ? 'вдвоём' : who}, ${turn}`; if (duo()) pick.mode = 'friend';
+  const mode = (v) => { const f = v === 'friend'; pick.mode = v; one = false; $('#botBox').classList.toggle('hid', f); $('#pairBox').classList.toggle('hid', !f); if (f) pair.card(true); else drawFoe(score); foot();};
   seg($('#mode'), pick.mode, mode); seg($('#side'), pick.side, (v) => { pick.side = v; }); open_('#dlgNew'); mode(pick.mode); $('#dlgNew').scrollTop = 0;
 }
 let began = false; $('#dlgNew').addEventListener('close', () => { if (!began && !duo() && !game.moves.length && !game.over) newGame(pick.mode, pick.bot, pick.side, pick.rate); began = false; }); // закрыли крестиком, а партии ещё нет — за доской тот, кого видели в окне
@@ -514,7 +516,7 @@ $('#quit').onclick = () => {
   const who = mine(); reset(); if (stage) stage.setPosition(boardMap(), true); game.over = who; save(); finish();
 };
 $('#dlgEnd').addEventListener('close', () => { if ($('#dlgEnd').open) return; if (endGen === gen && over()) { looked = gen; ending.g = -1; playing = false; document.body.classList.remove('fin'); if (reviewing()) return; /* ушли смотреть партию: доску уже занял он */ if (stage) stage.setPosition(boardMap(), true); render(); } else if (stage) layout(); }); // gen — та же ли партия: событие close приходит не сразу // осмотреть доску: разбитый король снова стоит на своей клетке, позиция целая
-const again = () => (duo() && pair.next ? `Играть ${pair.next.you === 'w' ? 'белыми' : 'чёрными'}` : game.mode === 'friend' || (pick.side === 'r' && !duo()) ? 'Сыграть ещё' : `Сыграть ещё ${game.me === 'w' ? 'чёрными' : 'белыми'}`); // цвета меняются по очереди — говорим заранее
+const again = () => (duo() && pair.going ? 'Ждём друга…' : duo() && pair.next ? `Играть ${pair.next.you === 'w' ? 'белыми' : 'чёрными'}` : game.mode === 'friend' || (pick.side === 'r' && !duo()) ? 'Сыграть ещё' : `Сыграть ещё ${game.me === 'w' ? 'чёрными' : 'белыми'}`); // цвета меняются по очереди — говорим заранее
 $('#again').onclick = $('#anew').onclick = () => { sound.unlock(); if (duo()) { pair.play(pair.pal, other(game.me)); return; } $('#dlgEnd').close(); newGame(game.mode, game.bot, pick.side === 'r' ? 'r' : other(game.me), game.rate); };
 $('#other').onclick = () => { $('#dlgEnd').close(); openNew(); };
 const rated = () => game.mode === 'bot' && !over() && !game.u && !game.s;
@@ -594,7 +596,7 @@ const pair = new Pair(shelves, { follow: () => follow(), draw: () => { if (duo()
   },
   open: open_, free: () => free() && !document.hidden && !document.querySelector('dialog[open]'), ready: () => !splash && !figs.done && [...document.querySelectorAll('dialog[open]')].every((d) => ['dlgEnd', 'dlgNew', 'dlgPair'].includes(d.id)),
   spin: () => set.spin === 'on', hide: () => shutNew(), fresh: () => { pick.mode = 'friend'; openNew(); },
-  one: () => { sound.unlock(); shutNew(); store.set('pick', pick); newGame('friend', pick.bot, 'w'); }, left: () => { if (!duo() && !game.id && !game.moves.length) openNew(); } }); // left — позвать передумали, а партии ещё нет
+  one: () => askOne(), left: () => { if (!duo() && !game.id && !game.moves.length) openNew(); } }); // left — позвать передумали, а партии ещё нет
 const invited = () => { if (pair.next && $('#dlgEnd').open) { $('#endFirst').textContent = `${pair.name} зовёт играть`; layout(); } };
 function follow() {
   if (!duo() || splash || playing) return; if (figs.done) { figs.shut.then(follow); return; }
