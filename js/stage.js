@@ -466,7 +466,7 @@ export class Stage {
     }
     if (film && victim && this.heavy) this.onlook(film, p, victim, Math.max(pre, .2));
     if (film && film.mate && !victim) film.after = () => this.settle(film.by); // пропустили — снова камень
-    if (film && film.mate && !victim) this.wait(.18).then(() => { if (this.film === film) this.rouse(film.by, this.pieces.get(m.check.k) || p, .6); });
+    if (film && film.mate && !victim) this.wait(.18).then(() => { if (this.film === film && film.goal) /* уже пропустили: поза сброшена, не будить */ this.rouse(film.by, this.pieces.get(m.check.k) || p, .6); });
     if (film) await this.wait(pre); if (film && film.mate && !victim) { if (!hop) { film.meet = b; film.tgt.copy(b).setY(.55); } film.back(); }
     const wide = () => { film.close = 0; film.back(); }; if (live && !hop) wide(); // пошла — камера отъезжает к обеим
     if (!victim) {
