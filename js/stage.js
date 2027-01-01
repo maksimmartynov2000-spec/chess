@@ -160,7 +160,7 @@ export class Stage {
     this.pieces = new Map(); this.all = new Set(); this.brushed = new Set(); this.hurry = false; this.debris = new Set();
     this.awake = 0; this.live = 0; this.last = 0; this.shake = 0; this.frames = [];
     this.manual = false; this.lost = false; this.sharp = false; this.quiet = 0; this.turned = 0;
-    this.sound = () => {}; this.onPick = () => {}; this.onGrab = () => null; this.onLift = this.onDrop = this.onOver = () => {}; this.onCarry = () => null; this.held = null; this.tall = 0; this.onFilm = () => {}; this.film = null; this.slow = 9; this.shown = -1e9; this.gloom = this.night = this.mood = this.tint = 0; this.took = {}; this.still = false; this.kino = 'hits'; this.tempo = 1; this.easy = false; this.late = 0; this.cost = 0; this.freeze = 0;
+    this.sound = () => {}; this.onPick = () => {}; this.onGrab = () => null; this.onLift = this.onDrop = this.onOver = () => {}; this.onCarry = () => null; this.held = null; this.tall = 0; this.onFilm = () => {}; this.film = null; this.slow = 9; this.shown = -1e9; this.gloom = this.night = this.mood = this.tint = this.act = 0; this.took = {}; this.still = false; this.kino = 'hits'; this.tempo = 1; this.easy = false; this.late = 0; this.cost = 0; this.freeze = 0;
     this.show = null; this.lens = null; // show — открыт просмотр одной фигуры (js/viewer.js)
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
     canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.scene.environment = makeEnv(this.renderer); this.shadows = true; this.wake(); });
@@ -366,6 +366,7 @@ export class Stage {
   emit(what, p, a = 1, vol = 1) { if (this.hurry && !SHORT.has(what)) return; this.sound(what, p.kind, LONG.has(what) ? a / this.beat : a, vol, clamp(EAR.copy(p.g.position).project(this.camera).x, -1, 1) * .55, p.side); }
   // Прервать ход: незаконченные движения бросаем (их обещания не исполнятся), а порядок на доске наведёт setPosition
   finish() {
+    this.act++; // финал, который ещё доигрывает, — уже не наш
     for (const a of [...this.anims]) if (a.cam !== true) this.anims.delete(a); // и фигура в руке: дальше она встанет на свою клетку
     for (const d of [...this.debris, ...this.fallen]) d.kill(); for (const p of this.all) { this.arrive(p); this.stand(p); } this.blaze(0); this.rare = 0;
     this.held = null; this.aim.visible = false; for (const p of this.all) p.air = false; this.heft.reset(); this.freeze = 0; this.gapers = []; this.plumb = { w: 0, b: 0 };
@@ -1068,7 +1069,7 @@ export class Stage {
       if (q && !seen && q.K.bend) await this.threat(film, q, p, 1, true);
       if (q && film.goal) { const job = this.alarm(film, p, q, 1.5, say, true); hero.g.position.copy(was); await job; } else say(); // сдались — сразу падает. Кадр выбран так, будто нападающий уже на своей клетке, а гаснет прежняя картинка — с ним на старом месте
       await this.topple(film, p, q, end); if (end.how === 'full' && film.goal && this.pomp) { await this.salute(film, end.side); (end.open || (() => {}))(); }
-      const back = film.after; let last = null; film.after = () => { if (back) back(); for (const x of this.all) this.stand(x); this.darken(0); last = this.curtain({ ...end, now: !q }); }; film.stop(); await film.done(); this.brush([], true); this.shown = performance.now(); return last;
+      const back = film.after, act = this.act; let last = null; film.after = () => { if (back) back(); if (act !== this.act) return; /* окно закрыли, пока камера возвращалась: доска уже обычная */ for (const x of this.all) this.stand(x); this.darken(0); last = this.curtain({ ...end, now: !q }); }; film.stop(); await film.done(); this.brush([], true); this.shown = performance.now(); return last;
     }
     say(); await this.tween(.35, (t) => { this.plumb[p.side] = ease(t); }); // падает и разбивается король с прямым крестом: такой же он и у обломков
     const face = new Q4().setFromAxisAngle(UP, p.face), q_ = new Q4();
