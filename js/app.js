@@ -140,10 +140,13 @@ function fork(m) { // пошедшая фигура напала сразу на
 }
 
 function layout() { // сколько места занято: сверху и снизу, а на широком экране — по бокам
+  const e = $('#dlgEnd').open && $('#dlgEnd');
   const t = $('#top').getBoundingClientRect(), b = $('#bottom').getBoundingClientRect(), side = t.right < innerWidth / 2, i = stage.inset;
   const n = side ? { top: 4, bottom: 4, left: t.right + 2, right: innerWidth - b.left + 2 } : { top: $('#foeFace').getBoundingClientRect().bottom + 8, bottom: innerHeight - b.top + 4, left: 0, right: 0 };
-  if (Object.keys(n).some((k) => Math.abs(i[k] - n[k]) > 1)) { stage.inset = n; stage.wake(); }
+  if (e) { if (side) n.right = innerWidth - e.offsetLeft + 6; else n.bottom = innerHeight - e.offsetTop + 24; } // окно итога: доска с разбитым королём — в оставшемся месте
+  const to = stage.bound || i; if (Object.keys(n).some((k) => Math.abs(to[k] - n[k]) > 1)) stage.slide(n, e || ended ? .38 : 0); ended = !!e;
 }
+let ended = false; // было ли открыто окно итога
 
 // ---------- ходы ----------
 // bodies — статуи под пальцем, floor — клетка пола под пальцем, off — насколько далеко от её середины
@@ -210,6 +213,7 @@ function straight() {
 function onPick({ x, y, floor, bodies, off }) {
   sound.unlock();
   if (greeting()) { const seen = glance; glance = null; greet.end(true); if (seen) ({ floor, bodies, off } = seen); } // начало партии: доска готова сразу, своя фигура выбрана
+  if (closing()) { curtail(); return; }
   const now = performance.now(), no = !playing && !stage.film && ![...bodies, floor].some((q) => q && (chess.get(q) || (sel && legal(sel).some((m) => m.to === q)))), twice = no && now - empty.t < 420 && empty.sq === floor; empty = no && !twice ? { t: now, sq: floor } : { t: 0, sq: '' };
   if (twice) { straight(); return; }
   if (playing || (stage.film && !stage.film.greet)) { later = [x, y]; stage.skip(); if (!playing) useLater(); return; } // показ или камера ещё возвращается
@@ -317,7 +321,7 @@ async function answer(next, g) {
   await figs.shut; if (g !== gen) return; // смотрят фигуры — соперник подождёт с ходом
   thinking = false; go(u.uci, u.gift);
 }
-function wakeBot() { const n = nextBot(); if (n) answer(n, gen); }
+function wakeBot(rest) { const n = nextBot(); if (n) answer(rest ? n.then(async (u) => { await rest; return u; }) : n, gen); } // rest — раньше этого не ходить
 
 const canUndo = () => { const n = game.moves.length; if (game.over) return true; return game.mode === 'friend' ? n > 0 : n > (game.me === 'w' ? 0 : 1); };
 function reset() { gen++; playing = thinking = false; sel = null; engine.stop(); if (stage) stage.select(null); }
@@ -340,9 +344,12 @@ function newGame(mode, id, side, rate = 0) {
   const me = side === 'r' ? (Math.random() < .5 ? 'w' : 'b') : side;
   chess = new Chess(); game = { v: 1, mode, bot: id, rate: okRate(rate) || botById(id).rate, u: false, me: mode === 'friend' ? 'w' : me, moves: [], over: null, counted: false, id: newId(), n: game.n, t: 0, b: 0 }; save(); // счётчики общие с прежней партией: новая её сменяет
   if (full) { stage.setPosition(boardMap(), true); stage.look({ az: seat(game.me === 'w'), zoom: eye ? eye.zoom : 1, sec: 0 }); render(); meetFoe(again ? 'again' : 'start'); return; }
-  if (stage) { stage.setPosition(boardMap(), set.effects === 'off'); stage.look({ az: seat(game.me === 'w'), zoom: eye ? eye.zoom : 1, sec: 1.1 }); stage.flare(); }
+  let rest = 0; if (stage) {
+    const az = seat(game.me === 'w'), king = stage.pomp && !!stage.ruins && Math.cos(az - stage.az) < .9; rest = king ? 1500 : stage.pomp ? 800 : 0; // король собирается из обломков: доска поворачивается чуть погодя, чтобы это было видно
+    stage.muster(boardMap(), set.effects === 'off'); stage.look({ az, zoom: eye ? eye.zoom : 1, sec: king ? .9 : 1.1, late: king ? .6 : 0 }); stage.flare();
+  }
   render(); say(again ? 'again' : 'start');
-  wakeBot();
+  wakeBot(rest && new Promise((r) => setTimeout(r, rest))); // фигуры ещё встают: соперник подождёт
 }
 
 // Законченная партия: i — номер, b и e — начало и конец, m — с кем, f — соперник, q — его сила (рейтинг), k — сколько сделано ходов обеими сторонами, u: 1 — ход отменяли, a — версия приложения,
@@ -353,12 +360,22 @@ function rec(r) {
   o.k = game.moves.length; if (game.mode === 'bot') { o.q = game.rate; if (game.u || game.s) o.u = 1; if (game.s) o.s = game.s; } return o; // u и для подсказки: версия 23 знает только его
 }
 function count() { if (over() && !game.counted) { shelves.record(shelves.on, rec(result())); game.counted = true; } } // сразу, до показа: закроют игру посреди него — победа не пропадёт
+// Чем закончить показ (curtain в js/stage.js): full — победа целиком, первая над этим героем или с новым лучшим рейтингом; brief — обычная; grim — поражение; '' — без финала. Вдвоём салютуют победителю, проигравших нет
+function grade(r) {
+  if (!r.win) return ''; if (r.key === 'resign') return game.mode === 'friend' ? 'brief' : 'grim'; if (game.mode === 'friend') return 'full'; if (r.win !== game.me) return 'grim';
+  const past = shelves.past(shelves.on), s = scoreOf(past)[game.bot], R = rating(past), now = R.by[game.id], all = Object.keys(R.by), best = Math.max(0, ...all.slice(CALIB - 1).filter((id) => id !== game.id).map((id) => R.by[id][1]));
+  return (s && s[0] === 1) || (now && all.indexOf(game.id) >= CALIB && now[1] > best) ? 'full' : 'brief';
+}
+let came = 0; // когда открылось окно итога: касанием мимо него человек в этот миг ещё торопит показ, а не закрывает окно
+let ending = { g: -1 }, looked = -1; // ending — финал идёт: в какой партии, открывали ли окно (shown), коснулись ли экрана (fast); looked — партия, итог которой уже закрыли, чтобы осмотреть доску: фигуры расставлены, финала больше нет
+const closing = () => over() && !$('#dlgEnd').open && (playing || ending.g === gen); // мат уже поставлен или король падает: касание — сразу к итогу
+function curtail() { stage.skip(); skipped = true; if (ending.g !== gen) ending = { g: gen }; ending.fast = ending.shown = true; showEnd(); }
 async function finish() {
-  const r = result(), g = gen;
-  count(); save();
-  let told = false; const say = () => { if (!told && g === gen) { told = true; call(chess.isCheckmate() ? 'Мат' : r.win ? 'Партия окончена' : 'Ничья', 1900); sound.play(chess.isCheckmate() ? 'mate' : 'end'); } };
-  render(); if (stage && r.win) { const k = chess.board().flat().find((p) => p && p.type === 'k' && p.color !== r.win); if (k) await stage.fall(k.square, chess.isCheckmate() ? danger().by : null, say); say(); } else { say(); await new Promise((q) => setTimeout(q, 900)); }
-  await figs.shut; if (g === gen) showEnd();
+  const r = result(), g = gen; if (looked === g) return;
+  count(); save(); if (ending.g !== g || !ending.fast) ending = { g }; const show = async () => { if (ending.g !== g || ending.shown) return; ending.shown = true; await figs.shut; if (g === gen) showEnd(); };
+  let told = false; const say = () => { if (!told && g === gen) { told = true; if (!$('#dlgEnd').open) call(chess.isCheckmate() ? 'Мат' : r.win ? 'Партия окончена' : 'Ничья', 1900); sound.play(chess.isCheckmate() ? 'mate' : 'end'); } };
+  render(); if (stage && r.win) { const k = chess.board().flat().find((p) => p && p.type === 'k' && p.color !== r.win); if (k) await stage.fall(k.square, chess.isCheckmate() ? danger().by : null, say, { how: grade(r), side: r.win, open: show }); say(); } else { say(); if (stage) await stage.bow(); }
+  if (g !== gen || looked === g) return; if (stage) stage.hurry = false; await show(); if (ending.g === g) ending.g = -1;
 }
 // ---------- подсказка и ничья ----------
 // tip.line — вариант движка. Словами, почему ход хорош, пока не говорим: причину будет считать одна функция на двоих — подсказку и разбор партий (docs/razbor.md), из f и line
@@ -385,14 +402,20 @@ function rateLine() { // что стало с рейтингом после эт
   if (game.mode === 'friend') return ''; const R = rating(shelves.past(shelves.on)), w = R.by[game.id];
   const sofar = R.sure ? '' : ` Засчитано партий: ${R.n} из ${CALIB}.`;
   if (!w) return (game.s ? 'Была подсказка, поэтому рейтинг не меняется.' : game.u ? 'Ход отменяли, поэтому рейтинг не меняется.' : 'В рейтинг эта партия не идёт.') + sofar; const at = Object.keys(R.by).indexOf(game.id) + 1, d = w[1] - w[0];
-  return at < CALIB ? `Определяем вашу силу: партия ${at} из ${CALIB}.` : at === CALIB ? `Ваша сила — примерно <b>${w[1]}</b>.` : `Ваш рейтинг: <b>${w[1]}</b>${d ? ` (${d > 0 ? '+' : '−'}${Math.abs(d)})` : ''}.`;
+  return at < CALIB ? `Определяем вашу силу: партия ${at} из ${CALIB}.` : at === CALIB ? `Ваша сила — примерно <b>${w[1]}</b>.` : `Ваш рейтинг: <b data-from="${w[0]}">${w[1]}</b>${d ? ` (${d > 0 ? '+' : '−'}${Math.abs(d)})` : ''}.`;
 }
-function showEnd() {
+function showEnd() { if ($('#dlgEnd').open) return;
   const r = result(), quick = chess.isCheckmate() && game.moves.length <= 40, last = game.mode === 'bot' ? line(r.win === null ? 'draw' : r.win === game.me ? (quick ? 'stung' : 'end') : quick ? 'swift' : 'win', true) : ''; $('#hEnd').textContent = won(r);
   const say_ = game.mode === 'bot' ? ` ${bot().name}: «${last}»` : '';
   const was = shelves.past(shelves.on).p.find((x) => x.i === game.id), kept = was && was.r !== (r.win || '') ? ' В счёте остался прежний итог этой партии.' : ''; // закончилась, отменили и доиграли иначе
-  $('#endText').textContent = r.why + say_ + kept; $('#endRate').innerHTML = rateLine(); open_('#dlgEnd'); endGen = gen;
+  $('#endText').textContent = r.why + say_ + kept; $('#endRate').innerHTML = rateLine(); $('#call').classList.remove('on'); open_('#dlgEnd'); came = performance.now(); endGen = gen; tally(); layout();
 }
+// Рейтинг досчитывается на глазах, не дольше 0,8 с. Кнопки работают сразу
+function tally() {
+  const b = $('#endRate b'), from = b && +b.dataset.from, to = b && +b.textContent, t0 = performance.now(); if (!from || from === to || calmly()) return; b.textContent = from;
+  const step = () => { if (!b.isConnected) return; const t = Math.min(1, (performance.now() - t0) / 700), k = 1 - (1 - t) ** 3; b.textContent = Math.round(from + (to - from) * k); if (t < 1) requestAnimationFrame(step); }; requestAnimationFrame(step);
+}
+const calmly = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 let endGen = -1;
 
 // ---------- окна ----------
@@ -405,7 +428,7 @@ addEventListener('click', (e) => { if (e.detail && press.t < opened && performan
 const open_ = (id) => { const d = $(id); if (!d.open) { const now = performance.now(); opened = now + (press.board && (!press.up || now - press.up < 400) ? 350 : 0); d.showModal(); } };
 document.querySelectorAll('dialog').forEach((d) => {
   d.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => d.close()));
-  d.addEventListener('click', (e) => { if (e.target === d && press.out) { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } });
+  d.addEventListener('click', (e) => { if (e.target === d && press.out && !(d.id === 'dlgEnd' && performance.now() - came < 800)) { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } });
 });
 const seg = (box, v, cb) => { box.querySelectorAll('button').forEach((b) => { b.setAttribute('aria-pressed', String(b.dataset.v === v)); if (cb) b.onclick = () => { seg(box, b.dataset.v); cb(b.dataset.v); }; }); };
 
@@ -453,7 +476,7 @@ $('#quit').onclick = () => {
   $('#dlgQuit').close(); if (over()) return;
   const who = mine(); reset(); if (stage) stage.setPosition(boardMap(), true); game.over = who; save(); finish();
 };
-$('#dlgEnd').addEventListener('close', () => { if (endGen === gen && over() && stage) stage.setPosition(boardMap(), true); }); // gen — та же ли партия: событие close приходит не сразу // осмотреть доску: разбитый король снова стоит на своей клетке, позиция целая
+$('#dlgEnd').addEventListener('close', () => { if ($('#dlgEnd').open) return; if (endGen === gen && over()) { looked = gen; ending.g = -1; playing = false; if (stage) stage.setPosition(boardMap(), true); render(); } else if (stage) layout(); }); // gen — та же ли партия: событие close приходит не сразу // осмотреть доску: разбитый король снова стоит на своей клетке, позиция целая
 const again = () => (game.mode === 'friend' || pick.side === 'r' ? 'Сыграть ещё' : `Сыграть ещё ${game.me === 'w' ? 'чёрными' : 'белыми'}`); // цвета меняются по очереди — говорим заранее
 $('#again').onclick = $('#anew').onclick = () => { sound.unlock(); $('#dlgEnd').close(); newGame(game.mode, game.bot, pick.side === 'r' ? 'r' : other(game.me), game.rate); };
 $('#other').onclick = () => { $('#dlgEnd').close(); openNew(); };
