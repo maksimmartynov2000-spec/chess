@@ -121,7 +121,7 @@ export class Review {
     } else if (o.won === null) { if (!this.moved) { cap = ''; h = 'Партия ещё идёт'; t = 'Слабые ходы покажу, когда она закончится.'; } }
     else if (busy) { if (!this.moved) { cap = ''; h = 'Смотрю партию…'; t = 'Ходы уже можно листать.'; } }
     else if (this.fail) { if (!this.moved) { cap = ''; h = 'Не получилось посмотреть'; t = 'Закройте и откройте ещё раз.'; } b = 'Готово'; }
-    else if (!this.items.length) { if (!this.moved || this.at === this.n) { cap = ''; h = 'Крупных ошибок нет'; t = 'Хорошая игра! Ходы можно полистать.'; } b = 'Готово'; }
+    else if (!this.items.length) { if (!this.moved || this.at === this.n) { cap = ''; h = 'Крупных ошибок не вижу'; t = 'Ходы можно полистать.'; } b = 'Готово'; }
     else b = 'К слабому ходу';
     $('#revCap').textContent = cap; $('#revHead').textContent = h; $('#revText').textContent = t; $('#revSteps').innerHTML = x ? x.steps.map((q, i) => `<i class="s-${q.who}${i <= this.k ? ' on' : ''}"></i>`).join('') : '';
     $('#revMark').className = x ? 's-' + x.steps[this.k].who : ''; $('#revMark').innerHTML = x ? { own: '?', foe: '!', best: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l5 5L19.500 7"/></svg>' }[x.steps[this.k].who] : '';
