@@ -1,141 +1,138 @@
-// Просмотр и разбор партии: слой поверх той же сцены. Партия под ним стоит как была, соперник ждёт (figs.shut в js/app.js).
-// Что было не так, считает js/judge.js; здесь — экран: карточка с причиной, шаги по ходам, подсветка и стрелка.
+// Просмотр партии: слой поверх той же сцены. Партия под ним стоит как была, соперник ждёт (figs.shut в js/app.js).
+// Листаем ходы, а до трёх раз останавливаемся там, где шансы заметно упали («слабый ход»), и показываем на доске: ваш ход → ответ соперника → ход сильнее.
+// Ищет такие ходы js/judge.js. Объяснять словами, чем ход плох, экран не берётся (WORDS): говорим только о мате, он проверен перебором.
 import * as T from '../lib/three.js';
 import { Chess } from '../lib/chess.js';
-import { review } from './judge.js';
+import * as Judge from './judge.js';
 
-const RULES = 1, KEEP = 30; // RULES — вид записи разбора: поменялся расчёт — поднять, и партии разберутся заново; KEEP — сколько последних разборов помним
-const $ = (s) => document.querySelector(s), X = (sq) => sq.charCodeAt(0) - 100.5, Z = (sq) => 4.5 - sq[1];
-const side = (c, m) => (m === 'friend' ? (c === 'w' ? ' белых' : ' чёрных') : '');
+const RULES = 2, KEEP = 30, MOST = 3; // RULES — вид записи: поменялся расчёт — поднять, и партии посмотрятся заново; KEEP — сколько последних помним; MOST — слабых ходов за партию, не больше
+export const WORDS = !!Judge.WORDS; // можно ли говорить причины словами
+const $ = (s) => document.querySelector(s), X = (sq) => sq.charCodeAt(0) - 100.5, Z = (sq) => 4.5 - sq[1], foe = (c) => (c === 'w' ? 'b' : 'w');
 const mapOf = (c) => { const m = {}; for (const r of c.board()) for (const p of r) if (p) m[p.square] = p.color + p.type; return m; };
+const go = (c, u) => { try { return c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); } catch (e) { return null; } };
+const kingOf = (c, side) => c.board().flat().find((p) => p && p.type === 'k' && p.color === side).square;
 
 export class Review {
-  // app: { stage, sound, engine: () => новый движок, notes: { get, set }, san, still, shut } — shut зовём, когда закрыли
+  // app: { stage, sound, engine: () => новый движок, notes: { get, set }, san, still, drawn, shut, more } — drawn(доска) → чем кончилась вничью, { key, why }, или null; shut зовём, когда закрыли; more(o) → { text, go } — вторая кнопка: сыграть ещё или вернуться к партии
   constructor(app) { // going — статуя идёт или вот-вот пойдёт
     this.a = app; this.s = app.stage; this.on = false; this.run = 0;
     this.arrows = new T.Group(); this.arrows.visible = false; this.s.scene.add(this.arrows);
     const mat = (c, o, back) => new T.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false, fog: false, toneMapped: false, side: T.DoubleSide, ...(back ? { depthFunc: 6 } : {}) }); // 6 — только там, где что-то стоит ближе: стрелку видно и за статуей
-    this.mats = { bad: [mat(0xff5a34, .92), mat(0xff5a34, .38, true)], best: [mat(0x35b4ff, .92), mat(0x35b4ff, .38, true)] };
-    $('#revPrev').onclick = () => { this.tap(); this.step(this.at - 1); }; $('#revNext').onclick = () => { this.tap(); this.step(this.at + 1, true); };
-    $('#revAt').oninput = () => this.step(+$('#revAt').value); $('#revClose').onclick = () => this.close(); $('#revA').onclick = () => { this.tap(); this.first(); }; $('#revB').onclick = () => { this.tap(); this.second(); };
-    document.addEventListener('keydown', (e) => { if (!this.on || document.querySelector('dialog[open]')) return; if (e.key === 'Escape') this.close(); else if (e.target.id !== 'revAt' && e.key === 'ArrowLeft') this.step(this.at - 1); else if (e.target.id !== 'revAt' && e.key === 'ArrowRight') this.step(this.at + 1, true); });
+    this.mats = Object.fromEntries(Object.entries({ own: 0xffc64d, foe: 0xff5a34, best: 0x35b4ff }).map(([k, c]) => [k, [mat(c, .92), mat(c, .38, true)]])); // те же цвета — у полосок шагов на карточке
+    $('#revPrev').onclick = () => { this.tap(); this.back(); }; $('#revNext').onclick = () => { this.tap(); this.step(this.at + 1, true); };
+    $('#revAt').oninput = () => this.step(+$('#revAt').value); $('#revClose').onclick = () => this.close(); $('#revMain').onclick = () => { this.tap(); this.main(); }; $('#revMore').onclick = () => { this.tap(); this.more.go(); };
+    document.addEventListener('keydown', (e) => { if (!this.on || document.querySelector('dialog[open]')) return; if (e.key === 'Escape') this.close(); else if (e.target.id !== 'revAt' && e.key === 'ArrowLeft') this.back(); else if (e.target.id !== 'revAt' && e.key === 'ArrowRight') this.step(this.at + 1, true); });
   }
   tap() { this.a.sound.play('tap'); }
 
   // o: { id, mode, me, moves: [uci], won: 'w' | 'b' | '' | null (не закончена), title, info }; at — на каком ходу открыть
   open(o, at) {
     const c = new Chess(); this.o = o; this.maps = [mapOf(c)]; this.mv = [];
-    for (const u of o.moves) { this.mv.push(c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] })); this.maps.push(mapOf(c)); }
-    this.on = true; this.n = this.mv.length; this.items = []; this.res = null; this.focus = null; this.alt = false; this.moved = false; this.pct = 0; this.fail = false; this.seen = new Set(); this.t0 = performance.now();
+    for (const u of o.moves) { this.mv.push(go(c, u)); this.maps.push(mapOf(c)); }
+    this.on = true; this.n = this.mv.length; this.items = []; this.res = null; this.focus = null; this.k = 0; this.moved = false; this.pct = 0; this.fail = false; this.seen = new Set(); this.t0 = performance.now(); this.more = this.a.more(o);
     this.fx = this.s.effects; this.beat = this.s.tempo; this.kino = this.s.kino; this.s.kino = 'off';
-    $('#revName').textContent = o.title; $('#revInfo').textContent = o.info; $('#revAt').max = this.n; document.body.classList.add('rev'); $('#revName').focus({ preventScroll: true });
+    $('#revName').textContent = o.title; $('#revInfo').textContent = o.info; $('#revAt').max = this.n; $('#revMore').textContent = this.more.text; document.body.classList.add('rev'); $('#revName').focus({ preventScroll: true });
     this.stand(at === undefined ? this.n : Math.min(this.n, Math.max(0, at))); if (at !== undefined) this.moved = true;
     if (o.won !== null) this.study(); this.draw();
   }
+  // Закрыли посреди расчёта — движок тут же остановлен, откроют снова — посмотрим партию заново: новая игра и ход соперника ничего не ждут
   close() {
     if (!this.on) return; this.on = false; this.run++; clearTimeout(this.tm); clearTimeout(this.tk); if (this.stop) this.stop.abort(); if (this.eng) this.eng.stop(); this.stop = this.eng = null;
-    this.s.kino = this.kino; this.s.effects = this.fx; this.s.tempo = this.beat; this.arrow(); this.arrows.visible = false; document.body.classList.remove('rev'); this.a.shut();
+    this.calm(); this.s.kino = this.kino; this.far = null; this.arrow(); document.body.classList.remove('rev'); this.a.shut();
   }
 
   // ---------- расчёт ----------
   async study() {
-    const o = this.o, kept = this.a.notes.get(), old = kept.find((x) => x.i === o.id && x.v === RULES); if (old) { this.done(old.r); return; }
+    const o = this.o, mine = this.a.notes.get().filter((x) => x.i === o.id), kept = mine.find((x) => x.v === RULES), old = mine.find((x) => x !== kept); if (kept) { this.done(kept.r); return; } // old — запись прежнего расчёта: считаем заново, а не вышло — покажем её
     const stop = this.stop = new AbortController(), e = this.eng = this.a.engine();
     try {
-      const r = await review(e, { moves: o.moves, me: o.me, mode: o.mode, won: o.won }, { signal: stop.signal, onProgress: (k) => { if (this.stop === stop) { this.pct = k; this.bar(); } }, onFirst: (m) => { if (this.stop === stop) this.found([m]); } });
+      const r = await Judge.review(e, { moves: o.moves, me: o.me, mode: o.mode, won: o.won }, { signal: stop.signal, onProgress: (k) => { if (this.stop === stop) { this.pct = k; this.bar(); } }, onFirst: (m) => { if (this.stop === stop) this.found([m]); } });
       if (this.stop !== stop) return; e.stop(); this.stop = this.eng = null;
       this.a.notes.set([...this.a.notes.get().filter((x) => x.i !== o.id), { v: RULES, i: o.id, r }].slice(-KEEP)); this.done(r);
-    } catch (err) { if (this.stop !== stop) return; e.stop(); this.stop = this.eng = null; this.fail = true; this.draw(); } // движок отказал: листать ходы это не мешает
+    } catch (err) { if (this.stop !== stop) return; e.stop(); this.stop = this.eng = null; if (old) { this.done(old.r); return; } this.fail = true; this.draw(); } // движок отказал: листать ходы это не мешает
   }
-  found(l) { // ошибки по порядку ходов; первую показываем сразу, если человек ещё не листает сам
-    this.items = l.map((m) => ({ ...m, t: 'bad' })); if (this.focus) this.focus = this.items.find((x) => x.ply === this.focus.ply) || null;
-    if (!this.moved && !this.focus && this.items.length) { // разбор обычно занимает секунды: немного подождём, чтобы начать с первой по порядку
+  found(l) { // слабые ходы — по порядку партии; первый показываем сразу, если человек ещё не листает сам. Ход, который почти не уступал лучшему, слабым не зовём
+    this.items = l.filter((m) => m && !(m.loss < Judge.LIMIT)).sort((a, b) => b.loss - a.loss).slice(0, MOST).sort((a, b) => a.ply - b.ply).map((m) => ({ ...m, steps: this.steps(m) })).filter((x) => x.steps.length); if (this.focus) { this.focus = this.items.find((x) => x.ply === this.focus.ply) || null; if (this.focus) this.k = Math.min(this.k, this.focus.steps.length - 1); else { this.k = 0; this.stand(this.at); } } // перепроверка могла ход и отменить: тогда показ прерываем
+    if (!this.moved && !this.focus && this.items.length) { // расчёт обычно занимает секунды: немного подождём, чтобы начать с первого по порядку
       const ms = 4000 - (performance.now() - this.t0), g = this.run; if (this.res || ms < 0) this.show(this.items[0]); else { clearTimeout(this.tm); this.tm = setTimeout(() => { if (this.on && g === this.run && !this.res && !this.moved && !this.focus && this.items.length) this.show(this.items[0]); }, ms); this.draw(); }
     } else this.draw();
   }
-  done(r) { this.res = r; const first = !this.focus; this.found(r.mistakes); if (r.good) this.items.push({ ...r.good, t: 'good' }); if (first && !this.moved && !this.items.some((x) => x.t === 'bad') && r.good) this.focus = null; this.draw(); }
+  done(r) { this.res = r; this.found(r.mistakes); }
+  // Три шага: own — что сделали, foe — чем ответит соперник (партия этим ходом кончилась — шага нет), best — как было сильнее.
+  // { who, side, ply — с какой доски, line — ходы, name — что сказать, fact — каким правилом кончилась, text — причина словами, если их можно говорить }
+  steps(x) {
+    const o = this.o, w = x.why || {}, b = x.best || {}, bw = b.why || {}, l = x.line || [], reply = x.reply !== undefined ? x.reply : l[1] || null, duo = o.mode === 'friend', [A, B] = x.side === 'w' ? ['Белые', 'Чёрные'] : ['Чёрные', 'Белые'], same = !!reply && o.moves[x.ply + 1] === reply;
+    const doom = /^(mate|back-rank)/.test(w.kind), missed = /^missMate/.test(w.kind), hunt = missed || /^(mate|missMate|back-rank)/.test(bw.kind), long = l[1] === reply ? l.slice(1) : [reply], far = reply ? this.mates(x.ply + 1, long) : null, best = b.line && b.line[0] === b.uci ? b.line : [b.uci], win = b.uci ? this.mates(x.ply, best) : null;
+    const end = this.a.drawn(this.game(x.ply + 1)), over = !reply && end ? { stale: 'Пат — ничья', three: 'Повторение — ничья' }[end.key] || 'Ничья' : ''; // партия этим ходом кончилась вничью: правило называем, это факт
+    const own = { who: 'own', side: x.side, ply: x.ply, line: [o.moves[x.ply]], name: over || (duo ? `${A} пошли так` : 'Вы пошли так'), fact: over === 'Ничья' ? end.why : '', text: doom || missed ? '' : w.text };
+    // ответ — один ход; если в нём ещё ничего не взяли — до первого взятия соперником (вилка: шах, король ушёл, ладья взята). Мат — всегда до конца; слово «мат» — только если он на доске или доказан в расчёте
+    const answer = reply && { who: 'foe', side: foe(x.side), ply: x.ply + 1, line: long.slice(0, far && doom ? far : missed ? 1 : this.taken(x.ply + 1, long.slice(0, (x.show || w.show || 2) - 1))), name: far === 1 ? 'И это мат' : doom ? (w.kind === 'mateN' ? 'И дальше мат' : 'И мат в два хода') : duo ? (same ? `${B} так и ответили` : `${B} могли ответить так`) : same ? 'Соперник так и ответил' : 'Соперник мог ответить так', text: doom ? w.text : '' };
+    const better = b.uci && { who: 'best', side: x.side, ply: x.ply, line: best.slice(0, hunt && win ? win : 1), name: win === 1 ? 'Здесь был мат' : hunt ? (/2$/.test(missed ? w.kind : bw.kind) ? 'Здесь был мат в два хода' : 'Здесь был мат') : x.even === false ? 'Сильнее было так' : 'Сильнее было, например, так', text: missed ? w.text : bw.text };
+    return [own, answer, better].filter((q) => { if (!q) return false; const c = this.game(q.ply); return q.line.length && q.line.every((u) => u && go(c, u)); });
+  }
+  game(ply) { const c = new Chess(); for (const u of this.o.moves.slice(0, ply)) go(c, u); return c; }
+  mates(ply, l) { const c = this.game(ply); for (let i = 0; i < l.length && i < 5; i++) { if (!go(c, l[i])) return null; if (c.isCheckmate()) return i + 1; } return null; } // на каком по счёту ходу линии мат; дальше пяти не смотрим
+  taken(ply, l) { const c = this.game(ply); for (let i = 0; i < l.length && i < 3; i++) { const m = go(c, l[i]); if (!m) break; if (i % 2 === 0 && m.captured) return i + 1; } return 1; }
 
   // ---------- доска ----------
-  stand(n) { this.run++; this.going = false; this.far = null; this.at = n; this.s.effects = this.fx; this.s.tempo = this.beat; this.s.setPosition(this.maps[n], true); }
+  stand(n) { this.run++; this.going = false; this.far = this.now = null; this.at = n; this.calm(); this.s.setPosition(this.maps[n], true); }
+  calm() { this.s.effects = this.fx; this.s.tempo = this.beat; }
+  get map() { return this.far || this.maps[this.at]; } // что стоит на доске, когда все дошли; far — доска показа
   // Ход на доске: статуя просто идёт, взятая уходит в пол — без боя, иначе листать долго
   async walk(m) {
     this.going = true; this.light(); const g = ++this.run, r = m.to[1], cap = m.captured ? (m.isEnPassant() ? m.to[0] + m.from[1] : m.to) : null, rook = m.isKingsideCastle() ? ['h' + r, 'f' + r] : m.isQueensideCastle() ? ['a' + r, 'd' + r] : null;
     if (cap) { this.s.effects = 'off'; this.s.tempo = .4; }
     await this.s.play({ from: m.from, to: m.to, capture: cap, weight: 0, promo: m.promotion || null, rook, check: null }); if (g !== this.run || !this.on) return false;
-    this.going = false; this.s.effects = this.fx; this.s.tempo = this.beat; return true;
+    this.going = false; this.calm(); return true;
   }
-  step(n, go) { // листает сам: go — вперёд на один ход, статуя идёт
-    if (n < 0 || n > this.n) return; this.moved = true; if ((this.alt || this.far) && this.focus && n === this.at - 1) { this.back(); return; }
-    const near = go && !this.alt && !this.far && n === this.at + 1 && !this.a.still; this.alt = false;
-    if (near) { if (this.s.moving) this.stand(this.at); this.at = n; this.walk(this.mv[n - 1]).then((ok) => { if (ok) this.draw(); }); } else this.stand(n);
-    this.focus = this.items.find((x) => x.ply + 1 === n) || null; if (this.focus) this.linger(this.focus); this.draw();
+  step(n, on) { // листает сам: on — вперёд на один ход, статуя идёт
+    if (n < 0 || n > this.n) return; this.moved = true; clearTimeout(this.tk); const near = on && n === this.at + 1 && !this.a.still;
+    if (near) { if (this.s.moving || this.far) this.stand(this.at); this.at = n; } else this.stand(n);
+    this.k = 0; this.focus = this.items.find((x) => x.ply + 1 === n) || null; if (this.focus) { const x = this.focus; this.tk = setTimeout(() => { if (this.on && this.focus === x) this.seen.add(x.ply); }, 700); } // пришли на слабый ход сами — это его первый шаг; ползунком проехали мимо — ещё не просмотрен
+    if (near) this.walk(this.mv[n - 1]).then((ok) => { if (ok) this.draw(); }); this.draw();
   }
-  linger(x) { clearTimeout(this.tk); this.tk = setTimeout(() => { if (this.on && this.focus === x) this.seen.add(x.ply); }, 700); } // ползунком проехали мимо — ошибка ещё не просмотрена
-  // Показать ошибку: доска до неё, потом сам ход — видно, что поменялось. «Не взяли» и «упустили» смотрим на доске до хода
-  async show(x) {
-    this.focus = x; this.shown = ''; this.seen.add(x.ply); this.alt = false; const before = x.t === 'bad' && x.why.on === 'before'; this.stand(before ? x.ply : x.ply + (this.a.still ? 1 : 0)); this.going = !before && !this.a.still; this.draw(); if (!this.going) return;
-    const g = this.run; await this.s.wait(.45 * this.beat); if (g !== this.run || !this.on) return; this.at = x.ply + 1; this.draw(); if (await this.walk(this.mv[x.ply])) this.draw();
-  }
-  back() { const x = this.focus; this.alt = false; this.stand(x.why.on === 'before' ? x.ply : x.ply + 1); this.draw(); }
-  async better() { // лучший ход вместо сделанного
-    const x = this.focus; this.alt = true; this.shown = ''; this.stand(x.ply); this.going = !this.a.still; this.draw(); const { c, m } = this.other(x.ply, x.best.uci); if (this.a.still) { this.s.setPosition(mapOf(c), true); return; }
-    const g = this.run; await this.s.wait(.3 * this.beat); if (g === this.run && this.on && await this.walk(m)) this.light();
-  }
-  line() { const x = this.focus; if (!x || x.t !== 'bad') return null; const l = this.alt ? x.best.line : /^(edge|mate|threat|missThreat)/.test(x.why.kind) ? x.line : null, n = Math.min(l ? l.length : 0, this.alt ? x.best.show ?? 4 : x.why.show ?? 4); return n > 1 ? l.slice(0, n) : null; } // что показать кнопкой «Что дальше»: у самой ошибки — где словами не всё видно: мат, угроза и ответ соперника без причины
-  told() { return this.shown === (this.alt ? 'best' : 'bad') + this.focus.ply; }
-  async ahead() { // статуи сами проходят вариант, потом доска возвращается
-    const x = this.focus, alt = this.alt, l = this.line(), c = new Chess(); this.shown = (alt ? 'best' : 'bad') + x.ply; for (const m of this.o.moves.slice(0, x.ply)) c.move({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] });
-    c.move({ from: l[0].slice(0, 2), to: l[0].slice(2, 4), promotion: l[0][4] }); this.run++; this.going = false; this.far = { ply: x.ply + 1, map: mapOf(c), m: null }; this.s.setPosition(this.far.map, true); this.draw(); let g = this.run;
-    for (let i = 1; i < l.length; i++) {
-      const u = l[i], m = c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }), map = mapOf(c); await this.s.wait((this.a.still ? .9 : i > 1 ? .35 : .15) * this.beat); if (g !== this.run || !this.on) return;
-      this.far = { ply: x.ply + i, map, m }; this.draw(); if (this.a.still) this.s.setPosition(map, true); else { if (!await this.walk(m)) return; g = this.run; } this.light();
+  back() { if (this.focus && this.k) this.play(this.k - 1); else this.step(this.at - 1); } // в показе — на шаг назад, дальше — по партии
+  show(x) { this.focus = x; this.play(0); }
+  // Один шаг показа: доска встаёт как перед ходом, видна стрелка, и фигура по ней идёт. От ответа соперника к началу доска возвращается тоже движением: видно, что ход взяли назад
+  async play(k) {
+    const x = this.focus, q = x.steps[k], c = this.game(q.ply), swift = this.a.still || q.who === 'own' || !this.far, pace = this.beat, side_ = (i) => (i % 2 ? (q.who === 'foe' ? 'own' : 'foe') : q.who); clearTimeout(this.tk); clearTimeout(this.tm); this.seen.add(x.ply); this.k = k; this.at = q.who === 'best' ? x.ply : x.ply + 1;
+    this.calm(); let run = ++this.run; const live = () => run === this.run && this.on, start = mapOf(c), list = q.line.map((u) => { const m = go(c, u); return { m, map: mapOf(c), check: c.isCheck() ? kingOf(c, c.turn()) : '' }; }); this.going = true;
+    const set = this.s.setPosition(start, swift), mark = (i, over) => { this.far = over ? list[i].map : i ? list[i - 1].map : start; this.now = { who: side_(i), m: list[i].m, check: over ? list[i].check : '', t: this.label(q.ply + i, list[i].m) }; this.draw(); }; mark(0); if (!swift) { await set; if (!live()) return; }
+    for (const [i, y] of list.entries()) {
+      if (i) mark(i); await this.s.wait((this.a.still ? (i ? 1 : 0) : i ? .5 : k ? .25 : .45) * pace); if (!live()) return;
+      if (this.a.still) this.s.setPosition(y.map, true); else { this.far = y.map; if (!await this.walk(y.m)) return; run = this.run; } mark(i, true); this.going = i < list.length - 1;
     }
-    await this.s.wait(1.6 * this.beat); if (g !== this.run || !this.on) return; this.far = null; this.run++; if (alt) { const { c: k } = this.other(x.ply, x.best.uci); this.s.setPosition(mapOf(k), true); } else { this.at = x.ply + 1; this.s.setPosition(this.maps[this.at], true); } this.draw();
+    this.draw();
   }
   next() { const now = this.focus ? this.focus.ply : this.at - 1, l = this.items.filter((x) => x !== this.focus && !this.seen.has(x.ply)); return l.find((x) => x.ply > now) || l[0] || null; } // что ещё не смотрели: сначала дальше по партии, потом пропущенное
-  first() { const x = this.focus; if (x && x.t === 'bad') { if (!this.far && !this.told() && this.line()) this.ahead(); else if (this.alt) this.show(x); else this.better(); } else { const n = this.next() || this.items[0]; if (n) this.show(n); else this.close(); } }
-  second() { const n = this.next(); if (n) this.show(n); else this.close(); }
+  main() { // одна кнопка на всё: следующий шаг, следующий слабый ход, готово
+    const x = this.focus; if (x && this.k < x.steps.length - 1) { this.play(this.k + 1); return; }
+    if (!x && !this.next()) this.seen.clear(); const n = this.next(); if (n) this.show(n); else this.close();
+  }
 
   // ---------- карточка ----------
-  label(ply) { const m = this.mv[ply]; return `${(ply >> 1) + 1}${m.color === 'w' ? '.' : '…'} ${this.a.san(m)}`; }
+  label(ply, m = this.mv[ply]) { return `${(ply >> 1) + 1}${m.color === 'w' ? '.' : '…'} ${this.a.san(m)}`; }
   bar() { $('#revLoad i').style.transform = `scaleX(${this.pct})`; }
   draw() {
-    if (!this.on) return; const o = this.o, x = this.focus, busy = o.won !== null && !this.res && !this.fail, bad = this.items.filter((q) => q.t === 'bad'), next = this.next();
-    let h = this.at ? this.label(this.at - 1) : 'Начало партии', side_ = '', t = '', A = '', B = '';
-    if (x && x.t === 'bad') {
-      // номер — по порядку просмотра: первой показываем самую важную, и она «1 из 3», где бы ни стояла в партии
-      const l = [...this.seen].filter((p) => bad.some((q) => q.ply === p)), i = (l.includes(x.ply) ? l.indexOf(x.ply) : l.length) + 1; h = `Ошибка${side(x.side, o.mode)}${busy || bad.length < 2 ? '' : ` ${i} из ${bad.length}`}`; side_ = this.label(x.ply); t = `${x.why.text}.`; if (x.why.kind === 'edge' && /^Соперник (ответит|пойдёт)/.test(t) && !/, и /.test(t)) t = `Позиция стала хуже: ${t[0].toLowerCase()}${t.slice(1)}`; // фигур не потеряно — так и говорим, а не один ответ соперника
-      if (this.res && this.res.turning && this.res.turning.ply === x.ply && !/^mate/.test(x.why.kind) && t.length < 78) t += ' Это решило партию.'; // про мат и так ясно; карточка — до трёх строк
-      if (this.alt) { h = 'Лучше так'; side_ = this.best(x); t = x.best.why ? `${x.best.why.text}.` : x.before >= 60 ? 'Перевес оставался у вас.' : x.before > 40 ? 'Силы были равны.' : 'Так было бы легче держаться.'; if (o.mode === 'friend' && !x.best.why && x.before >= 60) t = `Перевес оставался у ${x.side === 'w' ? 'белых' : 'чёрных'}.`; }
-      if (this.far) { h = 'Что было бы дальше'; side_ = this.far.m ? `${(this.far.ply >> 1) + 1}${this.far.m.color === 'w' ? '.' : '…'} ${this.a.san(this.far.m)}` : side_; }
-      A = !this.far && !this.told() && this.line() ? 'Что дальше' : this.alt ? 'Как было' : 'Лучший ход'; B = next ? (next.t === 'good' ? 'Сильный ход' : 'Следующая') : busy ? '' : 'Готово';
-    } else if (x) { h = 'Сильный ход'; side_ = this.label(x.ply); t = `${x.text}.`; B = next ? 'Следующая' : 'Готово'; }
-    else if (busy) t = 'Смотрю партию. Ходы пока можно листать.';
-    else if (o.won === null) { t = 'Разобрать ошибки можно, когда партия закончится.'; B = 'Вернуться к партии'; }
-    else if (this.fail) { t = 'Разобрать не получилось. Закройте и попробуйте ещё раз.'; B = 'Готово'; }
-    else if (!bad.length) { const u = this.res.turning; if (this.at === this.n) { h = 'Крупных ошибок нет'; t = (this.res.count ? 'Были только мелкие неточности.' : o.mode === 'friend' ? 'Обе стороны играли ровно.' : 'Вы ни разу не отдали большой перевес.') + (u && u.side !== o.me && o.mode !== 'friend' ? ` Партию решила ошибка соперника: ${this.label(u.ply)}.` : ''); } if (this.items.length) A = 'Сильный ход'; B = 'Готово'; }
-    else { A = next ? (next.t === 'good' ? 'Сильный ход' : next.ply >= this.at ? 'Следующая ошибка' : 'К ошибке') : 'К первой ошибке'; }
-    $('#revHead').textContent = h; $('#revSide').textContent = side_; $('#revText').textContent = t.replace(/([.!?…])\.$/, '$1'); $('#revHead').className = x && x.t === 'bad' && !this.alt && !this.far ? 'bad' : '';
-    for (const [id, v] of [['#revA', A], ['#revB', B]]) { $(id).textContent = v; $(id).classList.toggle('hid', !v); } $('#revLoad').classList.toggle('hid', !busy || !!(A && B)); this.bar();
-    $('#revB').classList.toggle('sec', !!A); const r = $('#revAt'); r.value = this.at; r.setAttribute('aria-valuetext', this.at ? this.label(this.at - 1) : 'начало'); $('#revPrev').disabled = !this.at && !this.alt && !this.far; $('#revNext').disabled = this.at === this.n;
-    $('#revTicks').innerHTML = this.items.map((q) => `<i class="${q.t}${q === x ? ' on' : ''}" style="left:${(q.ply + 1) / this.n * 100}%"></i>`).join('');
+    if (!this.on) return; const o = this.o, x = this.focus, duo = o.mode === 'friend', busy = o.won !== null && !this.res && !this.fail, next = this.next(), last = x && this.k === x.steps.length - 1, m = this.at ? this.mv[this.at - 1] : null;
+    let cap = !this.at ? '' : this.at === this.n && o.won !== null ? 'Конец партии' : `Ход ${(this.at + 1) >> 1} из ${(this.n + 1) >> 1}`, h = m ? (duo ? (m.color === 'w' ? 'Ход белых' : 'Ход чёрных') : m.color === o.me ? 'Ваш ход' : 'Ход соперника') : 'Начало партии', t = m ? this.label(this.at - 1) : '', b = '';
+    if (x) { // номер — по порядку просмотра
+      const l = [...this.seen].filter((p) => this.items.some((q) => q.ply === p)), i = (l.includes(x.ply) ? l.indexOf(x.ply) : l.length) + 1, q = x.steps[this.k]; cap = `Слабый ход${duo ? (x.side === 'w' ? ' белых' : ' чёрных') : ''}${busy || this.items.length < 2 ? '' : ` ${i} из ${this.items.length}`}`;
+      h = q.name; if (q.fact) cap = ''; t = q.fact || (WORDS && q.text && `${q.text}.`.replace(/([.!?…])\.$/, '$1')) || (this.now ? this.now.t : this.label(x.ply)); b = !last || next ? 'Дальше' : busy ? '' : 'Готово';
+    } else if (o.won === null) { if (!this.moved) { cap = ''; h = 'Партия ещё идёт'; t = 'Слабые ходы покажу, когда она закончится.'; } }
+    else if (busy) { if (!this.moved) { cap = ''; h = 'Смотрю партию…'; t = 'Ходы уже можно листать.'; } }
+    else if (this.fail) { if (!this.moved) { cap = ''; h = 'Не получилось посмотреть'; t = 'Закройте и откройте ещё раз. Ходы можно листать.'; } b = 'Готово'; }
+    else if (!this.items.length) { if (!this.moved || this.at === this.n) { cap = ''; h = 'Крупных ошибок нет'; t = 'Хорошая игра! Ходы можно полистать.'; } b = 'Готово'; }
+    else b = 'К слабому ходу';
+    $('#revCap').textContent = cap; $('#revHead').textContent = h; $('#revText').textContent = t; $('#revSteps').innerHTML = x ? x.steps.map((q, i) => `<i class="s-${q.who}${i <= this.k ? ' on' : ''}"></i>`).join('') : '';
+    $('#revMain').textContent = b; $('#revMain').classList.toggle('hid', !b); $('#revLoad').classList.toggle('hid', !busy || !!b); this.bar();
+    const r = $('#revAt'); r.value = this.at; r.setAttribute('aria-valuetext', m ? this.label(this.at - 1) : 'начало'); $('#revPrev').disabled = !this.at && !(x && this.k); $('#revNext').disabled = this.at === this.n;
+    $('#revTicks').innerHTML = this.items.map((q) => `<i${q === x ? ' class="on"' : ''} style="left:${(q.ply + 1) / this.n * 100}%"></i>`).join('');
     this.light();
   }
-  other(ply, u) { const c = new Chess(); for (const m of [...this.o.moves.slice(0, ply), u]) c.move({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] }); return { c, m: c.history({ verbose: true }).at(-1) }; } // ход, которого в партии не было
-  best(x) { const { m } = this.other(x.ply, x.best.uci); return `${(x.ply >> 1) + 1}${m.color === 'w' ? '.' : '…'} ${this.a.san(m)}`; }
-  light() { // что подсветить: ход, о ком речь и кто бьёт
-    const x = this.focus, l = [], w = x && (this.alt ? null : x.why), last = this.at && !this.alt ? this.mv[this.at - 1] : null; let a = null;
-    const count = (kind, list) => { for (const q of list || []) if (this.maps[this.at][q] && !l.some((m) => m[1] === q && m[0] !== 'last')) l.push([kind, q]); }; // «бьют двое, защищает один»: синим — фигуры того, кто ошибся, красным — против него
-    if (this.far) { if (this.far.m) l.push(['last', this.far.m.from], ['last', this.far.m.to]); }
-    else if (this.alt) { const u = x.best.uci; l.push(['best', u.slice(0, 2)], ['best', u.slice(2, 4)]); a = ['best', u.slice(0, 2), u.slice(2, 4)]; }
-    else {
-      const before = w && w.on === 'before' && this.at === x.ply, after = w && w.on !== 'before' && this.at === x.ply + 1 && x.t === 'bad';
-      if (last && !before) l.push(['last', last.from], ['last', last.to]);
-      if (before) { for (const q of w.squares || []) if (!(w.guards || []).includes(q)) l.push(['best', q]); count('best', w.hits); count('check', w.guards); if (w.by && w.from && w.by !== w.from) a = ['best', w.by, w.from]; }
-      if (after && w.kind === 'edge') { const u = x.line && x.line[1]; if (u) a = ['bad', u.slice(0, 2), u.slice(2, 4)]; }
-      else if (after) { for (const q of w.squares || []) if (q !== w.by && this.maps[this.at][q] && !(w.guards || []).includes(q)) l.push(['check', q]); count('check', w.hits); count('best', w.guards); if (w.by && w.from && w.by !== w.from && this.maps[this.at][w.by]) a = ['bad', w.by, w.from]; }
-    }
-    if (this.going && !this.alt && !this.far) { a = null; l.splice(0, l.length, ...l.filter((m) => m[0] === 'last')); } this.s.setMarks(l); this.arrow(a); // пока статуя идёт, красного ещё нет: сначала ход, потом чем он плох
+  light() { // ход на доске и стрелка по нему, в показе — цветом шага; шах — красным под королём
+    const x = this.focus, w = this.now, m = w ? w.m : this.at ? this.mv[this.at - 1] : null, who = w ? w.who : x ? 'own' : '', k = who === 'best' ? 'best' : 'last', l = m ? [[k, m.from], [k, m.to]] : [];
+    if (w && w.check) l.push(['check', w.check]); this.s.setMarks(l); this.arrow(who && m ? [who, m.from, m.to] : null);
   }
   arrow(a) {
     for (const m of [...this.arrows.children]) { this.arrows.remove(m); m.geometry.dispose(); } this.arrows.visible = !!a; if (!a) { this.s.wake(); return; }

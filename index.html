@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2027-01-01·0aeb92bb">
+<meta name="app-build" content="2027-01-01·db88ac5a">
 <meta name="app-version" content="32">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
@@ -99,16 +99,17 @@
   #figRow button { min-width: 0; height: 56px; padding: 0; border: 1px solid var(--line); border-radius: 13px; background: var(--panel); display: grid; place-items: center; font-size: 32px; color: var(--muted); }
   #figRow button[aria-pressed="true"] { background: var(--ribbon); color: var(--gold2); border-color: var(--gold); }
 
-  /* разбор партии: сцена та же, сверху — чья партия, снизу — карточка; высота карточки не меняется, иначе прыгала бы доска */
-  #rev { position: fixed; inset: 0; z-index: 4; display: none; pointer-events: none; } .rev #rev { display: block; } .rev .bar, .rev #call { visibility: hidden; } #rev > * { pointer-events: auto; }
+  /* посмотреть партию: сцена та же, сверху — чья партия, снизу — карточка; высота карточки не меняется, иначе прыгала бы доска */
+  #rev { position: fixed; inset: 0; z-index: 4; display: none; pointer-events: none; } .rev #rev { display: block; } .rev .bar, .rev #call, .rev #say { visibility: hidden; } #rev > * { pointer-events: auto; }
   #revTop { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 8px calc(16px + env(safe-area-inset-left)); background: linear-gradient(rgba(3, 6, 16, .82), rgba(3, 6, 16, .6) 70%, transparent); }
   #revTop .who { flex: 1; max-width: none; } #revTop .who b { outline: none; } #revTop .icon { background: var(--panel); }
   #revCard { position: absolute; left: calc(10px + env(safe-area-inset-left)); right: calc(10px + env(safe-area-inset-right)); bottom: calc(10px + env(safe-area-inset-bottom)); max-width: 620px; margin: 0 auto; padding: 14px 16px 10px; border: 1px solid var(--gold); border-radius: 18px; background: rgba(11, 18, 38, .94); box-shadow: 0 8px 30px rgba(0, 0, 0, .5); }
-  #revSay { min-height: 104px; } #revCard h3 { display: flex; align-items: baseline; gap: 12px; margin: 0 0 4px; font: 600 21px/1.25 var(--serif); } #revCard h3 b { font-weight: 600; } #revHead.bad { color: var(--danger); } #revSide { margin-left: auto; color: var(--gold2); font-weight: 400; font-size: 19px; white-space: nowrap; }
-  #revText { margin: 0; font-size: 18px; line-height: 1.35; text-wrap: pretty; } #revBtn { display: flex; align-items: center; gap: 10px; min-height: 50px; margin-top: 8px; } #revBtn .btn { flex: 1; min-width: 0; min-height: 50px; margin: 0; padding: 6px 8px; font-size: 18px; }
+  #revSay { min-height: 90px; } #revSteps { display: flex; gap: 6px; height: 7px; margin-bottom: 9px; } #revSteps i { flex: 1; border-radius: 4px; background: #24315c; transition: background .25s; } #revSteps .s-own.on { background: #ffc64d; } #revSteps .s-foe.on { background: #ff5a34; } #revSteps .s-best.on { background: #35b4ff; } /* три шага, тех же цветов, что стрелки на доске */
+  #revCap { margin: 0; color: var(--gold2); font-size: 16px; line-height: 21px; } #revHead { margin: 1px 0 2px; font: 600 22px/1.25 var(--serif); } #revText { margin: 0; color: var(--muted); font-size: 16px; line-height: 1.3; text-wrap: pretty; }
+  #revBtn { display: flex; align-items: center; gap: 10px; min-height: 50px; margin-top: 8px; } #revBtn .btn { flex: 1; min-width: 0; min-height: 50px; margin: 0; padding: 6px 8px; font-size: 18px; }
   #revLoad { flex: 1; height: 6px; border-radius: 3px; background: #0b1328; box-shadow: 0 0 0 1px var(--line); overflow: hidden; } #revLoad i { display: block; height: 100%; background: var(--gold); transform-origin: 0 0; transform: scaleX(0); transition: transform .25s; }
   #revNav { display: flex; align-items: center; gap: 12px; margin-top: 8px; } #revNav > div { position: relative; flex: 1; } #revNav .rnd { width: 50px; height: 50px; flex: none; }
-  #revAt { display: block; position: relative; width: 100%; } #revTicks { position: absolute; z-index: 1; left: 17px; right: 17px; top: 0; bottom: 0; pointer-events: none; } #revTicks i { position: absolute; top: 34px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--danger); } #revTicks i.on { box-shadow: 0 0 0 2px #0b1226, 0 0 0 4px var(--danger); } #revTicks i.good { background: #6fd08c; }
+  #revAt { display: block; position: relative; width: 100%; } #revTicks { position: absolute; z-index: 1; left: 17px; right: 17px; top: 0; bottom: 0; pointer-events: none; } #revTicks i { position: absolute; top: 34px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--danger); } #revTicks i.on { z-index: 1; box-shadow: 0 0 0 2px #0b1226, 0 0 0 4px var(--danger); }
   #moves button { border: 0; background: none; padding: 9px 6px; margin: -9px -6px; min-height: 44px; font: inherit; color: var(--text); text-align: left; border-radius: 8px; } #moves button.now { color: var(--gold2); background: var(--ribbon); } #moves button.bad { color: var(--danger); }
 
   /* лента */
@@ -173,7 +174,7 @@
   @media (min-aspect-ratio: 4/3) { #dlgEnd { width: clamp(250px, 32vw, 360px); margin: auto calc(10px + env(safe-area-inset-right)) auto auto; } #dlgEnd::backdrop { background: linear-gradient(90deg, transparent 50%, rgba(3, 6, 16, .5)); } }
   @media (max-height: 700px) { #dlgEnd { padding: 10px 14px; } #dlgEnd h2 { font-size: 22px; margin-bottom: 4px; } #dlgEnd p { font-size: 17px; line-height: 1.3; margin-bottom: 4px; } #dlgEnd .btn { min-height: 44px; margin-top: 7px; padding: 6px 10px; font-size: 18px; } }
   @media (max-height: 380px) { #dlgEnd { padding: 6px 14px 7px; } #dlgEnd h2 { margin-bottom: 2px; } #dlgEnd .btn { margin-top: 5px; } } /* маленький телефон лёжа: окно без прокрутки и с третьей кнопкой */
-  @media (max-height: 340px) and (min-aspect-ratio: 4/3) { #dlgEnd[open] { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; } #dlgEnd > * { grid-column: 1 / -1; } #dlgEnd > #other, #dlgEnd > [data-close], #dlgEnd > #toReview, #dlgEnd > #again:has(+ #toReview) { grid-column: auto; } #dlgEnd > #again:has(+ #toReview) { padding: 4px; font-size: 16px; line-height: 1.1; } #dlgEnd p { margin-bottom: 2px; font-size: 16px; } #dlgEnd .sec { padding: 4px; font-size: 16px; line-height: 1.1; } } /* самый маленький: кнопки по две в ряд; toReview — «Разобрать партию» */
+  @media (max-height: 340px) and (min-aspect-ratio: 4/3) { #dlgEnd[open] { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; } #dlgEnd > * { grid-column: 1 / -1; } #dlgEnd > #other, #dlgEnd > [data-close], #dlgEnd > #toReview, #dlgEnd > #again:has(+ #toReview) { grid-column: auto; } #dlgEnd > #again:has(+ #toReview) { padding: 4px; font-size: 16px; line-height: 1.1; } #dlgEnd p { margin-bottom: 2px; font-size: 16px; } #dlgEnd .sec { padding: 4px; font-size: 16px; line-height: 1.1; } } /* самый маленький: кнопки по две в ряд; toReview — «Посмотреть партию» */
   #endRate:empty, #endFirst:empty { display: none; } #dlgEnd #endFirst { color: var(--gold2); font-size: 18px; letter-spacing: -.01em; } #endRate { color: var(--muted); } #endRate b { color: var(--gold2); font-size: 22px; }
   @media (max-height: 480px) { #dlgEnd #endFirst { font-size: 16px; letter-spacing: -.03em; } #endFirst:not(:empty) ~ #endText #endWhy { display: none; } } /* телефон лёжа: строка о первой победе — вместо «король под ударом» */
   .chip { flex: none; min-height: 44px; padding: 6px 16px; border-radius: 22px; border: 1px solid var(--gold); background: none; color: var(--gold2); font-size: 17px; } .chip[aria-pressed="true"] { background: var(--ribbon); }
@@ -221,7 +222,7 @@
     #shade { background: linear-gradient(90deg, rgba(3, 6, 16, .8), transparent 27%, transparent 73%, rgba(3, 6, 16, .8)); }
     :root { --edge: max(14px, env(safe-area-inset-left), env(safe-area-inset-right)); }
     #revTop, #revCard { left: auto; right: var(--edge); width: clamp(236px, 28vw, 330px); margin: 0; } #revTop { top: calc(6px + env(safe-area-inset-top)); padding: 0; background: none; } /* лёжа: всё справа, доска слева во всю высоту */
-    #revCard { bottom: calc(8px + env(safe-area-inset-bottom)); padding: 12px 12px 8px; } #rev { padding-left: env(safe-area-inset-left); } #revTop .who span { white-space: normal; line-height: 1.15; } #revSay { min-height: 146px; } #revCard h3 { font-size: 19px; flex-wrap: wrap; gap: 0 10px; } #revSide { font-size: 17px; margin-left: 0; } #revText { font-size: 17px; line-height: 1.3; } #revBtn .btn { font-size: 16px; padding: 4px; } #revNav { gap: 6px; } #revNav .rnd { width: 46px; height: 46px; }
+    #revCard { bottom: calc(8px + env(safe-area-inset-bottom)); padding: 12px 12px 8px; } #rev { padding-left: env(safe-area-inset-left); } #revTop .who span { white-space: normal; line-height: 1.15; } #revSay { min-height: 110px; } #revHead { font-size: 20px; line-height: 1.2; } #revBtn .btn { font-size: 16px; padding: 4px; } #revNav { gap: 6px; } #revNav .rnd { width: 46px; height: 46px; }
     .bar { width: calc(150px + var(--edge)); margin: 0; }
     .bar .who { flex: none; width: 100%; max-width: none; } .bar .who b, .bar .who span { white-space: normal; } .won { flex-wrap: wrap; }
     #top .who::before { left: -52px; width: 270px; }
@@ -282,7 +283,7 @@
     <button type="button" id="toNew"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Новая партия</span></button>
     <button type="button" data-figs><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20h8M9 20c0-4 1-6 1-9h4c0 3 1 5 1 9M12 11a3.200 3.200 0 1 0 0-6.400A3.200 3.200 0 0 0 12 11z"/></svg><span>Фигуры</span></button>
     <button type="button" id="openSet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg><span>Настройки</span></button>
-    <button type="button" id="openGames"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.500A1.500 1.500 0 0 1 5.500 4H12v16H5.500A1.500 1.500 0 0 1 4 18.500zM12 4h6.500A1.500 1.500 0 0 1 20 5.500v13a1.500 1.500 0 0 1-1.500 1.500H12M6.800 8.500h2.400M6.800 12h2.400M14.800 8.500h2.400M14.800 12h2.400"/></svg><span>Партии</span></button>
+    <button type="button" id="openGames"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.500A1.500 1.500 0 0 1 5.500 4H12v16H5.500A1.500 1.500 0 0 1 4 18.500zM12 4h6.500A1.500 1.500 0 0 1 20 5.500v13a1.500 1.500 0 0 1-1.500 1.500H12M6.800 8.500h2.400M6.800 12h2.400M14.800 8.500h2.400M14.800 12h2.400"/></svg><span>Посмотреть партию</span></button>
   </div>
   <p class="hint" id="rateNote">С подсказкой или отменой хода партия не идёт в рейтинг.</p>
   <div class="apart pair"><button type="button" class="btn sec" id="draw">Предложить ничью</button><button type="button" class="btn sec" id="resign">Сдаться</button></div>
@@ -312,7 +313,7 @@
 </dialog>
 
 <dialog id="dlgGames" aria-labelledby="hGames">
-  <div class="head"><h2 id="hGames" tabindex="-1" autofocus>Партии</h2>
+  <div class="head"><h2 id="hGames" tabindex="-1" autofocus>Посмотреть партию</h2>
   <button type="button" class="icon x" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div id="games"></div>
 </dialog>
@@ -375,7 +376,7 @@
   <p id="endText"><span id="endWhy"></span><span id="endSay"></span></p>
   <p id="endRate"></p>
   <button type="button" class="btn" id="again">Сыграть ещё</button>
-  <button type="button" class="btn sec" id="toReview">Разобрать партию</button>
+  <button type="button" class="btn sec" id="toReview">Посмотреть партию</button>
   <div class="pair"><button type="button" class="btn sec" id="other">Другой соперник</button><button type="button" class="btn sec" data-close>Осмотреть доску</button></div>
 </dialog>
 
@@ -403,8 +404,8 @@
     <button type="button" class="icon" id="revList" aria-label="Все ходы"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.500 6h.01M4.500 12h.01M4.500 18h.01"/></svg></button>
     <button type="button" class="icon" id="revClose" aria-label="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div id="revCard">
-    <div id="revSay" aria-live="polite"><h3><b id="revHead"></b><span id="revSide"></span></h3><p id="revText"></p></div>
-    <div id="revBtn"><div id="revLoad" role="progressbar" aria-label="Смотрю партию"><i></i></div><button type="button" class="btn" id="revA"></button><button type="button" class="btn sec" id="revB"></button></div>
+    <div id="revSay" aria-live="polite"><div id="revSteps" aria-hidden="true"></div><p id="revCap"></p><h3 id="revHead"></h3><p id="revText"></p></div>
+    <div id="revBtn"><button type="button" class="btn sec" id="revMore"></button><div id="revLoad" role="progressbar" aria-label="Смотрю партию"><i></i></div><button type="button" class="btn" id="revMain"></button></div>
     <div id="revNav"><button type="button" class="rnd" id="revPrev" aria-label="Ход назад"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
       <div><div id="revTicks"></div><input type="range" id="revAt" min="0" max="1" step="1" aria-label="Ход партии"></div>
       <button type="button" class="rnd" id="revNext" aria-label="Ход вперёд"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div>
