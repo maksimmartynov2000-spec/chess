@@ -355,6 +355,7 @@ export class Stage {
       now = t * sec; if (!shut) { if (t < 1) G.put(now); g.position.y = -1.25 * (1 - clamp((now - .42) / .2, 0, 1)); } // тень-пятно — вместе с постаментом
       if (!lit && now >= from && t < 1) { lit = true; this.heft.split(p, G.seats, g.position, () => clamp((now - CLOSE - .02) / glow, 0, 1), (CLOSE - from) * .85 / this.beat); }
       if (!shut && now >= CLOSE) { shut = true; G.end(); g.visible = true; g.position.y = 0; if (t < 1) { this.emit('stop', p, 1, .85); this.puff(at(p.sq), .40, .42, 5, .7); this.heft.breath(g.position, .8); } }
+      const F = this.flash, k = clamp((now - .30) / (CLOSE - .30), 0, 1), u = clamp((now - CLOSE) / (sec - CLOSE), 0, 1); F.visible = t < 1 && k > 0; F.position.copy(g.position).setY(p.K.height * .5); F.scale.setScalar(shut ? 2.1 + 1.5 * easeOut(u) : 1.1 + k); F.material.opacity = shut ? .95 * (1 - u) ** 1.5 : .42 * k * k; // тёплый свет внутри: разгорается, пока куски сходятся, и вспыхивает, когда сошлись, — с доски короля видно среди остальных
       if (shut) this.plumb[p.side] = 1 - ease(clamp((now - CLOSE) / (sec - CLOSE), 0, 1));
     });
   }
