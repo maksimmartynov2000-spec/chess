@@ -107,6 +107,7 @@ const seat = (white) => (white ? 0 : Math.PI) + (eye ? eye.az : 0);
 const home = () => (game.mode === 'bot' ? (game.me === 'w' ? 0 : Math.PI) : set.spin === 'on' && !over() ? (chess.turn() === 'w' ? 0 : Math.PI) : Math.round(stage.az / Math.PI) * Math.PI); // обычное место: свои фигуры всегда снизу, как бы ни закрутили доску
 const viewName = (home) => { $('#viewTxt').textContent = home ? 'Вид сверху' : 'Обычный вид'; };
 function keepView() {
+  if (reviewing()) return; // в разборе вид свой, на время: вид партии от него не меняется
   const v = stage.view(); eye = stage.isHome ? null : { az: v.az - Math.round(v.az / Math.PI) * Math.PI, pol: v.pol, zoom: v.zoom };
   if (!stage.isHome) once('home', 'Вернуть обычный вид — дважды коснитесь пустого места.', 4600);
   store.set('view', eye); store.set('top', false); viewName(stage.isHome); if (game.mode === 'friend') render();
@@ -539,7 +540,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeFigs(
 
 // ---------- партии и разбор ----------
 // Просмотр партии занимает доску, как просмотр фигур: соперник и облако ждут (figs.shut)
-let rev = null, back = '', revWait = null; // back — откуда пришли: туда и вернёмся
+let rev = null, back = '', revWait = null, seen = null; /* seen — вид партии на время разбора */ // back — откуда пришли: туда и вернёмся
 const plural = (n, a, b, c) => (n % 10 === 1 && n % 100 !== 11 ? a : n % 10 > 1 && n % 10 < 5 && (n % 100 < 12 || n % 100 > 14) ? b : c), turns = (n) => { const k = Math.ceil(n / 2); return `${k} ${plural(k, 'ход', 'хода', 'ходов')}`; };
 const outcome = (o) => (o.won === null ? 'не закончена' : o.won === '' ? 'ничья' : o.mode === 'friend' ? `победили ${NAME[o.won].toLowerCase()}` : o.won === o.me ? 'победа' : 'поражение');
 const notes = { get: () => { const k = shelves.get(shelves.on, 'notes', null); return k && Array.isArray(k.l) ? k.l.filter((x) => x && x.i && x.r && Array.isArray(x.r.mistakes)) : []; }, set: (l) => shelves.set(shelves.on, 'notes', { v: 1, l }) }; // разборы — только на этом устройстве: в облако не идут, их можно посчитать заново
@@ -557,10 +558,10 @@ async function openReview(o, at, from = '') {
   if (!stage || figs.done || !o) return; back = from; figs.shut = new Promise((r) => { figs.done = r; });
   while (playing) { stage.hurry = true; await new Promise((r) => setTimeout(r, 30)); } await stage.calm(); choose(null);
   if (!rev) rev = new Review({ stage, sound, engine: () => new Engine(), notes, san: ruSan, still: calm, shut: shutReview });
-  rev.open(o, at); if (reviewing()) { stage.az = seat(o.mode === 'friend' || o.me === 'w'); layout(); stage.touch(); }
+  const v = stage.view(), top = stage.isTop; rev.open(o, at); if (reviewing()) { seen = v; stage.look({ top, az: o.mode === 'friend' || o.me === 'w' ? 0 : Math.PI, zoom: 1, sec: 0 }); layout(); stage.touch(); } // доска целиком и ровно, даже если в партии вид приближен: ошибка бывает и у края
 }
 function shutReview() {
-  stale = false; place(); stage.az = home_(); const r = figs.done; figs.done = null; render(); layout(); stage.touch(); r();
+  stale = false; place(); stage.setView(seen); seen = null; stage.az = home_(); const r = figs.done; figs.done = null; render(); layout(); stage.touch(); r();
   if (back === 'games') openGames(); else if (back === 'end' && over()) showEnd(); back = '';
 }
 $('#openGames').onclick = () => { leave(); openGames(); };
@@ -574,7 +575,7 @@ $('#revList').onclick = () => { // запись партии: коснулись
 
 // ---------- для обновления: когда нельзя мешать и что вернуть ----------
 M.busy = () => splash || playing || thinking || !!document.querySelector('dialog[open]') || sound.playing || !!(stage && stage.moving);
-M.save = () => ({ view: stage ? stage.view() : pending, fig: figs.v && figs.v.on ? figs.v.state() : figs.wait, rev: rev && rev.on ? { ...rev.state(), back } : revWait });
+M.save = () => ({ view: stage ? seen || stage.view() : pending, fig: figs.v && figs.v.on ? figs.v.state() : figs.wait, rev: rev && rev.on ? { ...rev.state(), back } : revWait });
 M.restore = (s) => {
   if (s && s.fig && FIG[s.fig.kind] && ['w', 'b'].includes(s.fig.side)) { if (stage && !splash) openFigs(s.fig); else figs.wait = s.fig; }
   if (s && s.rev && s.rev.id) { if (stage && !splash) reopen(s.rev); else revWait = s.rev; }
