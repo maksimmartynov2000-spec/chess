@@ -79,8 +79,8 @@ export class Pair {
   still() { const f = this.pal, ms = f && f.saw ? LONG + 50 - (Date.now() - f.saw.t) : 0; clearTimeout(this.tm); if (ms > 0) this.tm = setTimeout(() => this.app.draw(), ms); } // долгое молчание: строка поменяется сама
   sealed(no) { const g = this.pal && this.pal.g; return !!g && (g.no > no || (g.no === no && !!g.over)); } // итог есть у обоих: только тогда он идёт в счёт
   score(...l) { const s = [0, 0]; for (const r of this.T.past(this.box.sid).p) if (l.includes(this.of(r.i))) { const k = r.r === '' ? .5 : r.r === r.c ? 1 : 0; s[0] += k; s[1] += 1 - k; } return s; }
-  sum(l) { const s = this.score(...l); return s[0] + s[1] ? `${half(s[0])} : ${half(s[1])}` : ''; }
-  total(f, k) { const s = this.score(f); return `${half(s[0] + (k === undefined ? 0 : k))} : ${half(s[1] + (k === undefined ? 0 : 1 - k))}`; } // k — чем кончилась партия, которой в записях ещё нет
+  sum(l) { const s = this.score(...l); return s[0] + s[1] ? `${half(s[0])}\u00a0:\u00a0${half(s[1])}` : ''; }
+  total(f, k) { const s = this.score(f); return `${half(s[0] + (k === undefined ? 0 : k))}\u00a0:\u00a0${half(s[1] + (k === undefined ? 0 : 1 - k))}`; } // k — чем кончилась партия, которой в записях ещё нет
 
   move(uci) { const t = this.live; if (!t || !t.move(uci)) return false; this.sent = Date.now(); setTimeout(() => this.app.draw(), SLOW + 50); return true; } // записан и уходит; показать — дело доски
   get late() { const t = this.live; return !!t && t.late && (!t.net || Date.now() - this.sent > SLOW); }
@@ -122,7 +122,7 @@ export class Pair {
     const el = $('#pairBox'), f = this.last, one = this.app.spin() ? 'Ходите по очереди' : 'По очереди, доска не поворачивается'; if (first) this.side = '';
     if (!f) { el.innerHTML = `<div class="ways">${way('one', ONE, 'На одном экране', one)}${way('two', TWO, 'На двух экранах', 'У каждого свой')}</div>`; return; }
     const g = f.g, on = !!g && !g.over, t = this.link(f), me = on ? g.you : this.side || (g ? other(g.you) : 'w'), s = this.score(f), n = s[0] + s[1];
-    const wait = f.saw && g && f.saw.no === g.no && (on ? !t.mine : !t.mayStart) && Date.now() - f.saw.t > DAY, since = wait ? ` Ждём с ${new Date(f.saw.t).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}.` : '', anew = wait ? '<button type="button" class="btn sec" data-p="renew">Позвать заново</button>' : '';
+    const wait = f.saw && g && f.saw.no === g.no && (on ? !t.mine : !t.mayStart) && Date.now() - f.saw.t > DAY, since = wait ? ` Ждём с ${new Date(f.saw.t).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }).replace(' ', '\u00a0')}.` : '', anew = wait ? '<button type="button" class="btn sec" data-p="renew">Позвать заново</button>' : '';
     const what = f.st !== 'friends' ? '<p class="hint">Связи больше нет. Нужны новые цифры.</p><button type="button" class="btn" data-p="again">Позвать снова</button><button type="button" class="btn sec" data-p="enter">Ввести цифры друга</button>'
       : on ? `<p class="hint">${!f.saw || f.saw.no !== g.no ? `${this.call(f)} зовёт играть. Вы играете ${SIDES[me]}.` : `Партия идёт. ${t.mine ? 'Ваш ход.' : `Ходит ${this.call(f)}.`}${since}`}</p><button type="button" class="btn" data-p="play">${f.saw && f.saw.no === g.no ? 'Продолжить' : 'Играть'}</button>${anew}`
       : g && !t.mayStart ? `<p class="hint">Следующую партию начинает ${this.call(f)}. ${since ? since.trim() : 'Мы сразу скажем.'}</p>${anew}`

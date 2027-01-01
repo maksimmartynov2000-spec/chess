@@ -616,7 +616,7 @@ function sitWith(f) { // партия с другом — на доску: но�
   save(); render(); const g = gen; setTimeout(() => { if (g === gen) follow(); }, rest);
 }
 function toFoe() { // обратно к партии с соперником: она ждала там, где её оставили
-  reset(); pair.sit(null); const was = load(); if (stage) { stage.setPosition(boardMap(), true); stage.look({ az: home_(), zoom: eye ? eye.zoom : 1, sec: .9 }); } render(); if (!was) openNew(); else if (!over()) wakeBot(); which();
+  for (const q of ['#dlgEnd', '#dlgQuit']) if ($(q).open) $(q).close(); /* друг закрыл игру, а на экране ещё её итог */ reset(); pair.sit(null); const was = load(); if (stage) { stage.setPosition(boardMap(), true); stage.look({ az: home_(), zoom: eye ? eye.zoom : 1, sec: .9 }); } render(); if (!was) openNew(); else if (!over()) wakeBot(); which();
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) pair.wake(); }); addEventListener('online', () => pair.wake());
 

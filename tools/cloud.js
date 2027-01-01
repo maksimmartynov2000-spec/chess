@@ -170,7 +170,7 @@ const A = 'TEST-2222', B = 'TEST-3333', OFF = 'TEST-4444', PAPA = 'Щукарь'
     const S = srv(), a = await dev(S, { ...OLD, past: { v: 1, o: {}, p: [game(1), game(2)] }, two }), b = await dev(S); ok((await st(a)).mode === 'two', 'на доске партия с другом'); await login(a, A); await sync(a, false); const t = J(rec(S));
     ok(!/Аня|aaaaaaaa|"two"/.test(t) && rec(S).p.length === 2 && rec(S).p.every((x) => x.d === 2), 'в облако ушли две партии, без имени и ключа'); ok((rec(S).g || { moves: [] }).moves.join(' ') === 'e2e4 e7e5', 'текущая партия в облаке — с соперником, а не с другом');
     await login(b, A); await sync(b); let r = await st(b); ok(r.past.length === 2 && r.past.every((x) => x.d === 2) && r.mode === 'bot', 'на другом устройстве партии есть, друга нет'); await start(b); await play(b, MATE); await sync(b, false); await sync(a); r = await st(a);
-    ok(r.mode === 'two' && r.moves === 'e2e4' && r.past.length === 3, 'счёт пришёл, партия с другом на доске не тронута'); ok(await a.evaluate(() => __app.pair.total(__app.pair.pal)) === '2 : 0', 'счёт с другом прежний');
+    ok(r.mode === 'two' && r.moves === 'e2e4' && r.past.length === 3, 'счёт пришёл, партия с другом на доске не тронута'); ok(await a.evaluate(() => __app.pair.total(__app.pair.pal).replace(/\s/g, ' ')) === '2 : 0', 'счёт с другом прежний');
   });
 
   await Promise.all([0, 1, 2].map(async () => { while (jobs.length) await run(jobs.shift()); }));
