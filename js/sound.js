@@ -108,6 +108,9 @@ export class Sound {
       case 'crush': S('dust', .10 + .14 * a, { rate: lerp(1.3, .95, a) * rnd(.08), wet: .5 }); S('chipS', .10 + .22 * a, { rate: .8 * rnd(.10), wet: .5 }); break; // раздавил в пыль
       case 'magic': S('magic', .40, { skip: Math.max(0, RAISE - a), after: Math.max(0, a - RAISE), cut: true }); break; // a — через сколько пешка расколется
       case 'rise': S('rise', .23, { wet: 1.2 }); this.drag('grindL', a, .24 * vol, .8, pan); break;
+      case 'gather': this.drag('turnL', a, .22 * vol, .82 * rnd(.03), pan, .8); S('dust', .12, { rate: .8 * rnd(.06), wet: .6 }); break; // павший король собирается: куски сдвинулись с пола
+      case 'seat': S(a > .5 ? 'chipM' : 'chipS', .08 + .10 * a, { rate: .84 * rnd(.10), wet: .5 }); break; // кусок встал на место
+      case 'muster': this.drag('grindL', a, .17 * vol, .78, pan); break; // остальные поднимаются из пола, все разом
       case 'check': S('check', .48, { pan: 0 }); this.duck(.3, 1); break;
       case 'mate': S('mate', .50, { pan: 0 }); this.duck(.2, 2.5); break;
       case 'dim': S('dim', .17, { cut: true }); break;

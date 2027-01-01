@@ -296,7 +296,7 @@ async function answer(next, g) {
   await figs.shut; if (g !== gen) return; // смотрят фигуры — соперник подождёт с ходом
   thinking = false; go(u.uci, u.gift);
 }
-function wakeBot() { const n = nextBot(); if (n) answer(n, gen); }
+function wakeBot(rest) { const n = nextBot(); if (n) answer(rest ? n.then(async (u) => { await rest; return u; }) : n, gen); } // rest — раньше этого не ходить
 
 const canUndo = () => { const n = game.moves.length; if (game.over) return true; return game.mode === 'friend' ? n > 0 : n > (game.me === 'w' ? 0 : 1); };
 function reset() { gen++; playing = thinking = false; sel = null; engine.stop(); if (stage) stage.select(null); }
@@ -317,9 +317,12 @@ function newGame(mode, id, side, rate = 0) {
   reset(); spoke = -9; said = new Set(); bored = 0;
   const me = side === 'r' ? (Math.random() < .5 ? 'w' : 'b') : side;
   chess = new Chess(); game = { v: 1, mode, bot: id, rate: okRate(rate) || botById(id).rate, u: false, me: mode === 'friend' ? 'w' : me, moves: [], over: null, counted: false, id: newId(), n: game.n, t: 0, b: 0 }; save(); // счётчики общие с прежней партией: новая её сменяет
-  if (stage) { stage.setPosition(boardMap(), set.effects === 'off'); stage.look({ az: seat(game.me === 'w'), zoom: eye ? eye.zoom : 1, sec: 1.1 }); }
+  let rest = 0; if (stage) {
+    const az = seat(game.me === 'w'), king = stage.pomp && !!stage.ruins && Math.cos(az - stage.az) < .9; rest = king ? 1500 : stage.pomp ? 800 : 0; // король собирается из обломков: доска поворачивается чуть погодя, чтобы это было видно
+    stage.muster(boardMap(), set.effects === 'off'); stage.look({ az, zoom: eye ? eye.zoom : 1, sec: king ? .9 : 1.1, late: king ? .6 : 0 });
+  }
   render(); say(again ? 'again' : 'start');
-  wakeBot();
+  wakeBot(rest && new Promise((r) => setTimeout(r, rest))); // фигуры ещё встают: соперник подождёт
 }
 
 // Законченная партия: i — номер, b и e — начало и конец, m — с кем, f — соперник, q — его сила (рейтинг), k — сколько сделано ходов обеими сторонами, u: 1 — ход отменяли, a — версия приложения,

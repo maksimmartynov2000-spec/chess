@@ -52,14 +52,15 @@ export function warm(K) { outline(K); K.parts.forEach((c) => { centre(c); hull(c
 
 export class Rubble {
   // list — куски: sup — точки опоры на другие куски, on — на чём лежит, floor — когда касался пола; { m — модель, c — заготовка, vel, spin, late — когда оторвётся, f — когда рассыплется }
-  constructor(stage, list, { rate, from, height, side, kind, wave }) {
-    Object.assign(this, { s: stage, list, rate, from, height, side, kind, wave }); this.g = { position: from }; this.t = 0; this.heard = false; this.free = new Set(); this.axis = new Map();
+  constructor(stage, list, { rate, from, height, side, kind, wave, keep }) {
+    Object.assign(this, { s: stage, list, rate, from, height, side, kind, wave, keep }); this.g = { position: from }; this.t = 0; this.heard = false; this.free = new Set(); this.axis = new Map();
     list.forEach((x, i) => { const h = hull(x.c); Object.assign(x, { i, h, P: new Float32Array(h.length), r: x.c.r, k: x.c.k, on: [], sup: [], props: [], swept: 0, sc: 1, rest: false, down: false, still: 0, gone: false, knock: -1, home: x.m.position.clone(), bend: Math.random() < .5 ? -1 : 1 }); this.place(x); });
   }
   // Устройство не успевает: мелкая половина кусков рассыпается, едва коснётся пола, остальные считаются реже. Сквозь статуи и пол по-прежнему никто не проходит
   ease() { this.easy = true; [...this.list].sort((a, b) => b.c.vol - a.c.vol).slice(Math.ceil(this.list.length * .55)).forEach((x) => { x.spare = true; }); }
   get apart() { return clamp((this.t - HOLD) / .07, 0, 1); } // куски разошлись: трещин больше не видно
-  kill() { this.list.forEach((x) => this.s.scene.remove(x.m)); this.s.debris.delete(this); this.s.shadows = true; }
+  kill() { this.list.forEach((x) => this.s.scene.remove(x.m)); this.s.debris.delete(this); this.s.fallen.delete(this); this.s.shadows = true; }
+  lie() { this.s.debris.delete(this); this.s.fallen.add(this); this.s.shadows = true; } // keep: куски павшего короля не рассыпаются. Улеглись — больше не считаем, лежат до новой партии (Gather) или пока доску не расставят заново
 
   // Крайние точки на своих местах
   place(x) {
@@ -111,12 +112,13 @@ export class Rubble {
       x.on = x.on.filter((y) => !y.gone && !y.dust); x.sup = x.sup.filter((q) => !q.y || x.on.includes(q.y)); if (this.firm(x) < .1) { x.rest = false; x.still = 0; }
     }
     for (const x of this.list) { // под конец обломок рассыпается в пыль там, где лежит
+      if (this.keep && !x.dust && !(x.spare && x.down)) continue;
       if (x.spare && !x.gone && !x.dust && x.down) x.f = Math.min(x.f, this.t); else if (x.gone || this.t < x.f) continue; else if (!x.dust && this.t < LAST && (!x.rest || this.t < x.since + .2 || this.list.some((y) => !y.gone && !y.dust && y.sup.some((q) => q.y === x)))) { x.f = this.t; continue; } // ещё катится или на нём лежат: куча рассыпается сверху вниз
       const k = clamp((this.t - x.f) / FADE, 0, 1); if (!x.dust) { x.dust = 1; s.puff(x.m.position.clone().setY(x.lo), x.r * .5, .2 + x.r, 2, .55); this.grit(x, 3 + Math.round(x.r * 14)); }
       const lo = x.lo; x.sc = 1 - k * k * .98; x.m.scale.setScalar(x.sc); this.place(x); if (x.rest && x.low) for (let i = 0; i < 3; i++) this.shift(x, 0, this.base(x).up, 0); else this.shift(x, 0, lo - x.lo, 0); // низ остаётся на полу, у края доски — на краю
       if (k === 1) this.lose(x);
     }
-    if (this.t > LIFE || this.list.every((x) => x.gone)) this.kill();
+    if (this.keep) { if (this.t > LIFE + 1 || this.list.every((x) => x.gone || (x.rest && !x.dust))) this.lie(); } else if (this.t > LIFE || this.list.every((x) => x.gone)) this.kill();
   }
   lose(x) { x.gone = true; x.m.visible = false; this.s.scene.remove(x.m); }
 
@@ -257,6 +259,35 @@ export class Rubble {
   quake(g, r) { for (const x of this.list) { if (x.gone || !x.down) continue; const p = x.m.position, dx = p.x - g.x, dz = p.z - g.z, L = Math.hypot(dx, dz) || 1, k = clamp(1.25 - L / r, 0, 1); if (!k) continue; x.vel.x += dx / L * 1.1 * k; x.vel.z += dz / L * 1.1 * k; x.vel.y += 1.5 * k; x.spin.set(dz / L * 5 * k, x.bend * k, -dx / L * 5 * k); x.rest = false; } }
 }
 const Q = new Q4(), E = new V3();
+
+// Обратно: статуя p собирается из своих же кусков (left — где они остались). Каждый отрывается от пола там, где лежал, растёртый в пыль вырастает из неё на том же месте; снизу вверх подлетают к статуе снаружи и встают с ходу, как к магниту.
+// Сцена зовёт put(сколько секунд прошло), последний кусок на месте — к CLOSE
+export const CLOSE = .96;
+export class Gather {
+  constructor(stage, p, left) {
+    const g = p.g, k = p.mesh.scale.x, c0 = g.position; g.updateMatrixWorld(); this.s = stage; this.p = p; this.k = k;
+    this.list = left.list.map((x, i) => {
+      const { c, m } = x, to = c.c.clone().multiplyScalar(k).applyMatrix4(g.matrixWorld), from = m.position.clone(), h = to.y / p.K.height, far = Math.hypot(to.x - from.x, to.z - from.z), out = new V3(to.x - c0.x, 0, to.z - c0.z); if (out.length() < .04) out.set(Math.cos(i * 2.4), 0, Math.sin(i * 2.4)); out.normalize();
+      if (x.gone) { m.visible = true; stage.scene.add(m); from.y = ground(from.x, from.z); } m.castShadow = c.cast;
+      const t0 = .05 + .20 * h + .05 * (i * .618 % 1), t1 = CLOSE - .38 * (1 - h) - .04 * (i * .382 % 1);
+      return { c, m, from, to, turn: m.quaternion.clone(), sc: x.gone ? .02 : x.sc, lo: x.gone ? from.y : x.lo, t0, t1, i, up: new V3(from.x, from.y + Math.min(2.2, .55 + .35 * far), from.z), by: to.clone().addScaledVector(out, .42).setY(to.y + .12 + Math.min(.9, .16 * far)), seat: false, off: false };
+    });
+  }
+  // Где куски встанут: по этим местам сцена рисует швы
+  get seats() { return this.list.map(({ c, to }) => { const m = new T.Group(); m.position.copy(to); m.quaternion.copy(this.p.g.quaternion); m.scale.setScalar(this.k); return { c, m }; }); }
+  put(t) {
+    const q1 = this.p.g.quaternion, s = this.s;
+    for (const x of this.list) {
+      const { m, from, up, by, to } = x, u = clamp((t - x.t0) / (x.t1 - x.t0), 0, 1); if (x.seat) continue;
+      if (u && !x.off) { x.off = true; s.puff(E.copy(from).setY(x.lo), x.c.r * .5, .16 + x.c.r * .8, 1, .5); s.crumbs(from, 2 + Math.round(x.c.r * 8), this.p.side, x.c.r * .6, .03); }
+      const e = .5 * u * u * (3 - 2 * u) + .5 * u * u, o = 1 - e; // трогается тяжело, а на место встаёт с ходу
+      m.position.set(0, 0, 0).addScaledVector(from, o * o * o).addScaledVector(up, 3 * o * o * e).addScaledVector(by, 3 * o * e * e).addScaledVector(to, e * e * e); if (!u) m.position.y += Math.abs(Math.sin(t * 75 + x.i * 2)) * .012 * Math.min(1, t / .05); // перед отрывом дрожит
+      const w = clamp(u / .88, 0, 1); m.quaternion.copy(x.turn).slerp(q1, w * w * (3 - 2 * w)); m.scale.setScalar(this.k * (x.sc + (1 - x.sc) * Math.min(1, u * 2.2)));
+      if (u === 1) { x.seat = true; m.position.copy(to); m.quaternion.copy(q1); s.emit('seat', this.p, clamp(Math.cbrt(x.c.vol) * 3.2, 0, 1)); }
+    }
+  }
+  end() { for (const x of this.list) this.s.scene.remove(x.m); this.s.shadows = true; }
+}
 // Пятно касания двух кусков: где грань одного накрывает грань другого — вершины внутри чужой грани и места, где скрестились рёбра. at — точки, x, y, z — середина
 function touch(A, B, nx, ny, nz) {
   const [ux, uy, uz] = Math.abs(ny) < .8 ? [nz, 0, -nx] : [0, nz, -ny], l = Math.hypot(ux, uy, uz), wx = (ny * uz - nz * uy) / l, wy = (nz * ux - nx * uz) / l, wz = (nx * uy - ny * ux) / l, at = [];
