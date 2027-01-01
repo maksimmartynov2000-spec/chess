@@ -23,6 +23,8 @@ const calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)')
 const shelves = new Shelves(store);
 // effects: 'full' — разрушение есть, 'off' — нет, 'calm' — есть, но спокойное: так при «Уменьшении движения»
 const set = { effects: calm ? 'calm' : 'full', sound: 'on', music: 'off', eco: 'off', spin: 'on', kino: 'hits', tempo: 'norm', ...store.get('settings', {}) };
+// Картинка: auto, full или lite. До версии 33 был только экономный режим, eco. Его пишем и читаем по-прежнему: если он не сходится с pic, последней его меняла прежняя версия — верим ему
+if (!['auto', 'full', 'lite'].includes(set.pic) || (set.eco === 'on') !== (set.pic === 'lite')) set.pic = set.eco === 'on' ? 'lite' : 'auto';
 if (set.effects === 'fast') { // до версии 20 было «Быстрое» разрушение. Теперь быстроту задаёт скорость; при «Уменьшении движения» 'fast' стояло само — там всё остаётся как было
   if (calm) set.effects = 'calm'; else { set.effects = 'full'; if (set.tempo === 'norm') set.tempo = 'fast'; }
   store.set('settings', set);
@@ -45,7 +47,7 @@ const TEMPO = { slow: .7, norm: 1, fast: 1.8 }; // скорость ходов �
 const reviewing = () => !!(rev && rev.on);
 let game = null, chess = new Chess(), gen = 0, sel = null, thinking = false, playing = false, splash = !window.appUpdated, stage = null, pending = null;
 const sound = new Sound(), engine = new Engine();
-function hear() { sound.on = set.sound === 'on'; sound.music = set.music === 'on'; sound.calm = set.eco === 'on'; } // звуки и музыка — порознь; в экономном режиме факелы молчат
+function hear() { sound.on = set.sound === 'on'; sound.music = set.music === 'on'; sound.calm = set.pic === 'lite'; } // звуки и музыка — порознь; на лёгкой картинке факелы молчат
 hear();
 
 const blank = () => ({ v: 1, mode: 'bot', bot: 'korica', rate: 600, u: false, me: 'w', moves: [], over: null, counted: false, id: '', n: {}, t: 0, b: 0 });
@@ -194,7 +196,7 @@ function stuck(sq) {
 // Первая партия с героем на этой полке — целиком, с его лицом и первыми словами (greet в js/stage.js); «Всегда» — каждая. Остальные — факелы вспыхивают ярче (flare). Без кино, при «Уменьшении движения» и в экономном режиме — сразу доска
 // Встречались ли: законченная партия с ним есть среди записей или в прежнем счёте, начатая — та, что на доске. Своего поля в сохранении нет
 const met = (id) => { const p = shelves.past(shelves.on); return p.p.some((r) => r.m !== 'friend' && r.f === id) || Object.values(p.o).some((d) => d[id]) || (game.mode === 'bot' && game.bot === id && !!(game.id || game.moves.length)); };
-const showy = () => !!stage && !stage.still && !splash && set.kino !== 'off' && set.effects !== 'off' && set.eco !== 'on';
+const showy = () => !!stage && !stage.still && !splash && set.kino !== 'off' && set.effects !== 'off' && set.pic !== 'lite';
 let greet = { gen: -1, end: null }, glance = null; // greet — показ идёт, и какой партии: end — закончить его; glance — что было под пальцем, когда показа коснулись в первый раз
 const greeting = () => greet.gen === gen;
 addEventListener('pointerdown', (e) => { if (!greeting() || e.target.id !== 'hall') return; if (stage.hurry) { glance = null; return; } const f = stage.film, r = e.target.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; if (f && f.away) { f.peek = true; glance = stage.under(x, y); f.peek = false; } else glance = { x, y, floor: null, bodies: [], off: 1 }; }, true); // крупные кадры — доски не видно, это просто пропуск
@@ -355,6 +357,7 @@ function undo() {
 }
 
 function newGame(mode, id, side, rate = 0) {
+  if (stage) stage.pace.round();
   const again = mode === 'bot' && game.mode === 'bot' && game.bot === id && !!over() && game.moves.length > 0; // реванш
   const full = mode === 'bot' && showy() && (set.kino === 'all' || !met(id));
   reset(); spoke = -9; said = new Set(); bored = 0;
@@ -504,16 +507,21 @@ $('#view').onclick = () => {
   stage.look({ top, az: home(), zoom: 1, sec: .9 }).then(render);
 };
 $('#turn').onclick = () => { leave(); if (stage) stage.look({ az: Math.round(stage.az / Math.PI) * Math.PI + Math.PI + (eye ? eye.az : 0), sec: 1.0 }); };
+// Как идут кадры на этом устройстве — одной строкой, чтобы её можно было прислать: по ней видно, какая ступень, кто её выбрал и где не успевает
+function smooth() {
+  if (!stage) return ''; const r = stage.report(), m = r.mem, n = (x) => String(Math.round(x * 10) / 10).replace('.', ','), L = ['полная', 'чёткость чуть ниже', 'чёткость ниже', 'чёткость ниже, тени проще', 'самая лёгкая'];
+  const who = r.mode === 'lite' ? 'картинка «Легко»' : r.mode === 'full' ? 'картинка «Красиво»' : `ступень ${r.rung + 1} из ${L.length} (${L[r.rung]}), ` + (!m ? 'замера ещё не было' : m.by === 'probe' ? `выбрал замер при запуске, версия ${m.v}: ${n(m.ms)} мс` : 'выбрана во время игры');
+  return `Плавность: ${who}. ` + (r.mid ? `Кадр обычно ${n(r.mid)} мс, в тяжёлые моменты ${n(r.low)}, самый долгий ${n(r.top)}${r.first ? `, в первом бою ${n(r.first)}` : ''}. Экран: ${r.hz} кадров в секунду${r.saver ? ', похоже на энергосбережение' : ''}. ` : 'Сделайте несколько ходов, и здесь будут числа. ') + `Точек: ${n(r.move)} в движении, ${n(r.rest)} в покое.`;
+}
 $('#openSet').onclick = () => {
   leave(); $('#more').open = false;
-  const p = stage && stage.pace(); // чтобы можно было назвать число: как быстро идёт движение на этом устройстве
-  $('#pace').textContent = p ? `Плавность: ${p.fps} кадров в секунду, в тяжёлые моменты ${p.low}` + (p.lean ? '. Чёткость и тени снижены' : p.scale < 1 ? '. Чёткость в движении снижена' : '') : 'Плавность: сделайте ход, и здесь будет число.';
+  $('#pace').textContent = smooth();
   open_('#dlgSet');
 };
 $('#more').ontoggle = () => { if ($('#more').open) $('#more').scrollIntoView({ block: 'start' }); };
 $('#openAbout').onclick = () => { $('#dlgSet').close(); open_('#dlgAbout'); };
 function drawSet() {
-  document.querySelectorAll('[data-set]').forEach((b) => seg(b, set[b.dataset.set], (v) => { set[b.dataset.set] = v; keepSet(); apply(); }));
+  document.querySelectorAll('[data-set]').forEach((b) => seg(b, set[b.dataset.set], (v) => { set[b.dataset.set] = v; if (b.dataset.set === 'pic') set.eco = v === 'lite' ? 'on' : 'off'; keepSet(); apply(); }));
   seg($('#smash'), set.effects === 'off' ? 'off' : 'on', (v) => { set.effects = v === 'off' ? 'off' : calm ? 'calm' : 'full'; keepSet(); apply(); });
 }
 drawSet();
@@ -523,7 +531,7 @@ kinoHint();
 function apply() {
   hear(); sound.set(); sound.unlock();
   kinoHint();
-  if (!stage) return; stage.effects = wreck(); stage.kino = set.kino; stage.tempo = TEMPO[set.tempo] || 1; if (stage.eco !== (set.eco === 'on')) stage.setEco(set.eco === 'on');
+  if (!stage) return; stage.effects = wreck(); stage.kino = set.kino; stage.tempo = TEMPO[set.tempo] || 1; if (stage.pic !== set.pic) stage.setPic(set.pic); stage.prep.go();
 }
 for (const e of ['pointerup', 'click', 'keydown']) document.addEventListener(e, () => { if (!sound.ctx || sound.ctx.state !== 'running') sound.unlock(); }, true); // любое первое касание, не только доски
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sound.sleep(); else { if (sound.ctx) sound.unlock(); if (stage) { stage.last = 0; stage.wake(); } } });
@@ -616,7 +624,7 @@ async function openReview(o, at, from = '') {
   if (!stage || figs.done || !o) return; back = from; figs.shut = new Promise((r) => { figs.done = r; });
   while (playing) { stage.hurry = true; await new Promise((r) => setTimeout(r, 30)); } await stage.calm(); choose(null);
   if (!rev) rev = new Review({ stage, sound, engine: () => new Engine(), notes, san: ruSan, still: calm, drawn, shut: shutReview, more });
-  const v = stage.view(), top = stage.isTop; rev.open(o, at); if (reviewing()) { seen = v; stage.look({ top, az: o.mode === 'friend' || o.me === 'w' ? 0 : Math.PI, zoom: 1, sec: 0 }); layout(); stage.touch(); } // доска целиком и ровно, даже если в партии вид приближен: ошибка бывает и у края
+  const v = stage.view(), top = stage.isTop; stage.hush(true); rev.open(o, at); if (reviewing()) { seen = v; stage.look({ top, az: o.mode === 'friend' || o.me === 'w' ? 0 : Math.PI, zoom: 1, sec: 0 }); layout(); stage.touch(); } // доска целиком и ровно, даже если в партии вид приближен: ошибка бывает и у края
 }
 // Вторая кнопка просмотра, одним касанием: партия на доске не кончена — к ней, кончена — сразу новая, с тем же соперником
 function more(o) {
@@ -624,7 +632,7 @@ function more(o) {
   return { text: 'Сыграть ещё', go: () => { leave_(); if (over()) /* пока смотрели, из облака могла прийти другая, незаконченная: её не стираем */ newGame(o.mode, o.mode === 'friend' ? game.bot : botById(o.bot).id, pick.side === 'r' ? 'r' : other(o.me), o.rate); } };
 }
 function shutReview() {
-  stale = false; place(); stage.setView(seen); seen = null; stage.az = home_(); const r = figs.done; figs.done = null; render(); layout(); stage.touch(); r();
+  stage.hush(false); stale = false; place(); stage.setView(seen); seen = null; stage.az = home_(); const r = figs.done; figs.done = null; render(); layout(); stage.touch(); r();
   if (back === 'games') openGames(); else if (back === 'end' && over()) showEnd(); back = '';
 }
 $('#openGames').onclick = () => { leave(); openGames(); };
@@ -652,10 +660,10 @@ render(); M.opened();
 
 async function opening(intro) {
   try {
-    intro.set(); intro.root.querySelector('.low').style.opacity = 0; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    stage.pace.trial(true); intro.set(); intro.root.querySelector('.low').style.opacity = 0; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     await intro.play();
   } catch (e) { console.error(e); intro.end(); intro.root.remove(); } // что бы ни случилось с заставкой, партия откроется
-  const b = document.body.classList; b.remove('opening'); render();
+  stage.pace.trial(false); const b = document.body.classList; b.remove('opening'); render();
 }
 const SPLASH = $('#splash').cloneNode(true); // чтобы показать заставку ещё раз: для проверок и роликов
 async function replay(name, hold) {
@@ -670,7 +678,8 @@ async function begin() {
   if (window.__noHall) { splash = false; $('#splash').remove(); return; } // проверкам обновления зал не нужен
   let s, intro = null;
   try {
-    s = new Stage($('#hall')); s.effects = wreck(); s.kino = set.kino; s.tempo = TEMPO[set.tempo] || 1; s.eco = set.eco === 'on';
+    s = new Stage($('#hall')); s.effects = wreck(); s.kino = set.kino; s.tempo = TEMPO[set.tempo] || 1; s.pic = set.pic;
+    s.pace.keep = (o) => store.set('smooth', o); s.pace.recall(store.get('smooth', null), +document.querySelector('meta[name=app-version]').content); // ступень — у этого устройства, в облако не уходит
     s.sound = (...a) => sound.play(...a); s.onPick = onPick; s.onGrab = (t) => { sound.unlock(); return grab(t); }; s.onLift = (sq) => { choose(sq); stuck(sq); }; s.onCarry = near; s.onDrop = (a, b) => tryMove(a, b, true); s.onOver = () => sound.play('tap'); s.still = calm;
     s.onFilm = (k) => { const b = document.body.classList, on = k > .02; if (on !== b.contains('kino')) { b.toggle('kino', on); $('#call').classList.remove('on'); skipTip(on); stir = performance.now(); } for (const q of ['#top', '#bottom', '#shade']) { const e = $(q).style, o = Math.max(0, 1 - 1.8 * k); e.opacity = o; e.visibility = o ? '' : 'hidden'; } }; // на время показа экран чистый
     if (splash && !calm && !M.brief) intro = new Intro(s, M.intro, $('#splash'));

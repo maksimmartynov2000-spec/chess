@@ -113,22 +113,25 @@ export class Heft {
   // Швы между будущими обломками на поверхности статуи: по ним она и расколется. Считаем раз на фигуру: v — точки (в осях статуи), part — чья точка, e — отрезки, nb — соседи по шву
   ready(K) {
     if (!this.primed) { let n = 0; this.primed = this.crack.visible = true; this.t = 0; this.sec = RUN; this.gone = () => n++; } // один пустой кадр: шейдер трещины собирается сейчас, а не в миг удара
-    if (K.seams) return K.seams;
-    const v = [], nor = [], part = [], ids = new Map(), once = new Set(), E = [], id = (x, y, z) => ((Math.round(x * 250) + 1024) * 2048 + Math.round(y * 250) + 1024) * 2048 + Math.round(z * 250) + 1024;
-    K.parts.forEach((c, n) => {
+    if (!K.seams) for (const _ of this.sew(K)); return K.seams;
+  }
+  // То же по частям: после каждого yield можно прерваться и вернуться позже (js/prep.js). Не вернулись, а швы уже нужны — ready посчитает сам
+  *sew(K) {
+    if (K.seams) return; const v = [], nor = [], part = [], ids = new Map(), once = new Set(), E = [], id = (x, y, z) => ((Math.round(x * 250) + 1024) * 2048 + Math.round(y * 250) + 1024) * 2048 + Math.round(z * 250) + 1024;
+    let n = -1; for (const c of K.parts) { n++; yield; if (K.seams) return;
       const p = c.geo.attributes.position.array, N = c.geo.attributes.normal.array, I = c.geo.index.array, end = c.geo.groups.length ? c.geo.groups[0].count : 0, seen = new Map(), key = new Map();
       const of = (i) => { let k = key.get(i); if (k === undefined) { const x = p[i * 3] + c.c.x, y = p[i * 3 + 1] + c.c.y, z = p[i * 3 + 2] + c.c.z, q = id(x, y, z); k = ids.get(q); if (k === undefined) { ids.set(q, k = part.length); v.push(x, y, z); nor.push(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]); part.push(n); } key.set(i, k); } return k; };
       for (let i = 0; i < end; i += 3) for (let j = 0; j < 3; j++) { const a = of(I[i + j]), b = of(I[i + (j + 1) % 3]); if (a === b) continue; const e = Math.min(a, b) * 65536 + Math.max(a, b); seen.set(e, (seen.get(e) || 0) + 1); }
       for (const [e, k] of seen) if (k === 1 && !once.has(e)) { once.add(e); E.push([Math.floor(e / 65536), e % 65536]); } // у края куска треугольник один
-    });
+    }
     const link = () => { const m = part.length, nb = new Int32Array(m * 2).fill(-1), deg = new Uint8Array(m); for (const [a, b] of E) for (const [x, y] of [[a, b], [b, a]]) { if (deg[x] < 2) nb[x * 2 + deg[x]] = y; deg[x] = Math.min(3, deg[x] + 1); } for (let i = 0; i < m; i++) if (deg[i] !== 2) nb[i * 2] = nb[i * 2 + 1] = -1; return nb; };
-    let nb = link(); for (let k = 0; k < 3; k++) { const w = v.slice(); for (let i = 0; i < part.length; i++) if (nb[i * 2] >= 0) for (let j = 0; j < 3; j++) v[i * 3 + j] = w[i * 3 + j] * .5 + (w[nb[i * 2] * 3 + j] + w[nb[i * 2 + 1] * 3 + j]) * .25; } // край идёт ступеньками по треугольникам — сглаживаем
-    const cut = E.splice(0); for (const [a, b] of cut) { // длинные прямые отрезки (постамент) ломаем: камень трескается не по линейке
+    yield; let nb = link(); for (let k = 0; k < 3; k++) { yield; const w = v.slice(); for (let i = 0; i < part.length; i++) if (nb[i * 2] >= 0) for (let j = 0; j < 3; j++) v[i * 3 + j] = w[i * 3 + j] * .5 + (w[nb[i * 2] * 3 + j] + w[nb[i * 2 + 1] * 3 + j]) * .25; } // край идёт ступеньками по треугольникам — сглаживаем
+    const cut = E.splice(0); let few = 0; yield; for (const [a, b] of cut) { if (++few % 400 === 0) yield; // длинные прямые отрезки (постамент) ломаем: камень трескается не по линейке
       const A = v.slice(a * 3, a * 3 + 3), d = [0, 1, 2].map((j) => v[b * 3 + j] - A[j]), len = Math.hypot(...d), n = Math.min(9, Math.floor(len / .028)); if (n < 2) { E.push([a, b]); continue; }
       const N = nor.slice(a * 3, a * 3 + 3), s = [N[1] * d[2] - N[2] * d[1], N[2] * d[0] - N[0] * d[2], N[0] * d[1] - N[1] * d[0]].map((x) => x / len); let last = a, h = 0;
       for (let k = 1; k < n; k++) { h = h * .5 + (Math.abs(Math.sin((a * 7 + b * 13 + k * 31) * 12.9898) * 43758.5453) % 1 - .5) * .030; const w = Math.min(1, (n - k) / 2); for (let j = 0; j < 3; j++) v.push(A[j] + d[j] * k / n + s[j] * h * w); nor.push(...N); part.push(part[a]); E.push([last, part.length - 1]); last = part.length - 1; } E.push([last, b]);
     }
-    return (K.seams = { n: part.length, v: new Float32Array(v), part, e: new Uint32Array(E.flat()), nb: link() });
+    yield; K.seams = { n: part.length, v: new Float32Array(v), part, e: new Uint32Array(E.flat()), nb: link() };
   }
   seam() {
     const M = new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, uniforms: { uR: { value: 0 }, uA: { value: 0 }, uW: { value: .0075 }, uPx: { value: .001 }, uCore: { value: new T.Color() }, uEdge: { value: new T.Color() }, uHalo: { value: .5 } },
