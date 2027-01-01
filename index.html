@@ -135,7 +135,8 @@
   #splash .on, #splash .seam { opacity: 0; } #splash.still .on { opacity: 1; }
   #splash .seam { position: absolute; left: 50%; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; background: linear-gradient(transparent, #ffd58a 20%, #fff1c8 50%, #ffd58a 80%, transparent); box-shadow: 0 0 18px 5px rgba(255, 170, 70, .75), 0 0 60px 18px rgba(255, 130, 40, .35); }
   #splash .shot { position: absolute; inset: 0; width: 100%; height: 100%; }
-  #splash .name { position: absolute; left: 0; right: 0; top: 77%; margin: 0; font-size: clamp(23px, 6.8vw, 38px); }
+  #splash .name { position: absolute; left: 0; right: 0; top: 77%; margin: 0; font-size: clamp(22px, min(6.8vw, 8.2vh), 38px); }
+  @media (max-height: 480px) { #splash .name { top: 66%; } } /* лёжа лента выше полоски загрузки */
   #splash.smash:not(.still) .name { clip-path: inset(50%); } /* название сложится из осколков */
   #splash .low { position: absolute; left: 0; right: 0; bottom: calc(7% + env(safe-area-inset-bottom)); padding: 0 20px; transition: opacity .3s; }
   .opening #top, .opening #bottom, .opening #shade { opacity: 0 !important; }

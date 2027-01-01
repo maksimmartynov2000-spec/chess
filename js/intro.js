@@ -16,14 +16,16 @@ const lens = (c, w, h, from, to, fov, fog = .0077) => {
 
 // ---------- название из осколков ----------
 // Буквы и трещины собирает tools/intro/title.py. Каждый кусок летит сам: путь считает видеокарта по времени uT от удара
-const LINES = ['MAGIC', 'CHESS'];
+const LINES = { tall: ['MAGIC', 'CHESS'], wide: ['MAGIC CHESS'] }, HIGH = { tall: .235, wide: .18 }, SPACE = .36; // стоя две строки, лёжа одна: лиц и короны не закрывают; HIGH — не выше этой доли экрана
 class Title {
-  constructor(buf) {
+  constructor(buf, shape) {
+    const lines = LINES[shape]; this.high = HIGH[shape];
     const n = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), base = 4 + n;
-    const pos = [], mid = [], kind = [], rnd = [], idx = [], GAP = .075, wide = (l) => [...l].reduce((s, c) => s + head.letters[c].w + GAP, -GAP), W = this.w = wide(LINES[0]); let y = 0;
-    LINES.forEach((line, row) => {
+    const pos = [], mid = [], kind = [], rnd = [], idx = [], GAP = .075, wide = (l) => [...l].reduce((s, c) => s + (c === ' ' ? SPACE : head.letters[c].w) + GAP, -GAP), W = this.w = wide(lines[0]); let y = 0;
+    lines.forEach((line, row) => {
       const k = W / wide(line); let x = -W / 2; y -= row ? k + .24 : k; // строки одной ширины
       for (const c of line) {
+        if (c === ' ') { x += (SPACE + GAP) * k; continue; }
         const L = head.letters[c], P = new Int16Array(buf.slice(base + L.at, base + L.at + L.v * 6)), Q = new Uint8Array(buf, base + L.at + L.v * 6, L.v * 2), I = new Uint16Array(buf.slice(base + L.at + L.v * 8, base + L.at + L.v * 8 + L.i * 2)), first = pos.length / 3;
         const dice = L.mid.map(() => [Math.random(), Math.random() * 6.283, Math.random() * 2 - 1, Math.random()]);
         for (let i = 0; i < L.v; i++) {
@@ -63,7 +65,7 @@ class Title {
   }
   // Держится перед камерой: at — где середина (доля полэкрана вверх), d — расстояние
   hold(c, d, at) {
-    const H = Math.tan(c.fov * Math.PI / 360) * d, W = H * c.aspect, k = Math.min(W * 2 * .88 / this.w, H * 2 * .30 / this.h); at = Math.min(at, .9 - this.h * k / 2 / H);
+    const H = Math.tan(c.fov * Math.PI / 360) * d, W = H * c.aspect, k = Math.min(W * 2 * .88 / this.w, H * 2 * this.high / this.h); at = Math.min(at, .9 - this.h * k / 2 / H);
     this.g.quaternion.copy(c.quaternion); this.g.scale.setScalar(k); this.g.position.set(0, H * at + this.h * k / 2, -d).applyQuaternion(c.quaternion).add(c.position); this.g.updateMatrixWorld();
     this.veil.position.set(0, -(H * at + this.h * k / 2) / k, -.5); this.veil.scale.set(W * 2.6 / k, H * 2.6 / k, 1);
   }
@@ -128,7 +130,7 @@ export class Intro {
     this.over = new Promise((r) => { const skip = () => r('skip'); root.addEventListener('pointerdown', skip); this.keys = (e) => { if (!e.metaKey && !e.ctrlKey && !e.altKey) skip(); }; addEventListener('keydown', this.keys); });
   }
   el(q) { return this.root.querySelector(q); }
-  async load() { if (this.scene.title) { const r = await fetch('models/title.bin'); if (!r.ok) throw new Error('title'); this.title = new Title(await r.arrayBuffer()); } }
+  async load() { if (this.scene.title) { const r = await fetch('models/title.bin'); if (!r.ok) throw new Error('title'); this.title = new Title(await r.arrayBuffer(), innerWidth > innerHeight ? 'wide' : 'tall'); } }
 
   // Расставить сцену под картинкой и нарисовать первый кадр: дальше всё уже загружено в видеокарту
   set() {
