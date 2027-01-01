@@ -32,7 +32,7 @@ export class Film {
   // stage — сцена; o: { p — кто ходит, v — кого бьют, a — откуда, stand — откуда бьёт, b — куда встанет, quiet — тихий ход, short — показать быстрее, wakes — нападающий просыпается: сперва он один крупно }
   constructor(stage, o) {
     // near — насколько кадр крупный (один нападающий по пояс), close — куда идёт
-    Object.assign(this, o); this.stage = stage; this.k = 0; this.goal = 1; this.t = 0; this.fade = 0; this.room = 1; this.cut = false; this.near = this.close = o.wakes && !o.short ? 1 : 0; this.in = o.quiet ? .5 : o.short ? .4 : .9; this.out = o.quiet ? .55 : o.short ? .4 : .8; this.ends = [];
+    Object.assign(this, o); this.stage = stage; this.k = 0; this.goal = 1; this.t = 0; this.fade = 0; this.room = 1; this.cut = false; this.near = this.close = o.wakes && !o.short && !o.fatal ? 1 : 0; this.in = o.quiet ? .5 : o.short ? .4 : .9; this.out = o.quiet ? .55 : o.short ? .4 : .8; this.ends = [];
     this.tgt = o.a.clone().setY(o.p.K.height * (this.near ? .70 : .5)); this.dir = new V3(); this.under = new V3(); this.board = !!(o.short && !o.solo && !o.quiet); // board — доска остаётся в кадре, см. ниже
     if (o.brisk) { this.in = .7; this.out = .55; }
     const w = stage.w, h = stage.h; this.asp = w / h; this.tall = clamp((h / w - 1.2) / .7, 0, 1);
@@ -61,7 +61,7 @@ export class Film {
         const cost = this.rate(shot, size) + this.cover(off) + (o.p.K.bend && m !== o.view ? 2 : 0) + .5 * far + (far > CUT ? .5 : 0) + (pol === SHOT.eye ? 0 : .3) + Math.random() * .35; // чуть случайности, чтобы стороны менялись
         if (!best || cost < best.cost) best = { cost, far, shot, size };
       }
-      this.shot = best.shot; this.size = best.size; this.cut = best.far > CUT;
+      this.shot = best.shot; this.size = best.size; this.cut = best.far > CUT || !!o.fatal;
       const seen = near(0, this.shot.az - o.heading - Math.PI); if (this.near && (o.mate || Math.abs(seen) > 1.1 || (o.p.kind === 'n' && seen < 0))) this.wake(o); // нападающий проснулся бы спиной к зрителю или, у рыцаря, лицом за мечом
     }
   }
@@ -183,6 +183,12 @@ export class Film {
     this.back(); this.solo = this.cut = true; this.quiet = false; this.near = this.close = 0; this.p = this.v = p; this.stage.unveil(p); this.shot = { ...this.shot, az: best.az, turn: 0 };
     this.look = { az: best.az, turn: -.1 * Math.sign(best.e), size, tgt: at.clone(), t: 0, fov, pol, sec, gone: best.gone, wake: true }; if (this.k === 1) this.veil(9); return true;
   }
+  // Строй победителей: камера напротив, низко, за ними зал. list — фигуры, mid — середина строя, az — с какой стороны их лица. Чужие, что встали между ними и камерой, на это время исчезают
+  host(list, mid, az) {
+    if (!this.goal) return; const c = Math.cos(az), s = Math.sin(az), tall = this.tall, fov = lerp(34, 46, tall), wide = Math.max(...list.map((p) => Math.abs((p.g.position.x - mid.x) * c - (p.g.position.z - mid.z) * s))) + .6, size = clamp(wide / this.asp, lerp(1.7, 2.6, tall), lerp(2.1, 3.9, tall)), e = mid.x * c - mid.z * s > 0 ? -.3 : .3;
+    const only = new Set([...this.stage.all].filter((q) => !list.includes(q) && (q.g.position.x - mid.x) * s + (q.g.position.z - mid.z) * c > -1)); this.back(); this.solo = this.cut = true; this.quiet = false; this.near = this.close = 0;
+    this.look = { az: az + e, turn: -e * .5, size, tgt: mid.clone().setY(size * lerp(.56, .42, tall)), t: 0, fov, pol: 1.36, sec: 1.5, only, gone: new Set(), wake: true }; this.veil(9);
+  }
   // Тот же кадр плавно переезжает: новая середина и размер
   move(tgt, size, sec) { const L = this.look; if (L) L.to = { tgt, size, sec, t: L.t, from: L.tgt.clone(), was: L.size }; }
   // Полвысоты кадра по пояс: рыцарь с конём шире остальных
@@ -207,7 +213,7 @@ export class Film {
     else this.fade = Math.max(0, this.fade - dt / (this.solo && this.brisk && !this.goal ? .18 : .26)); // к доске — быстрее: её и ждут
     const P = this.p.g.position, want = this.want || (this.want = new V3());
     if (this.soon && !this.goal && (this.k < .4 || this.fade === 1)) { this.soon(); this.soon = null; }
-    if (this.solo) want.copy(this.tgt); else if (this.board) want.copy(this.mid); else if (this.quiet) want.copy(P).setY(.55);
+    if (this.solo) want.copy(this.tgt); else if (this.board) want.copy(this.mid); else if (this.quiet) { want.copy(P); if (this.meet) want.lerp(this.meet, .7); want.setY(.55); } // meet — мат: камера ждёт фигуру у её клетки
     else { const hop = this.p.kind === 'n', c = this.met ? 1 : clamp(1 - Math.hypot(P.x - this.stand.x, P.z - this.stand.z) / (hop ? 1.7 : 3.2), 0, 1); want.copy(P).setY(this.mid.y + (hop ? P.y * .6 : 0)).lerp(this.mid, ease(c)); } // за рыцарем камера следит на взлёте, после лица жертвы — сразу на обоих
     if (!this.solo && !this.quiet && !this.board) { const w = this.met || this.close === 0 ? this.both() : 1; this.room += (w - this.room) * (1 - Math.exp(-dt * 7)); this.hold_(want, P); }
     if (this.near !== this.close) this.near = this.close + (this.near - this.close) * Math.exp(-dt * 3.2);
@@ -226,14 +232,14 @@ export class Film {
   }
 
   // after — что вернуть на место, пока экран тёмный
-  rest() { const f = this.after; this.after = null; if (f) f(); }
+  rest() { const f = this.after, s = this.stage; this.after = null; if (f) f(); if (s.lay) { const to = s.lay; s.lay = null; s.slide(to); } } // lay — место под окно итога: доска встаёт туда, пока темно
 
   // Мешающие статуи становятся прозрачными
   veil(dt) {
     const s = this.stage, C = dt > 1 ? this.eye() : s.camera.position, L = this.look, on = (!this.quiet || this.mate) && this.k > .5 && (this.goal || this.cut), A = this.p.g.position, B = this.v ? this.v.gone || this.v.g.position : A, tan = Math.tan(this.fov * Math.PI / 360), near = this.near > .5 && this.size * .6, hero = L ? (L.gone ? L.of || (L.wake ? this.p : this.v) : null) : near ? this.p : null; // hero — чья голова крупно; near — нападающий пока один, по пояс
     for (const q of s.all) {
       if (q === ((L && L.of) || this.p) || (q === this.v && !(L && L.alone) && !(q.seen < 1))) continue;
-      const h = q === this.v ? on && L && L.alone : on ? s.brushed.has(q) || (hero && q !== hero && (L && L.gone.has(q) || this.halo(q, C, hero, L ? HALO : .1))) || (L ? this.spoils(q, C, L.tgt, L.size) || (L.wake && !L.of && this.before(q, C, PB.copy(B).setY(L.tgt.y), PB, tan)) : near ? this.spoils(q, C, this.tgt, near) : this.hides(q, C, A, B) || !this.board && this.before(q, C, PA.copy(A).setY(this.tgt.y), PB.copy(B).setY(this.tgt.y), tan, this.quiet ? FRONT : .45)) : 0, to = h ? 0 : 1, was = q.seen === undefined ? 1 : q.seen;
+      const h = L && L.only ? on && L.only.has(q) : q === this.v ? on && L && L.alone : on ? s.brushed.has(q) || (hero && q !== hero && (L && L.gone.has(q) || this.halo(q, C, hero, L ? HALO : .1))) || (L ? this.spoils(q, C, L.tgt, L.size) || (L.wake && !L.of && this.before(q, C, PB.copy(B).setY(L.tgt.y), PB, tan)) : near ? this.spoils(q, C, this.tgt, near) : this.hides(q, C, A, B) || !this.board && this.before(q, C, PA.copy(A).setY(this.tgt.y), PB.copy(B).setY(this.tgt.y), tan, this.quiet ? FRONT : .45)) : 0, to = h ? 0 : 1, was = q.seen === undefined ? 1 : q.seen;
       if (was === to) continue;
       s.dim(q, clamp(was + Math.sign(to - was) * dt / .22, Math.min(was, to), Math.max(was, to)));
     }

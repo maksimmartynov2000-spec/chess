@@ -48,18 +48,45 @@ function centre(c) {
   for (let i = 0; i < I.length; i += 3) { const A = I[i] * 3, B = I[i + 1] * 3, C = I[i + 2] * 3; for (let j = 0; j < 3; j++) w += vol(A, B, C) / 10 * (a[A + j] ** 2 + a[B + j] ** 2 + a[C + j] ** 2 + a[A + j] * a[B + j] + a[B + j] * a[C + j] + a[C + j] * a[A + j]); }
   let far = 0; for (let i = 0; i < a.length; i += 3) far = Math.max(far, Math.hypot(a[i], a[i + 1], a[i + 2])); c.r = far; c.k = clamp(V > 1e-7 ? w / V * 2 / 3 : 0, .12 * far * far, .5 * far * far); // c.k — насколько трудно его раскрутить
 }
-export function warm(K) { outline(K); K.parts.forEach((c) => { centre(c); hull(c); }); }
+export function warm(K) { outline(K); if (K.letter === 'k') behead(K); K.parts.forEach((c) => { centre(c); hull(c); }); }
+
+// Корона короля — отдельный кусок: когда он разбит, она отлетает сама (Crown). В модели она одно целое с половиной лица, поэтому этот обломок разрезаем по нижнему краю обода, а срез с обеих сторон закрываем изломом
+const BROW = 1.698;
+function behead(K) {
+  const i = K.parts.reduce((a, c, k, l) => (c.c.y > l[a].c.y ? k : a), 0), c = K.parts[i], g = c.geo, A = g.attributes, I = g.index.array, y0 = BROW - c.c.y, names = ['position', 'uv', 'normal', 'rim'], sides = [0, 1].map(() => ({ v: names.map(() => []), ix: [[], []], at: new Map(), n: 0 })), cut = new Map(), key = (q) => `${Math.round(q[0] * 8192)},${Math.round(q[2] * 8192)}`;
+  const read = (k) => names.map((n) => Array.from({ length: A[n].itemSize }, (_, j) => A[n].getComponent(k, j))), put = (S, v, id) => { if (id !== undefined && S.at.has(id)) return S.at.get(id); v.forEach((q, j) => S.v[j].push(...q)); if (id !== undefined) S.at.set(id, S.n); return S.n++; };
+  for (const { start, count, materialIndex: m } of g.groups) for (let t = start; t < start + count; t += 3) {
+    const id = [I[t], I[t + 1], I[t + 2]], up = id.map((k) => A.position.getY(k) >= y0);
+    if (up[0] === up[1] && up[1] === up[2]) { const S = sides[+up[0]]; S.ix[m].push(...id.map((k) => put(S, read(k), k))); continue; }
+    const V = id.map(read), poly = [[], []], on = []; for (let k = 0; k < 3; k++) { // треугольник поперёк среза: режем пополам
+      const n = (k + 1) % 3; poly[+up[k]].push([V[k], id[k]]); if (up[k] === up[n]) continue; const a = V[k], b = V[n], f = (y0 - a[0][1]) / (b[0][1] - a[0][1]), q = a.map((x, j) => x.map((w, e) => w + (b[j][e] - w) * f)), e = `${Math.min(id[k], id[n])}:${Math.max(id[k], id[n])}`; q[0][1] = y0; for (const P of poly) P.push([q, e]); on.push([q, up[k]]);
+    }
+    poly.forEach((P, k) => { const S = sides[k], o = P.map(([v, e]) => put(S, v, e)); for (let j = 2; j < o.length; j++) S.ix[m].push(o[0], o[j - 1], o[j]); });
+    const [a, b] = on[0][1] ? [on[0][0], on[1][0]] : [on[1][0], on[0][0]]; cut.set(key(a[0]), { a, b: key(b[0]), to: b }); // a — где край уходит вниз, b — где поднимается: края среза идут по кругу
+  }
+  while (cut.size) { // срез — замкнутый контур: веер от середины
+    const loop = []; let k = cut.keys().next().value; for (let e = cut.get(k); e; e = cut.get(k)) { cut.delete(k); loop.push(e); k = e.b; } if (loop.length < 3) continue;
+    const mid = [0, 1, 2].map((j) => loop.reduce((n, e) => n + e.a[0][j], 0) / loop.length); mid[1] = y0;
+    for (const { a, to } of loop) { const p = a[0], q = to[0], h = Math.abs((p[0] - mid[0]) * (q[2] - mid[2]) - (p[2] - mid[2]) * (q[0] - mid[0])) / (Math.hypot(p[0] - q[0], p[2] - q[2]) || 1e-6), v = (at_, d) => [at_, a[1], [0, 0, 0], [d, 9, 9]], turn = (p[2] - mid[2]) * (q[0] - mid[0]) - (p[0] - mid[0]) * (q[2] - mid[2]) > 0; // rim: до края излома; turn — смотрит вверх
+      sides.forEach((S, n) => { const o = [put(S, v(mid, h)), put(S, v(p, 0)), put(S, v(q, 0))]; S.ix[1].push(...((n === 0) === turn ? o : [o[0], o[2], o[1]])); }); }
+  }
+  const made = sides.map((S) => { const G = new T.BufferGeometry(); names.forEach((n, j) => { const src = A[n], u = src.normalized ? 65535 : 1, arr = u > 1 ? Uint16Array.from(S.v[j], (x) => Math.round(x * u)) : Float32Array.from(S.v[j]); G.setAttribute(n, new T.BufferAttribute(arr, src.itemSize, src.normalized)); });
+    G.setIndex([...S.ix[0], ...S.ix[1]]); G.addGroup(0, S.ix[0].length, 0); G.addGroup(S.ix[0].length, S.ix[1].length, 1); const P = S.v[0]; let vol = 0; const ix = G.index.array; for (let t = 0; t < ix.length; t += 3) { const [a, b, d] = [ix[t] * 3, ix[t + 1] * 3, ix[t + 2] * 3]; vol += (P[a] * (P[b + 1] * P[d + 2] - P[b + 2] * P[d + 1]) - P[a + 1] * (P[b] * P[d + 2] - P[b + 2] * P[d]) + P[a + 2] * (P[b] * P[d + 1] - P[b + 1] * P[d])) / 6; }
+    return { ...c, geo: G, c: c.c.clone(), vol }; });
+  K.parts.splice(i, 1, ...made); K.crown = made[1]; g.dispose();
+}
 
 export class Rubble {
   // list — куски: sup — точки опоры на другие куски, on — на чём лежит, floor — когда касался пола; { m — модель, c — заготовка, vel, spin, late — когда оторвётся, f — когда рассыплется }
   constructor(stage, list, { rate, from, height, side, kind, wave, keep }) {
     Object.assign(this, { s: stage, list, rate, from, height, side, kind, wave, keep }); this.g = { position: from }; this.t = 0; this.heard = false; this.free = new Set(); this.axis = new Map();
-    list.forEach((x, i) => { const h = hull(x.c); Object.assign(x, { i, h, P: new Float32Array(h.length), r: x.c.r, k: x.c.k, on: [], sup: [], props: [], swept: 0, sc: 1, rest: false, down: false, still: 0, gone: false, knock: -1, home: x.m.position.clone(), bend: Math.random() < .5 ? -1 : 1 }); this.place(x); });
+    this.list = []; list.forEach((x) => this.add(x)); this.crown = null; // crown — корона короля, пока катится
   }
+  add(x, rest = false) { const h = hull(x.c); Object.assign(x, { i: this.list.length, h, P: new Float32Array(h.length), r: x.c.r, k: x.c.k, on: [], sup: [], props: [], swept: 0, sc: 1, rest, low: rest, since: this.t, down: rest, still: 0, gone: false, knock: -1, home: x.m.position.clone(), bend: Math.random() < .5 ? -1 : 1 }); this.place(x); this.list.push(x); }
   // Устройство не успевает: мелкая половина кусков рассыпается, едва коснётся пола, остальные считаются реже. Сквозь статуи и пол по-прежнему никто не проходит
   ease() { this.easy = true; [...this.list].sort((a, b) => b.c.vol - a.c.vol).slice(Math.ceil(this.list.length * .55)).forEach((x) => { x.spare = true; }); }
   get apart() { return clamp((this.t - HOLD) / .07, 0, 1); } // куски разошлись: трещин больше не видно
-  kill() { this.list.forEach((x) => this.s.scene.remove(x.m)); this.s.debris.delete(this); this.s.fallen.delete(this); this.s.shadows = true; }
+  kill() { if (this.crown) this.s.scene.remove(this.crown.m); this.list.forEach((x) => this.s.scene.remove(x.m)); this.s.debris.delete(this); this.s.fallen.delete(this); this.s.shadows = true; }
   lie() { this.s.debris.delete(this); this.s.fallen.add(this); this.s.shadows = true; } // keep: куски павшего короля не рассыпаются. Улеглись — больше не считаем, лежат до новой партии (Gather) или пока доску не расставят заново
 
   // Крайние точки на своих местах
@@ -91,7 +118,7 @@ export class Rubble {
   }
 
   step(dt) {
-    const s = this.s; dt = Math.min(dt, .04 * Math.max(1, s.beat)) * this.rate; if (!(dt > 0)) return; this.t += dt; s.shadows = true;
+    const s = this.s; dt = Math.min(dt, .04 * Math.max(1, s.beat)) * this.rate; if (!(dt > 0)) return; this.t += dt; s.shadows = true; if (this.crown) this.crown.step(dt / this.rate);
     const obs = []; let fast = 0; for (const x of this.list) if (!x.gone && !x.rest) fast = Math.max(fast, x.vel.length()); const n = Math.min(14, Math.max(1, Math.ceil(dt / (this.easy ? .017 : .011)), Math.ceil(fast * dt / STEP))), h = dt / n, skip = this.easy ? n : fast < 1.5 ? 1 : Math.ceil(n / 3); // путь быстрого куска проверяем чаще: статую он не проскочит
     for (const p of s.all) { const g = p.g.position, w = p.was || g, d = [g.x - w.x, g.y - w.y, g.z - w.z], sp = Math.hypot(d[0], d[2]) / dt; obs.push({ p, K: p.K, x: w.x, y: w.y, z: w.z, d, sp, fx: sp ? d[0] / dt / sp : 0, fz: sp ? d[2] / dt / sp : 0, max: (outline(p.K), p.K.widest), ...lean(p.g.quaternion) }); }
     if (this.t < HOLD) { // трещины: куски чуть расходятся на месте, при wave — сперва там, куда пришёлся удар. Кого задел чужой постамент (в замахе фигура подаётся вперёд), того он сразу отодвигает
@@ -118,7 +145,7 @@ export class Rubble {
       const lo = x.lo; x.sc = 1 - k * k * .98; x.m.scale.setScalar(x.sc); this.place(x); if (x.rest && x.low) for (let i = 0; i < 3; i++) this.shift(x, 0, this.base(x).up, 0); else this.shift(x, 0, lo - x.lo, 0); // низ остаётся на полу, у края доски — на краю
       if (k === 1) this.lose(x);
     }
-    if (this.keep) { if (this.t > LIFE + 1 || this.list.every((x) => x.gone || (x.rest && !x.dust))) this.lie(); } else if (this.t > LIFE || this.list.every((x) => x.gone)) this.kill();
+    if (this.keep) { if (!this.crown && (this.t > LIFE + 1 || this.list.every((x) => x.gone || (x.rest && !x.dust)))) this.lie(); } else if (this.t > LIFE || this.list.every((x) => x.gone)) this.kill();
   }
   lose(x) { x.gone = true; x.m.visible = false; this.s.scene.remove(x.m); }
 
@@ -246,7 +273,7 @@ export class Rubble {
   grit(x, n) { const p = x.m.position; this.s.crumbs(p, n, this.side, x.r * .6, Math.max(.02, p.y - x.lo)); }
   // Тень-пятно под куском, как под фигурой: чем он выше, тем слабее. put(место, размер)
   spots(put) {
-    for (const x of this.list) {
+    for (const x of this.crown ? [...this.list, this.crown.x] : this.list) {
       if (x.gone || x.r < .1) continue; const p = x.m.position, g = ground(p.x, p.z), k = clamp(1 - (x.lo - g) * 7, 0, 1); if (k < .05) continue;
       const P = x.P; let n = 0, X = 0, Z = 0, a = 0, b = 0, c = 0; for (let i = 0; i < P.length; i += 3) if (P[i + 1] < x.lo + .2) { n++; X += P[i]; Z += P[i + 2]; } if (!n) continue; X /= n; Z /= n;
       for (let i = 0; i < P.length; i += 3) if (P[i + 1] < x.lo + .2) { const u = P[i] - X, v = P[i + 2] - Z; a += u * u; b += u * v; c += v * v; }
@@ -260,13 +287,38 @@ export class Rubble {
 }
 const Q = new Q4(), E = new V3();
 
+// Корона павшего короля: подлетает, дважды подпрыгивает, катится на ребре и ложится ободом вниз. Дорогу (way — точки на полу) выбирает сцена, обходя статуи; здесь только движение.
+// Оно заранее известно целиком, поэтому корона ляжет ровно там, где её видно. Улеглась — дальше это обычный лежащий кусок, из него король потом и соберётся
+const HOOP = .142, HOPS = [[.44, .52], [.24, .13], [.13, .04]]; // радиус, на котором катится; прыжки: сколько длится, как высоко
+export class Crown {
+  constructor(heap, c, m, way) {
+    Object.assign(this, { heap, c, m, h: hull(c), t: 0, hop: 0, tick: 0 }); this.P = new Float32Array(this.h.length); this.x = { c, m, h: this.h, P: this.P, r: c.r, sc: 1, lo: 0, hi: 0 };
+    this.way = way; this.len = [0]; for (let i = 1; i < way.length; i++) this.len.push(this.len[i - 1] + way[i].distanceTo(way[i - 1])); this.L = this.len.at(-1); this.T = clamp(.85 + .17 * this.L, 1, 2.1); // T — сколько катится
+    this.mid = new V3(0, BROW + .055, -.028).sub(c.c); this.from = { p: m.position.clone().add(this.mid.clone().applyQuaternion(m.quaternion)), q: m.quaternion.clone() }; this.axis = null; this.done = false;
+  }
+  along(s, to) { let i = 1; while (i < this.len.length - 1 && this.len[i] < s) i++; return to.lerpVectors(this.way[i - 1], this.way[i], clamp((s - this.len[i - 1]) / (this.len[i] - this.len[i - 1] || 1), 0, 1)); }
+  step(dt) {
+    if (this.done) return; const s = this.heap.s, t = (this.t += dt), u = clamp(t / this.T, 0, 1), far = this.L * (1 - (1 - u) ** 1.9), p = this.along(far, new V3()), q = this.along(Math.min(this.L, far + .25), new V3()), b = this.along(Math.max(0, far - .25), new V3()), d = q.sub(b).setY(0); s.shadows = true;
+    const A = new V3(d.z, 0, -d.x).normalize(); if (this.axis ? A.dot(this.axis) < 0 : A.dot(E.set(0, 1, 0).applyQuaternion(this.from.q)) < 0) { A.negate(); } this.axis = A.clone(); const back = A.x * d.z - A.z * d.x > 0 ? 1 : -1; // ось лежит поперёк дороги; с какой стороны макушка — как ближе было
+    const f = clamp((t - this.T + .34) / .5, 0, 1), fell = f ** 2.3, after = Math.max(0, t - this.T - .16), rock = after ? .17 * Math.abs(Math.sin(after * 17)) * Math.exp(-after * 7.5) : 0, tilt = (1 - fell) * Math.PI / 2 + (f === 1 ? rock : 0); // остановилась — завалилась на обод и ещё чуть покачалась
+    A.applyAxisAngle(E.set(0, 1, 0), (f * 1.1 + after * 2.2) * back); const up = new V3(0, Math.cos(tilt), 0).addScaledVector(A, Math.sin(tilt)).normalize();
+    const spin = Q.setFromAxisAngle(E.set(0, 1, 0), far / HOOP * back), pose = new Q4().setFromUnitVectors(E, up).multiply(spin), k = clamp(t / .3, 0, 1); this.m.quaternion.copy(this.from.q).multiply(spin).slerp(pose, k * k * (3 - 2 * k)); // первые мгновения — из той позы, в которой её сбило
+    let h = 0, t0 = 0; HOPS.forEach(([sec, top], i) => { const v = (t - t0) / sec; if (v >= 0 && v < 1) h = top * 4 * v * (1 - v); t0 += sec; if (t >= t0 && this.hop === i) { this.hop++; s.emit('ring', { kind: 'k', side: this.heap.side, g: this.m }, [1, .55, .3][i]); if (!i) s.puff(E.copy(p).setY(.02), .08, .2, 2, .35); } });
+    this.m.position.copy(p).sub(E.copy(this.mid).applyQuaternion(this.m.quaternion)); this.heap.place(this.x); const floor = ground(p.x, p.z), y0 = this.from.p.y * (1 - clamp(t / HOPS[0][0], 0, 1)) ** 2; this.heap.shift(this.x, 0, floor + h + y0 * .6 - this.x.lo, 0);
+    if (this.hop > 2 && t < this.T && far - this.tick > HOOP * 1.6) { this.tick = far; s.emit('ring', { kind: 'k', side: this.heap.side, g: this.m }, .12 * (1 - u) + .03); } // зубцы постукивают по плитам
+    if (this.hop === 3 && f === 1) { this.hop = 4; s.emit('ring', { kind: 'k', side: this.heap.side, g: this.m }, .5); } if (this.hop === 4 && after > .22) { this.hop = 5; s.emit('ring', { kind: 'k', side: this.heap.side, g: this.m }, .2); }
+    if (t > this.T + .16 + .62) this.rest();
+  }
+  rest() { if (this.done) return; this.done = true; this.heap.crown = null; this.heap.add({ c: this.c, m: this.m, vel: new V3(), spin: new V3(), late: 0, f: 1e9 }, true); } // дальше — кусок среди прочих
+}
+
 // Обратно: статуя p собирается из своих же кусков (left — где они остались). Каждый отрывается от пола там, где лежал, растёртый в пыль вырастает из неё на том же месте; снизу вверх подлетают к статуе снаружи и встают с ходу, как к магниту.
 // Сцена зовёт put(сколько секунд прошло), последний кусок на месте — к CLOSE
 export const CLOSE = .96;
 export class Gather {
   constructor(stage, p, left) {
     const g = p.g, k = p.mesh.scale.x, c0 = g.position; g.updateMatrixWorld(); this.s = stage; this.p = p; this.k = k;
-    this.list = left.list.map((x, i) => {
+    const no = (x) => p.K.parts.indexOf(x.c); this.list = [...left.list].sort((a, b) => no(a) - no(b)).map((x, i) => {
       const { c, m } = x, to = c.c.clone().multiplyScalar(k).applyMatrix4(g.matrixWorld), from = m.position.clone(), h = to.y / p.K.height, far = Math.hypot(to.x - from.x, to.z - from.z), out = new V3(to.x - c0.x, 0, to.z - c0.z); if (out.length() < .04) out.set(Math.cos(i * 2.4), 0, Math.sin(i * 2.4)); out.normalize();
       if (x.gone) { m.visible = true; stage.scene.add(m); from.y = ground(from.x, from.z); } m.castShadow = c.cast;
       const t0 = .05 + .20 * h + .05 * (i * .618 % 1), t1 = CLOSE - .38 * (1 - h) - .04 * (i * .382 % 1);
