@@ -7,6 +7,7 @@ import { Chess } from '../lib/chess.js';
 export const COST = { p: 100, n: 300, b: 300, r: 500, q: 900, k: 0 }; // как учат в школе: конь и слон — три пешки, ладья — пять, ферзь — девять
 export const WORDS = false; // слова о причинах. Пока false, разбор называет словами только мат, а подсказка в партии ничего не объясняет. Из последних тридцати причин чужие глаза нашли одну неверную и две не о главном, а условие было — ни одной неверной. Вернуть — true, но сначала docs/razbor.md, «Слова выключены»
 export const EVEN = 4; // второй ход отстаёт от лучшего не больше чем на столько шансов — они почти равны
+export const DROP = 300; // ход, который в шансах стоил мало, а оценку уронил не меньше чем на столько сотых пешки: конь под ферзём, когда партия уже клонится. При 250 по три хода показывали бы больше чем в половине партий
 export const LIMIT = 15, BIG = 25, LOST = 10, WON = 90; // ошибка — ход, который отнял не меньше стольких шансов из ста; без доказанной причины показываем от BIG; ниже LOST и выше WON партия решена, там не считаем
 export const chance = (cp) => (cp > 9000 ? 100 : cp < -9000 ? 0 : 100 / (1 + Math.exp(-.003 * cp))); // шансы на победу из ста. Число подобрано по партиям наших соперников силы 600–1800: docs/razbor.md
 
@@ -546,37 +547,47 @@ async function ask(engine, fen, o, signal) {
 }
 
 // Разбор без слов: до трёх ходов, которые отняли больше всего шансов, — от LIMIT. Сыгранный и лучший ход оценивает один и тот же вопрос, поэтому глубина у них одна, и ход не хуже лучшего сюда не попадёт.
-// Ошибка: { ply, side, uci, before, after, loss, even — второй ход почти равен лучшему, reply — сильнейший ответ на сделанный, null — партия кончилась, end — чем: '', 'stale', 'repeat', 'draw', line, show — сколько полуходов line показать, вместе с самим ходом, why — мат или null, best: { uci, line, show, why — мат или null } }
+// Остались места — ходы, после которых оценка упала на DROP (drop: true, loss у них меньше LIMIT): партия уже клонилась, и шансы изменились мало, а фигура потеряна. Проигранной она ещё не была (до хода не хуже −9), а всё, что выше +9, считаем за +9: там отдать фигуру не страшно
+// Ошибка: { ply, side, uci, before, after, loss, drop, even — второй ход почти равен лучшему, reply — сильнейший ответ на сделанный, null — партия кончилась, end — чем: '', 'stale', 'repeat', 'draw', line, show — сколько полуходов line показать, вместе с самим ходом, why — мат или null, best: { uci, line, show, why — мат или null } }
 async function falls(think, { fens, step, over, again, mine }, onProgress, onFirst) {
-  const n = step.length, key = (f) => f.split(' ').slice(0, 4).join(' '), pos = fens.map((f) => new Chess(f)), est = [], cost = {}; let fresh = true;
+  const n = step.length, key = (f) => f.split(' ').slice(0, 4).join(' '), pos = fens.map((f) => new Chess(f)), est = [], rest = [], later = [], cost = {}, more = {}, known = {}; let fresh = true;
+  const cap = (cp) => Math.min(cp, 900), sank = (a, b) => (a < -900 || Math.abs(a) > 9000 || Math.abs(b) > 9000 ? 0 : cap(a) - b); // мат сюда не входит: он решается шансами
   const last = (i) => i === n - 1 && !!over, end = (i) => (!last(i) || over === 'mate' ? '' : again ? 'repeat' : pos[n].isStalemate() ? 'stale' : 'draw');
   const third = (i) => { const c = pos[i], l = fens.slice(0, i + 1).map(key), two = l.filter((f, k) => l.indexOf(f) !== k); return two.length ? all(c).filter((x) => two.includes(key(play(c, x, () => c.fen())))).map((x) => x.from + x.to + x.up) : []; }; // ходы, после которых позиция повторится в третий раз: это ничья, а движок партию не помнит
-  // Сначала лучшие ходы, потом лучший и сделанный вместе, на одной глубине
-  const weigh = async (i, depth, ms) => {
-    const u = step[i].uci, draw = third(i), fix = (l) => l.map((x) => (draw.includes(x.uci) ? { ...x, cp: 0, pv: [x.uci] } : x));
-    const A = fix((await think(fens[i], { depth, pv: 2, ms })).lines); for (const y of draw) if (!A.some((x) => x.uci === y)) A.push({ uci: y, cp: 0, pv: [y] }); A.sort((x, y) => y.cp - x.cp); if (!A.length || A[0].uci === u) return null;
-    let a = A[0], l = last(i) ? { uci: u, cp: over === 'mate' ? 10000 : 0, pv: [u] } : A.find((x) => x.uci === u);
-    if (!l) { const B = fix((await think(fens[i], { depth: `${depth} movetime ${ms} searchmoves ${a.uci} ${u}`, pv: 2 })).lines); l = B.find((x) => x.uci === u); a = B.find((x) => x.uci === a.uci) || a; }
-    return l && { a, l, loss: chance(a.cp) - chance(l.cp), even: A.some((x) => x !== A[0] && x.uci !== u && chance(x.cp) >= chance(A[0].cp) - EVEN) };
+  // Сначала два лучших хода, потом лучший и сделанный одним вопросом, на одной глубине
+  const fix = (i, l) => { const d = third(i); return l.map((x) => (d.includes(x.uci) ? { ...x, cp: 0, pv: [x.uci] } : x)); }, gone = (a, l) => ({ a, l, loss: chance(a.cp) - chance(l.cp), drop: sank(a.cp, l.cp) });
+  const pair = async (i, a, depth, ms) => { const u = step[i].uci, B = fix(i, (await think(fens[i], { depth: `${depth} movetime ${ms} searchmoves ${a.uci} ${u}`, pv: 2 })).lines), l = B.find((x) => x.uci === u); return l && gone(B.find((x) => x.uci === a.uci) || a, l); };
+  const weigh = async (i) => (i in known ? known[i] : (known[i] = await weigh_(i))), weigh_ = async (i) => {
+    const u = step[i].uci, A = fix(i, (await think(fens[i], { depth: 14, pv: 2, ms: 800 })).lines); for (const y of third(i)) if (!A.some((x) => x.uci === y)) A.push({ uci: y, cp: 0, pv: [y] }); A.sort((x, y) => y.cp - x.cp); if (!A.length || A[0].uci === u) return null;
+    const a = A[0], own = last(i) ? { uci: u, cp: over === 'mate' ? 10000 : 0, pv: [u] } : A.find((x) => x.uci === u), r = own ? gone(a, own) : await pair(i, a, 14, 800);
+    return r && { ...r, even: A.some((x) => x !== a && x.uci !== u && (r.loss < LIMIT ? cap(a.cp) - cap(x.cp) <= 50 : chance(x.cp) >= chance(a.cp) - EVEN)) }; // в проигранной и в выигранной партии шансы стоят на месте — там «почти равны» меряем пешками
   };
-  const rate = async (i) => { let r = await weigh(i, 14, 800); if (r && Math.abs(r.loss - LIMIT) < 5) r = await weigh(i, 17, 1600); return (cost[i] = r && r.loss >= LIMIT ? r : null); }; // на самой границе — глубже
+  const deeper = async (i, r) => { const q = last(i) ? r : await pair(i, r.a, 16, 1000); return q && { ...q, even: r.even }; }; // у порога — те же два хода глубже
+  const rate = async (i) => { let r = await weigh(i); if (r && Math.abs(r.loss - LIMIT) < 5 && top().length < 3) r = await deeper(i, r); return (cost[i] = r && r.loss >= LIMIT ? r : null); };
   for (let i = 0, S = null; i < n; i++) { // первый проход: быстро по всем своим ходам. Ход один, партия проиграна или сделан лучший — дальше не смотрим
     onProgress(.7 * i / n); if (!mine(i) || all(pos[i]).length < 2) { S = null; continue; }
-    let a = S || (await think(fens[i], { depth: 12, ms: 500, fresh })).lines[0]; S = null; fresh = false; if (a && a.cp < 0 && third(i).length) a = { uci: '', cp: 0 }; if (!a || a.uci === step[i].uci || chance(a.cp) < LIMIT - 4) continue;
-    const z = last(i) ? { cp: over === 'mate' ? -10000 : 0 } : (await think(fens[i + 1], { depth: 12, ms: 500 })).lines[0]; if (!z) continue; if (!last(i) && i + 1 < n && mine(i + 1)) S = z; est.push([chance(a.cp) - chance(-z.cp), i]);
+    let a = S || (await think(fens[i], { depth: 12, ms: 500, fresh })).lines[0]; S = null; fresh = false; if (a && a.cp < 0 && third(i).length) a = { uci: '', cp: 0 }; if (!a || a.uci === step[i].uci) continue; if (chance(a.cp) < LIMIT - 4) { if (a.cp > -950) later.push([a.cp, i]); continue; }
+    const z = last(i) ? { cp: over === 'mate' ? -10000 : 0 } : (await think(fens[i + 1], { depth: 12, ms: 500 })).lines[0]; if (!z) continue; if (!last(i) && i + 1 < n && mine(i + 1)) S = z; est.push([chance(a.cp) - chance(-z.cp), i]); rest.push([sank(a.cp, -z.cp), i]);
   }
   const doubt = est.filter((x) => x[0] >= LIMIT - 4).sort((x, y) => y[0] - x[0]), card = {}, made = async (i) => {
-    if (card[i]) return card[i]; const { a, l, loss, even } = cost[i], u = l.uci; let line = l.pv; if (line.length < 2 && !last(i)) line = [u, ...((await think(fens[i + 1], { depth: 13, ms: 800 })).lines[0] || { pv: [] }).pv];
+    if (card[i]) return card[i]; const { a, l, loss, even } = cost[i] || more[i], u = l.uci; let line = l.pv; if (line.length < 2 && !last(i)) line = [u, ...((await think(fens[i + 1], { depth: 13, ms: 800 })).lines[0] || { pv: [] }).pv];
     const P = pos[i], w = last(i) ? null : why(fens[i], { cp: l.cp, pv: line }, { best: a, words: false }), mate = a.cp > 9000 ? saidMyMate(P, a, true) : null;
-    return (card[i] = { ply: i, side: step[i].side, uci: u, before: Math.round(chance(a.cp)), after: Math.round(chance(l.cp)), loss: Math.round(loss), even, reply: line[1] || null, end: end(i), line, show: reel(fens[i], line), why: w, best: { uci: a.uci, line: a.pv, show: reel(fens[i], a.pv, true), why: mate && clean(mate) } });
+    return (card[i] = { ply: i, side: step[i].side, uci: u, before: Math.round(chance(a.cp)), after: Math.round(chance(l.cp)), loss: Math.round(loss), drop: loss < LIMIT, even, reply: line[1] || null, end: end(i), line, show: reel(fens[i], line), why: w, best: { uci: a.uci, line: a.pv, show: reel(fens[i], a.pv, true), why: mate && clean(mate) } });
   };
   // от больших к маленьким. Три набрались, а следующий меньше третьего с запасом — не перепроверяем, остаётся только в count
   let less = 0, told = false; const top = () => Object.keys(cost).map(Number).filter((i) => cost[i]).sort((x, y) => cost[y].loss - cost[x].loss);
   for (const [k, [v, i]] of doubt.entries()) {
-    const l = top(); onProgress(.7 + .25 * k / doubt.length); if (l.length > 2 && cost[l[2]].loss >= v + 10) { if (v >= LIMIT) less++; continue; }
+    const l = top(); onProgress(.7 + .2 * k / doubt.length); if (l.length > 2 && cost[l[2]].loss >= v + 10) { if (v >= LIMIT) less++; continue; }
     await rate(i); const t = top(); if (!told && t.length && doubt.slice(k + 1).filter((x) => x[0] + 10 > cost[t[0]].loss).length < 3) { told = true; onFirst(await made(t[0])); } // крупнее неё может оказаться не больше двух — она останется в ответе
   }
-  const l = top(), mistakes = []; for (const i of l.slice(0, 3).sort((x, y) => x - y)) mistakes.push(await made(i)); onProgress(1); return { mistakes, count: l.length + less };
+  const l = top(), free = 3 - l.length, add = () => Object.keys(more).map(Number).sort((x, y) => more[y].drop - more[x].drop), mistakes = []; onProgress(.9);
+  if (free > 0) { // места остались: большие падения оценки, самые большие первыми. Показываем, только если глубже упало столько же
+    for (const [cp, i] of later) { const z = last(i) ? null : (await think(fens[i + 1], { depth: 12, ms: 500 })).lines[0]; if (z) rest.push([sank(cp, -z.cp), i]); } onProgress(.93);
+    for (const [v, i] of rest.filter((x) => x[0] >= DROP - 70 && !cost[x[1]]).sort((x, y) => y[0] - x[0])) {
+      const t = add(); if (t.length >= free && more[t[free - 1]].drop >= v + 150) break; const r = await weigh(i), q = r && r.drop >= DROP - 70 ? await deeper(i, r) : null; if (q && q.drop >= DROP) more[i] = q;
+    }
+  }
+  const extra = add().slice(0, Math.max(0, free)); for (const i of [...l.slice(0, 3), ...extra].sort((x, y) => x - y)) mistakes.push(await made(i)); onProgress(1); return { mistakes, count: l.length + less + extra.length };
 }
 
 // moves — ходы партии (строка или массив uci), me — сторона человека, mode — 'friend': смотрим обе стороны, won — кто победил ('w', 'b', ''), если известно, z — начальная позиция, если необычная.
@@ -650,7 +661,7 @@ export async function review(engine, { moves, me = 'w', mode = 'bot', won, z, wo
     }
     let aid = null, off = false; for (const w of hints(P, find(P, top.a.uci), top.a, prev)) if (await main(w, l0, top.a, true)) { off = mute(w, true); aid = off ? null : clean(w); break; } // чем помогал лучший ход: первое, что проходит ту же проверку
     const F = aid || off ? null : flip(P); if (F && !P.isCheck() && all(F).length) { const d = (await think(F.fen(), { depth: 12, ms: 500 })).lines[0], w = d && loom(P, find(P, top.a.uci), F, d.pv, d.cp); if (w && !mute(w, true) && await main(w, l0, top.a, true)) aid = clean(w); } // …или угроза, которую он снимал: что сделал бы соперник, если бы ход пропустили. Ничего — промолчим
-    top.w.show = top.w.show || reel(fens[i], top.l.pv); return (deep[i] = { ply: i, side: step[i].side, uci: u, before: Math.round(a0), after: Math.round(z0), loss: Math.round(loss), why: top.w, line: top.l.pv, show: top.w.show, reply: top.l.pv[1] || null, end: i === n - 1 && over ? (again ? 'repeat' : g.isStalemate() ? 'stale' : 'draw') : '', even: A.lines.some((x) => x.uci !== top.a.uci && x.uci !== u && chance(x.cp) >= chance(top.a.cp) - EVEN), best: { uci: top.a.uci, line: top.a.pv, show: reel(fens[i], top.a.pv, true), why: aid } });
+    top.w.show = top.w.show || reel(fens[i], top.l.pv); return (deep[i] = { ply: i, side: step[i].side, uci: u, before: Math.round(a0), after: Math.round(z0), loss: Math.round(loss), why: top.w, line: top.l.pv, drop: false, show: top.w.show, reply: top.l.pv[1] || null, end: i === n - 1 && over ? (again ? 'repeat' : g.isStalemate() ? 'stale' : 'draw') : '', even: A.lines.some((x) => x.uci !== top.a.uci && x.uci !== u && chance(x.cp) >= chance(top.a.cp) - EVEN), best: { uci: top.a.uci, line: top.a.pv, show: reel(fens[i], top.a.pv, true), why: aid } });
   };
   const small = (m) => m.why.kind === 'edge' && m.loss < BIG; // мелкую без доказанной причины не показываем: сказать о ней нечего
   let first = null; const tell = (m) => { if (!first && m && !small(m)) { first = m; onFirst(m); } };
