@@ -202,6 +202,8 @@ export class Stage {
     for (const k of ['dot', 'hit', 'dot2', 'hit2']) { const b = this.markKind[k].back = this.markKind[k].mat.clone(); b.depthFunc = 6; b.opacity *= .62; } // 6 — «рисовать только там, где что-то стоит ближе»
     this.markKind.best = mk((x, n) => { x.strokeStyle = 'rgba(150,235,255,.95)'; x.shadowColor = 'rgba(90,200,255,1)'; x.shadowBlur = 12; x.lineWidth = 7; x.strokeRect(12, 12, n - 24, n - 24); x.fillStyle = 'rgba(90,190,255,.20)'; x.fillRect(12, 12, n - 24, n - 24); }, 1); // подсказка: холодный свет, с ходом не спутать
     this.markKind.best.lit = mk(frame('rgba(0,136,228,1)', 'rgba(20,146,236,.34)', 8, 12, 'rgba(120,210,255,1)'), 1).mat;
+    this.markKind.late = mk((x, n) => { const c = n * .80, r = n * .145; x.fillStyle = 'rgba(8,13,30,.94)'; x.strokeStyle = 'rgba(241,213,154,1)'; x.lineWidth = n * .032; x.lineCap = x.lineJoin = 'round'; x.beginPath(); x.arc(c, c, r, 0, 7); x.fill(); x.stroke(); x.beginPath(); x.moveTo(c, c - r * .55); x.lineTo(c, c); x.lineTo(c + r * .42, c + r * .26); x.stroke(); }, 1); // часик в ближнем углу клетки: ход ещё не дошёл до друга. Статуи его не закрывают
+    this.markKind.late.mat.depthTest = false;
     this.markKind.alarm = mk((x, n) => { ringOf('rgba(255,46,24,1)', .40, .485, 12)(x, n); }, 1); // шах: кольцо шире жетона, видно и сверху
     const aim = mk((x, n) => { x.fillStyle = 'rgba(255,205,110,.34)'; x.fillRect(5, 5, n - 10, n - 10); x.strokeStyle = 'rgba(255,226,150,1)'; x.shadowColor = 'rgba(255,190,80,1)'; x.shadowBlur = 8; x.lineWidth = 8; x.strokeRect(9, 9, n - 18, n - 18); }, 1);
     this.aim = new T.Mesh(aim.geo, aim.mat); this.aim.renderOrder = 6; this.aim.visible = false; this.scene.add(this.aim); const halo = mk((x, n) => { ringOf('rgba(255,222,150,.95)', .435, .465, 9)(x, n); }, 1); this.halo = new T.Mesh(halo.geo, halo.mat); this.halo.scale.setScalar(2.3); this.halo.position.y = .004; this.halo.renderOrder = 6; this.halo.visible = false; this.aim.add(this.halo); // клетка, куда встанет фигура под пальцем
@@ -213,9 +215,9 @@ export class Stage {
 
   setMarks(list) { // [[вид, клетка], …]
     this.marks.clear(); this.marked = list; this.behind = [];
-    const o = { last: 1, check: 2, alarm: 5, sel: 3, dot: 4, hit: 4, dot2: 4, hit2: 4, best: 5 };
+    const o = { last: 1, check: 2, alarm: 5, sel: 3, dot: 4, hit: 4, dot2: 4, hit2: 4, best: 5, late: 7 };
     for (const [kind, sq] of list) {
-      const k = this.markKind[kind], white = (sq.charCodeAt(0) + Number(sq[1])) % 2, m = new T.Mesh(k.geo, white && k.lit || k.mat); m.position.copy(at(sq)); m.position.y = .004; m.renderOrder = o[kind]; this.marks.add(m);
+      const k = this.markKind[kind], white = (sq.charCodeAt(0) + Number(sq[1])) % 2, m = new T.Mesh(k.geo, white && k.lit || k.mat); m.position.copy(at(sq)); m.position.y = .004; m.renderOrder = o[kind]; if (kind === 'late' && Math.cos(this.az) < 0) m.rotation.y = Math.PI; /* циферблат — к тому, кто играет */ this.marks.add(m);
       if (k.back) { const b = new T.Mesh(k.geo, k.back); b.renderOrder = 6; b.visible = kind[0] === 'd'; if (!b.visible) this.behind.push([sq, b]); m.add(b); } // та же отметка поверх статуи, которая её закрыла
     }
     this.glass(); this.wake();
