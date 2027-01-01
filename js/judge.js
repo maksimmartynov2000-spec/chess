@@ -1,9 +1,12 @@
 // Разбор партии: где человек ошибся и почему. Экрана не касается; движок (Engine из js/bots.js) дают снаружи. Проверка — tools/check-judge.mjs, числа и пределы — docs/razbor.md.
 // Главное правило: неверная причина хуже никакой. Каждое слово причины проверено на доске по правилам и совпадает с вариантом движка; не сошлось — честное «перевес», без догадок.
 // review — вся партия, why — причина одного хода словами: одна функция и для разбора, и для подсказки.
+// Сейчас слова выключены (WORDS): разбор показывает ход, сильнейший ответ и ход сильнее, словами называет только мат. Что нужно, чтобы вернуть остальное, — docs/razbor.md.
 import { Chess } from '../lib/chess.js';
 
 export const COST = { p: 100, n: 300, b: 300, r: 500, q: 900, k: 0 }; // как учат в школе: конь и слон — три пешки, ладья — пять, ферзь — девять
+export const WORDS = false; // слова о причинах. Пока false, разбор называет словами только мат, а подсказка в партии ничего не объясняет. Из последних тридцати причин чужие глаза нашли одну неверную и две не о главном, а условие было — ни одной неверной. Вернуть — true, но сначала docs/razbor.md, «Слова выключены»
+export const EVEN = 4; // второй ход отстаёт от лучшего не больше чем на столько шансов — они почти равны
 export const LIMIT = 15, BIG = 25, LOST = 10, WON = 90; // ошибка — ход, который отнял не меньше стольких шансов из ста; без доказанной причины показываем от BIG; ниже LOST и выше WON партия решена, там не считаем
 export const chance = (cp) => (cp > 9000 ? 100 : cp < -9000 ? 0 : 100 / (1 + Math.exp(-.003 * cp))); // шансы на победу из ста. Число подобрано по партиям наших соперников силы 600–1800: docs/razbor.md
 
@@ -276,6 +279,8 @@ function saidHint(P, r, prev) {
 
 // ---------- мат ----------
 const kingOf = (c, side) => men(c, side).find((p) => p.t === 'k').sq;
+// Мат словами: соперник его ставит или свой упущен. В один и в два хода проверен перебором, дальний объявил движок, и его вариант кончается матом на доске
+function fatal(P, m, Q, line, best) { const theirs = line.cp < -9000 ? saidMate(P, m, Q, line) : null, ours = best.cp > 9000 && line.cp < 9000 ? saidMyMate(P, best) : null; return theirs && theirs.kind !== 'mateN' ? theirs : ours && ours.kind !== 'missMateN' ? ours : theirs || ours; }
 const inN = (cp) => Math.round((10000 - Math.abs(cp)) / 10); // мат в стольких ходах, как его пишет Engine
 const begin = (c, x) => { const chk = play(c, x, () => c.isCheck()), own = chk && play(c, x, () => c.attackers(men(c, c.turn()).find((p) => p.t === 'k').sq, other(c.turn())).includes(x.to)); return x.t === 'k' && Math.abs(X(x.from) - X(x.to)) === 2 ? `с рокировки${chk ? ' с шахом' : ''}` : `с ${own ? 'шаха' : 'хода'} ${x.up ? `новым ${WORD[x.up][4]}` : WORD[x.t][4]} на ${x.to}${chk && !own ? ' с шахом' : ''}`; }; // начнёт «с шаха ферзём на h6», «с хода пешкой на h7»; шах дал тот, кто стоял сзади, — «с хода конём на c6 с шахом»
 function saidMate(P, m, Q, line) { // соперник ставит мат после хода m
@@ -418,8 +423,10 @@ const cut = (cp) => Math.max(-1000, Math.min(1000, cp));
 // Почему ход таков. line — вариант движка, pv[0] — сам ход, cp — оценка глазами того, кто ходит.
 // Без best — чем ход хорош (подсказка); сказать нечего — null. С best (лучший вариант из той же позиции) — чем он плох; не доказано — вид 'edge'. plain — без догадок, сразу 'edge'; wait — 0: говорить только о первом же ответе соперника. prev — прошлый ход соперника, как в chess.history({ verbose: true }): взятие в ответ называется иначе. only — '-', если только этот ответ соперника и наказывает, '+', если держал только лучший ход: тогда и малое взятие объясняет всю потерю.
 // → { kind, text, by, from — стрелка: кто ходит и куда (взятие, мат, клетка, где встанет); равны — стрелки нет, squares — только фигуры и клетки из текста, on: 'before' | 'after' — на доске до хода или после него }
-export function why(fen, line, { best = null, prev = null, plain = false, wait = 4, only = '' } = {}) {
-  let P; try { P = new Chess(fen); } catch (e) { return null; } line = line_(line); const m = find(P, line.pv[0]); if (!m) return null;
+// При words: false — только мат, который ставят после хода или упустили, а без best — ничего: подсказка в партии причин не называет
+export function why(fen, line, { best = null, prev = null, plain = false, wait = 4, only = '', words = WORDS } = {}) {
+  if (!words && !best) return null; let P; try { P = new Chess(fen); } catch (e) { return null; } line = line_(line); const m = find(P, line.pv[0]); if (!m) return null;
+  if (!words) { const Q = new Chess(fen); Q._makeMove(m.m); const w = all(Q).length ? fatal(P, m, Q, line, line_(best)) : null; return w && clean(w); }
   if (best) { const C = causes(fen, line, { best, prev, wait, only }); if (!C) return null; if (!plain) for (const x of [...C.list.filter((x) => x.must || (full(x) >= C.need && !x.twin && !x.calm)), ...C.list.filter((x) => weak(C, x) && !x.calm)]) { const w = x.say(), d = w && doom(fen, w, !!x.own, line, line_(best)); if (d && mute(d, false)) break; if (d) return clean(d); } return clean(C.edge()); }
   const l = hints(P, m, line, prev); return l.length && !mute(l[0], true) ? clean(l[0]) : null;
 }
@@ -495,8 +502,7 @@ function causes(fen, line, { best, prev = null, wait = 4, only = '' }) {
   if (Q.isStalemate()) return one({ kind: 'stale', text: 'Это пат: король не под шахом, а ходить сопернику нечем. Вместо победы — ничья', from: m.to, by: m.to, squares: [kingOf(Q, Q.turn())], on: 'after' });
   if (Q.isCheckmate()) return null;
   // мат ближе двух ходов важнее всего
-  const theirs = line.cp < -9000 ? saidMate(P, m, Q, line) : null, ours = best.cp > 9000 && line.cp < 9000 ? saidMyMate(P, best) : null;
-  if (theirs && theirs.kind !== 'mateN') return one(theirs); if (ours && ours.kind !== 'missMateN') return one(ours);
+  const end_ = fatal(P, m, Q, line, best); if (end_ && !/MateN$/i.test(end_.kind)) return one(end_);
   // фигуры: что отдали и что не взяли. Причина должна объяснять заметную часть потери (фигуры всегда довольно), а лучший ход — её избегать
   const L = run(P, line.pv), B = run(P, best.pv), drop = cut(best.cp) - cut(line.cp), fits = (r, k = .22, one = '') => full(r) >= Math.min(drop * (r.at ? .3 : k), 300) || (r.kind === 'take' && !r.at && one && only.includes(one));
   // Названная потеря должна пропадать при другом ходе: ту же фигуру на той же клетке берут и там — причина не в ней. Не в счёт, если туда пришла другая; kept — там её отбили бы, а здесь она без защиты
@@ -518,7 +524,7 @@ function causes(fen, line, { best, prev = null, wait = 4, only = '' }) {
   ].sort(dear);
   let list = seek(L.end, B.end); if (!list.length) { const [x, y] = [[line, L], [best, B]].map(([l, r]) => (r.mate ? r.end : (walk(fen, l.pv, 12).filter((w) => w.calm).pop() || { net: r.end }).net)); if (x !== L.end || y !== B.end) list = seek(x, y); } // вариант мог оборваться посреди размена: тогда верим последней спокойной доске
   const there = (l, k) => (y) => !y.o && l.some((z, i) => i % 2 === k && z.got === y.got && z.to === y.to && !z.o), need = .6 * Math.min(worse, Math.max(Math.min(prize(L.s, 1, there(B.s, 1)), (tale(fen, Q, line, best) || { cost: 0 }).cost || 300), prize(B.s, 0, there(L.s, 0))));
-  const end_ = theirs || ours; if (end_) list.unshift({ v: 1e4, at: 1, must: true, own: !theirs, say: () => end_ }); // порядок причин: мат, отданный ферзь, самая дорогая потеря
+  if (end_) list.unshift({ v: 1e4, at: 1, must: true, own: end_.kind === 'missMateN', say: () => end_ }); // порядок причин: мат, отданный ферзь, самая дорогая потеря
   // фигуры целы, но король сам отказался от рокировки, а в лучшем варианте она есть
   const rook = (c) => /[KQ]/.test(c.fen().split(' ')[2].replace(P.turn() === 'w' ? /[kq]/g : /[KQ]/g, '').toUpperCase());
   if (m.t === 'k' && !m.got && Math.abs(X(m.from) - X(m.to)) === 1 && b && b.t !== 'k' && L.end >= B.end - 100 && B.s.some((x, i) => !(i % 2) && x.t === 'k' && Math.abs(X(x.from) - X(x.to)) === 2) && rook(P) && men(P, other(P.turn())).some((p) => p.t === 'q')) { const w = { kind: 'castle', text: `Король ушёл с ${m.from}: рокировки больше не будет, а в центре ему опасно`, from: m.to, by: m.to, squares: [m.from, m.to], on: 'after' }, sure_ = L.end >= B.end; if (sure_ || !list.some((x) => full(x) >= 200)) list.push(sure_ ? { v: 0, at: 9, w, say: () => w } : { v: 150, at: 9, last: true, calm: true, w, say: () => w }); }
@@ -539,14 +545,50 @@ async function ask(engine, fen, o, signal) {
   return new Promise((res, rej) => { const off = () => { if (engine.w) engine.w.postMessage('stop'); rej(stopped()); }; signal.addEventListener('abort', off, { once: true }); job.then(res, rej).finally(() => signal.removeEventListener('abort', off)); });
 }
 
+// Разбор без слов: до трёх ходов, которые отняли больше всего шансов, — от LIMIT. Сыгранный и лучший ход оценивает один и тот же вопрос, поэтому глубина у них одна, и ход не хуже лучшего сюда не попадёт.
+// Ошибка: { ply, side, uci, before, after, loss, even — второй ход почти равен лучшему, reply — сильнейший ответ на сделанный, null — партия кончилась, end — чем: '', 'stale', 'repeat', 'draw', line, show — сколько полуходов line показать, вместе с самим ходом, why — мат или null, best: { uci, line, show, why — мат или null } }
+async function falls(think, { fens, step, over, again, mine }, onProgress, onFirst) {
+  const n = step.length, key = (f) => f.split(' ').slice(0, 4).join(' '), pos = fens.map((f) => new Chess(f)), est = [], cost = {}; let fresh = true;
+  const last = (i) => i === n - 1 && !!over, end = (i) => (!last(i) || over === 'mate' ? '' : again ? 'repeat' : pos[n].isStalemate() ? 'stale' : 'draw');
+  const third = (i) => { const c = pos[i], l = fens.slice(0, i + 1).map(key), two = l.filter((f, k) => l.indexOf(f) !== k); return two.length ? all(c).filter((x) => two.includes(key(play(c, x, () => c.fen())))).map((x) => x.from + x.to + x.up) : []; }; // ходы, после которых позиция повторится в третий раз: это ничья, а движок партию не помнит
+  // Сначала лучшие ходы, потом лучший и сделанный вместе, на одной глубине
+  const weigh = async (i, depth, ms) => {
+    const u = step[i].uci, draw = third(i), fix = (l) => l.map((x) => (draw.includes(x.uci) ? { ...x, cp: 0, pv: [x.uci] } : x));
+    const A = fix((await think(fens[i], { depth, pv: 2, ms })).lines); for (const y of draw) if (!A.some((x) => x.uci === y)) A.push({ uci: y, cp: 0, pv: [y] }); A.sort((x, y) => y.cp - x.cp); if (!A.length || A[0].uci === u) return null;
+    let a = A[0], l = last(i) ? { uci: u, cp: over === 'mate' ? 10000 : 0, pv: [u] } : A.find((x) => x.uci === u);
+    if (!l) { const B = fix((await think(fens[i], { depth: `${depth} movetime ${ms} searchmoves ${a.uci} ${u}`, pv: 2 })).lines); l = B.find((x) => x.uci === u); a = B.find((x) => x.uci === a.uci) || a; }
+    return l && { a, l, loss: chance(a.cp) - chance(l.cp), even: A.some((x) => x !== A[0] && x.uci !== u && chance(x.cp) >= chance(A[0].cp) - EVEN) };
+  };
+  const rate = async (i) => { let r = await weigh(i, 14, 800); if (r && Math.abs(r.loss - LIMIT) < 5) r = await weigh(i, 17, 1600); return (cost[i] = r && r.loss >= LIMIT ? r : null); }; // на самой границе — глубже
+  for (let i = 0, S = null; i < n; i++) { // первый проход: быстро по всем своим ходам. Ход один, партия проиграна или сделан лучший — дальше не смотрим
+    onProgress(.7 * i / n); if (!mine(i) || all(pos[i]).length < 2) { S = null; continue; }
+    let a = S || (await think(fens[i], { depth: 12, ms: 500, fresh })).lines[0]; S = null; fresh = false; if (a && a.cp < 0 && third(i).length) a = { uci: '', cp: 0 }; if (!a || a.uci === step[i].uci || chance(a.cp) < LIMIT - 4) continue;
+    const z = last(i) ? { cp: over === 'mate' ? -10000 : 0 } : (await think(fens[i + 1], { depth: 12, ms: 500 })).lines[0]; if (!z) continue; if (!last(i) && i + 1 < n && mine(i + 1)) S = z; est.push([chance(a.cp) - chance(-z.cp), i]);
+  }
+  const doubt = est.filter((x) => x[0] >= LIMIT - 4).sort((x, y) => y[0] - x[0]), card = {}, made = async (i) => {
+    if (card[i]) return card[i]; const { a, l, loss, even } = cost[i], u = l.uci; let line = l.pv; if (line.length < 2 && !last(i)) line = [u, ...((await think(fens[i + 1], { depth: 13, ms: 800 })).lines[0] || { pv: [] }).pv];
+    const P = pos[i], w = last(i) ? null : why(fens[i], { cp: l.cp, pv: line }, { best: a, words: false }), mate = a.cp > 9000 ? saidMyMate(P, a, true) : null;
+    return (card[i] = { ply: i, side: step[i].side, uci: u, before: Math.round(chance(a.cp)), after: Math.round(chance(l.cp)), loss: Math.round(loss), even, reply: line[1] || null, end: end(i), line, show: reel(fens[i], line), why: w, best: { uci: a.uci, line: a.pv, show: reel(fens[i], a.pv, true), why: mate && clean(mate) } });
+  };
+  // от больших к маленьким. Три набрались, а следующий меньше третьего с запасом — не перепроверяем, остаётся только в count
+  let less = 0, told = false; const top = () => Object.keys(cost).map(Number).filter((i) => cost[i]).sort((x, y) => cost[y].loss - cost[x].loss);
+  for (const [k, [v, i]] of doubt.entries()) {
+    const l = top(); onProgress(.7 + .25 * k / doubt.length); if (l.length > 2 && cost[l[2]].loss >= v + 10) { if (v >= LIMIT) less++; continue; }
+    await rate(i); const t = top(); if (!told && t.length && doubt.slice(k + 1).filter((x) => x[0] + 10 > cost[t[0]].loss).length < 3) { told = true; onFirst(await made(t[0])); } // крупнее неё может оказаться не больше двух — она останется в ответе
+  }
+  const l = top(), mistakes = []; for (const i of l.slice(0, 3).sort((x, y) => x - y)) mistakes.push(await made(i)); onProgress(1); return { mistakes, count: l.length + less };
+}
+
 // moves — ходы партии (строка или массив uci), me — сторона человека, mode — 'friend': смотрим обе стороны, won — кто победил ('w', 'b', ''), если известно, z — начальная позиция, если необычная.
 // onFirst(ошибка) — первая найденная, она точно останется в ответе; onProgress(0…1); signal — отмена: обещание тут же отклоняется с AbortError, движок свободен.
+// words: false — причин не ищем, кроме мата (falls); остальное описание — для words: true.
 // → { turning, mistakes, count, good }. mistakes может быть пуст и при count > 0: ошибки мелкие, причина не доказана. Ошибка: { ply — номер полухода с нуля, side, uci, before, after, loss — шансы, why, line — чем накажут, best: { uci, line, show, why } }. show (у why и у best) — сколько полуходов line показать, вместе с самим ходом
-export async function review(engine, { moves, me = 'w', mode = 'bot', won, z }, { onProgress = () => {}, onFirst = () => {}, signal = null } = {}) {
+export async function review(engine, { moves, me = 'w', mode = 'bot', won, z, words = WORDS }, { onProgress = () => {}, onFirst = () => {}, signal = null } = {}) {
   const list = Array.isArray(moves) ? moves : String(moves || '').split(' ').filter(Boolean), g = z ? new Chess(z) : new Chess(), fens = [g.fen()], step = [];
   for (const u of list) { let m; try { m = g.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); } catch (e) { break; } step.push({ uci: u, side: m.color, captured: m.captured || '', to: m.to }); fens.push(g.fen()); }
   const n = step.length, over = g.isCheckmate() ? 'mate' : g.isDraw() || g.isThreefoldRepetition() ? 'draw' : '', again = g.isThreefoldRepetition() && !g.isStalemate(), S = [], both_ = mode === 'friend', mine = (i) => both_ || step[i].side === me;
   const think = (fen, o) => ask(engine, fen, o, signal), empty = { turning: null, mistakes: [], count: 0, good: null }; if (!n) return empty;
+  if (!words) return { ...empty, ...await falls(think, { fens, step, over, again, mine }, onProgress, onFirst) };
   const score = async (i, o) => (i === n && over ? { cp: over === 'mate' ? -10000 : 0, lines: [] } : ((r) => ({ cp: r.lines[0] ? r.lines[0].cp : 0, lines: r.lines }))(await think(fens[i], o)));
   const lost = (i, a = S[i], z = S[i + 1]) => (a.lines[0] && a.lines[0].uci === step[i].uci ? 0 : chance(a.cp) - chance(-z.cp));
   const live = (i, a = S[i], z = S[i + 1]) => chance(a.cp) > LOST && chance(-z.cp) < WON;
@@ -608,7 +650,7 @@ export async function review(engine, { moves, me = 'w', mode = 'bot', won, z }, 
     }
     let aid = null, off = false; for (const w of hints(P, find(P, top.a.uci), top.a, prev)) if (await main(w, l0, top.a, true)) { off = mute(w, true); aid = off ? null : clean(w); break; } // чем помогал лучший ход: первое, что проходит ту же проверку
     const F = aid || off ? null : flip(P); if (F && !P.isCheck() && all(F).length) { const d = (await think(F.fen(), { depth: 12, ms: 500 })).lines[0], w = d && loom(P, find(P, top.a.uci), F, d.pv, d.cp); if (w && !mute(w, true) && await main(w, l0, top.a, true)) aid = clean(w); } // …или угроза, которую он снимал: что сделал бы соперник, если бы ход пропустили. Ничего — промолчим
-    top.w.show = top.w.show || reel(fens[i], top.l.pv); return (deep[i] = { ply: i, side: step[i].side, uci: u, before: Math.round(a0), after: Math.round(z0), loss: Math.round(loss), why: top.w, line: top.l.pv, best: { uci: top.a.uci, line: top.a.pv, show: reel(fens[i], top.a.pv, true), why: aid } });
+    top.w.show = top.w.show || reel(fens[i], top.l.pv); return (deep[i] = { ply: i, side: step[i].side, uci: u, before: Math.round(a0), after: Math.round(z0), loss: Math.round(loss), why: top.w, line: top.l.pv, show: top.w.show, reply: top.l.pv[1] || null, end: i === n - 1 && over ? (again ? 'repeat' : g.isStalemate() ? 'stale' : 'draw') : '', even: A.lines.some((x) => x.uci !== top.a.uci && x.uci !== u && chance(x.cp) >= chance(top.a.cp) - EVEN), best: { uci: top.a.uci, line: top.a.pv, show: reel(fens[i], top.a.pv, true), why: aid } });
   };
   const small = (m) => m.why.kind === 'edge' && m.loss < BIG; // мелкую без доказанной причины не показываем: сказать о ней нечего
   let first = null; const tell = (m) => { if (!first && m && !small(m)) { first = m; onFirst(m); } };

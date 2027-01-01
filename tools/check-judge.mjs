@@ -2,11 +2,14 @@
 // Запуск: node tools/check-judge.mjs [секунд на партии соперников, по умолчанию 60] [папка с партиями, по умолчанию .work] [часть названия — прогнать только эти случаи] [-v — показать все причины]
 // Партии пишет node tools/check-bots.mjs. SEED — другие партии, TOP=1200 — только слабее этой силы, LOG=файл — сложить найденное. Каждую причину перепроверяет код ниже: он читает готовую фразу, смотрит на свою доску (не chess.js и не judge.js) и спрашивает движок, правда ли от этого хуже.
 import { Engine } from '../js/bots.js';
-import { review, why, reel, chance, LIMIT, BIG, LOST, WON, OFF } from '../js/judge.js';
+import * as J from '../js/judge.js';
+import { reel, chance, LIMIT, BIG, LOST, WON, OFF, WORDS, EVEN } from '../js/judge.js';
+import { Chess } from '../lib/chess.js';
 import { make } from './check-bots.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+const review = (e, g, o) => J.review(e, { words: true, ...g }, o), why = (f, l, o) => J.why(f, l, { words: true, ...o }); // слова сейчас выключены, но всё, что о них написано ниже, проверяем: иначе вернуть их будет нельзя
 let fails = 0; const ok = (c, t) => { console.log((c ? '✓ ' : '✗ ') + t); if (!c) fails++; return c; };
 
 // ---------- своя доска: клетки 0…63, a1 — 0 ----------
@@ -350,14 +353,45 @@ const GRAM = [[/(пешка|ладья)[^,.:]* (был|встал|ушёл|ос�
 export const spare = (w, hint) => (OFF.has((hint ? '+' : '-') + w.kind) || (!hint && w.kind === 'left' && OFF.has('-left:p') && /^Пешк/.test(w.text)) ? 'этот вид выключен' : w.kind !== 'edge' ? '' : /напад/.test(w.text) && !/ и нападёт на .+, а (тому|той) некуда уйти$/.test(w.text) ? 'напал — ещё не потеря' : /^Соперник разменяет [^,]+$/.test(w.text) ? 'размен поровну — не потеря' : '');
 export const grammar = (t) => (t.length > 84 ? 'длинно: ' + t.length : (GRAM.find(([r]) => r.test(t)) || [])[1] || '');
 
+// ---------- разбор без слов: всё, что показано, пересчитывает движок — глубже, с чистого листа и с памятью о партии ----------
+const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+// h — ходы, side — чьи (или null — обеих сторон), r — ответ review. → shown: на каждый показанный ход deep — падение, gain — на сколько ход сильнее правда сильнее, off — на сколько он отстаёт от лучшего, next — на сколько отстаёт второй, reply — на сколько ответ хуже лучшего; missed — падения, которых в тройке нет
+export async function deeply(e, h, side, r, { z = '', far = 18, ms = 8000 } = {}) {
+  await e.start(); e.w.postMessage('ucinewgame'); const at_ = (n, u) => `${z || START} moves ${[...h.slice(0, n), ...(u ? [u] : [])].join(' ')}`, ask = async (p, depth, pv = 1, only = '') => (await e.think(p, { depth: only ? `${depth} movetime ${ms} searchmoves ${only}` : depth, ms, pv })).lines.map((x) => ({ u: x.uci, c: chance(x.cp) }));
+  const one = async (p, l, u) => l.find((x) => x.u === u) || (await ask(p, far, 1, u))[0], fall = async (i) => { const A = await ask(at_(i), far, 3), x = await one(at_(i), A, h[i]); return { A, x, deep: A[0].c - x.c }; }, shown = [], missed = [];
+  for (const m of r.mistakes) {
+    const { A, x, deep } = await fall(m.ply), b = await one(at_(m.ply), A, m.best.uci), two = A.filter((y) => y.u !== m.uci), R = m.reply ? await ask(at_(m.ply, m.uci), far, 3) : [], a = m.reply && await one(at_(m.ply, m.uci), R, m.reply);
+    shown.push({ ply: m.ply, uci: m.uci, best: m.best.uci, loss: m.loss, before: m.before, after: m.after, even: m.even, deep, gain: b.c - x.c, off: A[0].c - b.c, next: two[1] ? two[0].c - two[1].c : 100, reply: a ? R[0].c - a.c : null });
+  }
+  let B = board(z || START); for (const [i, u] of h.entries()) {
+    const me = B.turn, l = legal(B).length; B = go(B, u); if ((side && me !== side) || l < 2 || r.mistakes.some((m) => m.ply === i)) continue;
+    const a = (await ask(at_(i), 16))[0]; if (!a || a.u === u || a.c < LIMIT - 4) continue; const y = (await ask(at_(i), 16, 1, u))[0]; if (!y || a.c - y.c < LIMIT - 3) continue; const { deep } = await fall(i); if (deep >= LIMIT) missed.push({ ply: i, uci: u, deep });
+  }
+  return { shown, missed };
+}
+// Мат перебором: на каждый ответ того, кого матуют, есть продолжение до мата. Первый ход — lead, остальные ходы нападающего подсказывает движок, ответы — все по правилам. → true, false или null — позиций больше, чем left
+export async function provesMate(e, fen, left = { n: 3000 }, lead = '', was = new Map(), top = 99) {
+  const key = fen.split(' ').slice(0, 4).join(' '); if (was.has(key)) return was.get(key); if (left.n-- < 0) return null; const l = (await e.think(fen, { depth: lead ? `18 movetime 3000 searchmoves ${lead}` : 18, ms: 3000 })).lines[0]; if (!l || l.cp <= 9000) return false; const n = Math.round((10000 - l.cp) / 10); if (n >= top && top < 99) return null;
+  const c = new Chess(fen); c.move({ from: l.uci.slice(0, 2), to: l.uci.slice(2, 4), promotion: l.uci[4] }); let r = true; if (!c.isCheckmate()) { const q = c.moves({ verbose: true }); if (!q.length || c.isDraw()) r = false; for (const m of q) { const y = await provesMate(e, m.after, left, '', was, n); if (y !== true) { r = y; break; } } } was.set(key, r); return r;
+}
+
 if (process.argv[1] !== fileURLToPath(import.meta.url)) { /* только функции для других проверок */ } else {
   const a = process.argv.slice(2), loud = a.includes('-v'), rest = a.filter((x) => x !== '-v'), sec = /^\d+$/.test(rest[0] || '') ? +rest.shift() : 60, dir = rest[0] && fs.existsSync(rest[0]) ? rest.shift() : fileURLToPath(new URL('../.work', import.meta.url)), only = rest[0] || '';
   process.on('unhandledRejection', (e) => { ok(false, 'забытая ошибка: ' + (e && e.message)); });
   const e = new Engine(make), start = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', split = (h) => h.split(' ').filter(Boolean); await e.start();
+  const frame = (g, m) => { // всё, что нужно проверке фразы: доски до хода и после, варианты, сколько раз позиция повторилась
+    let B = board(g.z || start), n = 0; const key = (X) => X.b.join('.') + X.turn, all = [key(B)]; for (const u of g.h.slice(0, m.ply)) { B = go(B, u); all.push(key(B)); } const Q = go(B, m.uci); n = all.concat(key(Q)).filter((k) => k === key(Q)).length;
+    return { P: B, Q, me: m.side, m: m.uci, line: m.line, best: m.best.line, b: m.best.uci, prev: m.ply ? g.h[m.ply - 1] : '', prior: m.ply ? g.h.slice(0, m.ply - 1).reduce(go, board(g.z || start)) : null, fen: g.z || start, z: m.after, a: m.before, seen: n };
+  };
+  // Разбор без слов: словами — только мат, и он верный; остальное — то, что обещано экрану. '' — всё так
+  const plain = (g, m) => {
+    const base = frame(g, m), { why: w, best: { why: h } } = m, MATE = /^(mate|missMate|back-rank)/, over = !legal(base.Q).length || !!m.end; if ((w && !MATE.test(w.kind)) || (h && !/^missMate/.test(h.kind))) return `лишние слова: ${(w || h).kind}`;
+    return (w && (verify({ ...base, w }, w.text).bad || silent({ ...base, w }, w.text) || grammar(w.text) || shown(base, w))) || (h && (verify({ ...base, w: h, hint: true }, h.text).bad || grammar(h.text) || shown({ ...base, line: m.best.line, m: m.best.uci }, h))) || (!w && m.after === 0 && m.before < 100 && m.line.length > 1 && mated(m.line.reduce(go, base.P)) ? 'мат не назван' : '') ||
+      (m.line[0] !== m.uci || (m.line[1] || null) !== m.reply || m.best.line[0] !== m.best.uci || m.best.uci === m.uci || over !== (m.reply === null) ? 'ход, ответ и варианты не сходятся' : '') || ([[m.line, m.show], [m.best.line, m.best.show]].some(([l, n]) => (l.length < 2 ? n !== 0 : !(n > 1 && n <= 5 && n <= l.length))) ? `показать ${m.show} из ${m.line.length} и ${m.best.show} из ${m.best.line.length}` : '') || (m.loss < LIMIT || typeof m.even !== 'boolean' ? 'не ошибка' : '');
+  };
   // Проверить одну ошибку: фразу — по доске, обещанный ход — движком. deep — спросить движок, 'main' — ещё и главная ли это причина (долго)
   async function judge(g, m, deep) {
-    let B = board(g.z || start), n = 0; const key = (X) => X.b.join('.') + X.turn, all = [key(B)]; for (const u of g.h.slice(0, m.ply)) { B = go(B, u); all.push(key(B)); } const Q = go(B, m.uci); n = all.concat(key(Q)).filter((k) => k === key(Q)).length;
-    const base = { P: B, Q, me: m.side, m: m.uci, line: m.line, best: m.best.line, b: m.best.uci, prev: m.ply ? g.h[m.ply - 1] : '', prior: m.ply ? g.h.slice(0, m.ply - 1).reduce(go, board(g.z || start)) : null, fen: g.z || start, z: m.after, a: m.before, seen: n }, r = { bad: '', act: '' };
+    const base = frame(g, m), { Q } = base, r = { bad: '', act: '' };
     const v = verify({ ...base, w: m.why }, m.why.text); r.bad = v.bad || silent({ ...base, w: m.why }, m.why.text) || grammar(m.why.text) || shown(base, m.why) || spare(m.why, false); r.act = v.act || ''; r.vain = vain({ ...base, w: m.why }, m.why.text); r.petty = petty({ ...base, w: m.why }, m.why.text, r.act); r.ways = m.why.text.includes(` на ${m.best.uci.slice(0, 2)} был`) && !m.why.text.endsWith(` с ${m.best.uci.slice(2, 4)}`) ? null : ways(base, m.why.text); /* null — лучшим ходом сама эта фигура и уходит, а не берёт нападающего */ if (r.ways && !r.ways.length) r.stuck = 'уйти было нельзя';
     if (m.best.why) { const h = verify({ ...base, w: m.best.why, hint: true }, m.best.why.text), t = h.bad || grammar(m.best.why.text) || shown({ ...base, line: m.best.line, m: m.best.uci }, m.best.why) || spare(m.best.why, true); if (t) r.hint = t; const p = petty({ ...base, w: m.best.why, hint: true }, m.best.why.text, h.act); if (p) r.pettyHint = p; }
     for (const [l, n, far] of [[m.line, m.why.show, m.why.kind === 'edge' ? 7 : 5], [m.best.line, m.best.show, 5]]) if (l.length < 2 ? n !== 0 : !(n > 1 && n <= far && n <= l.length)) r.bad = r.bad || `показать ${n} полуходов из ${l.length}`;
@@ -372,6 +406,36 @@ if (process.argv[1] !== fileURLToPath(import.meta.url)) { /* только фун
         if (A && Z) { const c = { ...base, a1: A.c, z1: Z.c, loss: A.c - Z.c }; r.main = await chief({ ...c, w: m.why }, m.why.text, think); r.mainHint = m.best.why ? await chief({ ...c, w: m.best.why, hint: true, m: m.best.uci }, m.best.why.text, think) : ''; } }
     } return r;
   }
+
+  // 0. Без слов: [что проверяем, ходы, чьи ошибки, начальная позиция, что ждём: ход → поля]. Слова — только у мата, остальное — ход, ответ и ход сильнее
+  const QUIET = [
+    ['мат в один ход', 'e2e4 e7e5 d1h5 b8c6 f1c4 g8f6 h5f7', 'b', '', { ply: 5, reply: 'h5f7', kind: 'mate1' }],
+    ['мат на последнем ряду', 'c6e5 b1b8', 'b', '6k1/5ppp/2n5/8/8/8/r4PPP/1R4K1 b - - 0 1', { ply: 0, reply: 'b1b8', kind: 'back-rank' }],
+    ['мат в два хода', 'c4a2 e5g5', 'b', 'r5k1/p2ppp1p/b1p2n1Q/4R3/2q5/2P2p1P/P4PP1/2R3K1 b - - 7 25', { ply: 0, reply: 'e5g5', kind: 'mate2' }],
+    ['упущен мат в один ход, и преимущество пропало', 'e2e4 e7e5 d1h5 b8c6 f1c4 g8f6 h5f3 f8c5', 'w', '', { ply: 6, best: 'h5f7', kind: 'missMate1', hint: 'missMate1' }],
+    ['упущен мат в два хода', 'd2b1 a4b3', 'b', 'r1b1r1k1/2pp1ppp/p2b4/1p6/BP5Q/P4P2/2Pn1RPP/RNB3K1 b - - 0 14', { ply: 0, best: 'e8e1', kind: 'missMate2', hint: 'missMate2' }],
+    ['упущен мат подлиннее', 'e2f3 d8c7', 'w', 'r2qkbnr/1p1bp1p1/p2p1p2/7p/1P2n2N/2N5/P1P1BPPP/R1BQK2R w KQkq - 0 11', { ply: 0, best: 'e2h5', kind: 'missMateN', hint: 'missMateN' }],
+    ['пат вместо победы', 'f2f7', 'w', '7k/8/6K1/8/8/8/5Q2/8 w - - 0 1', { ply: 0, reply: null, end: 'stale', kind: '', hint: 'missMate1' }],
+    ['третье повторение вместо победы', 'g8f8 d1d2 f8g8 d2d1 g8f8 d1d2 f8g8 d2d1', 'w', '6k1/5ppp/8/8/8/8/5PPP/3QR1K1 b - - 0 1', { ply: 7, reply: null, end: 'repeat', kind: '' }],
+    ['ферзь под удар', 'e2e4 e7e5 g1f3 d8h4 f3h4', 'b', '', { ply: 3, reply: 'f3h4', kind: '', hint: '' }],
+    ['не взял ферзя, взять мог один конь', 'e2e4 e7e5 g1f3 d8g5 b1c3 g5g6', 'w', '', { ply: 4, best: 'f3g5', kind: '', hint: '', even: false }],
+    ['не взял ферзя, взять могли оба коня', 'g2g3 d5d1', 'w', '6k1/5ppp/8/3q4/8/2N1N3/5PPP/6K1 w - - 0 1', { ply: 0, kind: '', hint: '', even: true }],
+    ['проигранная партия, а третье повторение спасало', 'g8f8 g1f1 f8g8 f1g1 g8f8 g1f1 f8g8 h2h3 h7h6', 'w', '3qr1k1/5ppp/8/8/8/8/5PPP/6K1 b - - 0 1', { ply: 7, best: 'f1g1', kind: 'mate1' }]
+  ];
+  const calm = e.think; e.think = (f, o) => calm.call(e, f, { ...o, ms: (o.ms || 500) * 10 }); // на загруженной машине решает глубина, а не время
+  for (const [name, moves, me, z, want] of QUIET) { if (only && !`без слов, ${name}`.includes(only)) continue;
+    const r = await J.review(e, { moves, me, z: z || undefined, words: false }), m = r.mistakes.find((x) => x.ply === want.ply), got = m && { ply: m.ply, reply: m.reply, end: m.end, best: m.best.uci, even: m.even, kind: m.why ? m.why.kind : '', hint: m.best.why ? m.best.why.kind : '' }, no = !m ? 'не показан' : Object.keys(want).filter((k) => got[k] !== want[k]).map((k) => `${k}: ${got[k]}, а ждали ${want[k]}`).join('; ') || (r.turning || r.good ? 'лишнее поле' : '') || plain({ h: split(moves), z }, m);
+    ok(!no, `без слов, ${name}: ${m ? `${m.uci} ${m.before}→${m.after}, ответ ${m.reply || '—'}, сильнее ${m.best.uci}${m.even ? ' и ещё один' : ''}${m.why ? `, «${m.why.text}»` : ''}` : 'пусто'}${no ? ' — ' + no : ''}`);
+  }
+  if (!only) {
+    // ход не хуже лучшего в тройку не попадает: пропущен мат в один ход, но партия так же выиграна; единственный ход — не ошибка; сыгран лучший
+    for (const [t, moves, me, z] of [['мат в один ход пропущен, а партия всё равно выиграна', 'g1f1 h7h6', 'w', '6k1/5ppp/8/8/8/8/5PPP/3QR1K1 w - - 0 1'], ['ход был один', 'h8g8 a1a8', 'b', '7k/8/8/8/8/8/5PPP/R5KR b - - 0 1'], ['мат поставлен', 'h5f7', 'w', 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4'], ['ни одного хода', '', 'w', ''], ['партия уже проиграна', 'g1h1 h8g8 h1g1 g8h8', 'w', '7k/8/8/8/8/8/qr6/6K1 w - - 0 1']]) { const r = await J.review(e, { moves, me, z: z || undefined, words: false }); ok(!r.mistakes.length && !r.count, `без слов, пусто: ${t}`); }
+    const b = [START, { cp: 30, pv: ['e2e4'] }], z = '6k1/5ppp/8/8/8/8/5PPP/3QR1K1 w - - 0 1'; ok(WORDS || (J.why(...b) === null && J.why(z, { cp: 9990, pv: ['e1e8'] }) === null), 'подсказка в партии причин не называет, даже мата'); ok(why(z, { cp: 9990, pv: ['e1e8'] }).kind === 'missMate1', 'а со словами — называет');
+    const w = J.why('rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2', { cp: -700, pv: ['d8h4', 'f3h4'] }, { best: { cp: -30, pv: ['b8c6', 'f1b5'] }, words: false }); ok(w === null, 'без мата why без слов — null, а не пустая фраза');
+    const h = 'e2e4 e7e6 d2d4 d7d5 e4e5 c7c5 c2c3 b8c6 g1f3 d8b6 f1d3 c5d4 c3d4 c6d4 f3d4 b6d4 d3b5 e8d8 d1d4', c = new AbortController(), p = J.review(e, { moves: h, mode: 'friend', words: false }, { signal: c.signal }).then(() => 'готово', (x) => x.name); setTimeout(() => c.abort(), 60); ok(await p === 'AbortError', 'без слов: отмена');
+    const steps = [], got = [], r = await J.review(e, { moves: h, mode: 'friend', words: false }, { onProgress: (v) => steps.push(v), onFirst: (m) => got.push(m) }); ok(steps.every((v, i) => !i || v >= steps[i - 1]) && steps.at(-1) === 1 && got.length === 1 && r.mistakes.includes(got[0]) && new Set(r.mistakes.map((m) => m.side)).size === 2 && r.mistakes.every((m, i) => m.loss >= LIMIT && (!i || m.ply > r.mistakes[i - 1].ply)), `без слов: ход дела растёт, первая отдана один раз и осталась, ошибки обеих сторон по порядку ходов (${r.mistakes.length})`);
+  }
+  e.think = calm;
 
   // 1. На каждую причину — партия, где ошибка известна: [название, полуход с нуля, вид, куда стрелка, откуда, ходы, начальная позиция]
   const CASES = [
