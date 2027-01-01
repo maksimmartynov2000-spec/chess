@@ -16,7 +16,7 @@ const lens = (c, w, h, from, to, fov, fog = .0077) => {
 
 // ---------- название из осколков ----------
 // Буквы и трещины собирает tools/intro/title.py. Каждый кусок летит сам: путь считает видеокарта по времени uT от удара
-const LINES = ['ВОЛШЕБНЫЕ', 'ШАХМАТЫ'];
+const LINES = ['MAGIC', 'CHESS'];
 class Title {
   constructor(buf) {
     const n = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), base = 4 + n;

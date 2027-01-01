@@ -10,11 +10,11 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Шахматы">
+<meta name="apple-mobile-web-app-title" content="Magic Chess">
 <meta name="format-detection" content="telephone=no">
 <link rel="apple-touch-icon" href="img/icon.png">
 <link rel="icon" href="img/icon.png">
-<title>Волшебные шахматы</title>
+<title>Magic Chess</title>
 <!--
   Экран и стили — здесь, игра — в js/: app.js (партия и окна), stage.js (движение и разрушение), hall.js (зал), stone.js (камень),
   viewer.js (просмотр фигур), bots.js (соперники), sound.js, foley.js и music.js (звук), icons.js (знаки фигур). Статуи и картинки собирают скрипты из tools/models/.
@@ -135,7 +135,7 @@
   #splash .on, #splash .seam { opacity: 0; } #splash.still .on { opacity: 1; }
   #splash .seam { position: absolute; left: 50%; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; background: linear-gradient(transparent, #ffd58a 20%, #fff1c8 50%, #ffd58a 80%, transparent); box-shadow: 0 0 18px 5px rgba(255, 170, 70, .75), 0 0 60px 18px rgba(255, 130, 40, .35); }
   #splash .shot { position: absolute; inset: 0; width: 100%; height: 100%; }
-  #splash .name { position: absolute; left: 0; right: 0; top: 77%; margin: 0; font-size: clamp(19px, 5.4vw, 32px); }
+  #splash .name { position: absolute; left: 0; right: 0; top: 77%; margin: 0; font-size: clamp(23px, 6.8vw, 38px); }
   #splash.smash:not(.still) .name { clip-path: inset(50%); } /* название сложится из осколков */
   #splash .low { position: absolute; left: 0; right: 0; bottom: calc(7% + env(safe-area-inset-bottom)); padding: 0 20px; transition: opacity .3s; }
   .opening #top, .opening #bottom, .opening #shade { opacity: 0 !important; }
@@ -416,7 +416,7 @@
 
 <div id="splash">
   <div class="art"></div>
-  <h1 class="name"><span class="ribbon">Волшебные шахматы</span></h1>
+  <h1 class="name"><span class="ribbon" lang="en">Magic Chess</span></h1>
   <div class="low"><div id="oops"></div><div id="load"><i></i></div></div>
 </div>
 
