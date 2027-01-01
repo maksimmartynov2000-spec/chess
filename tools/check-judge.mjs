@@ -503,10 +503,12 @@ if (process.argv[1] !== fileURLToPath(import.meta.url)) { /* только фун
     ['от шаха закроется и слон', 'r3kbn1/ppp1ppp1/7r/3q3p/Pn6/1P5P/2PP1P1P/RNBQKBR1 w Qq - 0 8', 'g1h1 h6e6', 'Ладья встала на h1 под удар: её бьёт ферзь с d5'],
     ['дело не в пешке', 'rnbqkb1r/3p1ppp/p4n2/1pp1N3/2PP4/1P6/P2BPPPP/RN1QKB1R b KQkq - 0 6', 'h8g8 e2e3', ''],
     ['пешка проходит, взяв коня: он встал под удар', '8/5K2/7k/2P4P/4n1p1/1P6/8/8 b - - 0 54', 'e4d6 c5d6', 'Конь встал на d6 под удар: пешка с c5 возьмёт его и пройдёт в ферзи'],
+    ['вилка, а вторую взять невыгодно', 'r1bqk3/p2p1p1r/1p1p4/5p1p/3Q1p1P/P5P1/1PP5/R1B2KR1 b q - 0 20', 'a7a6 d4d5', 'Ферзь соперника встанет на d5, нападёт на ладью a8 и потом заберёт её'],
+    ['взятие на проходе: на d6 пешки не было', 'r1bq1kr1/ppp1bpp1/5n2/2Pp2N1/P3Pp1p/2N5/QB1P2PP/n3KB1R w K d6 0 14', 'g5f7 a1c2', null, null],
     ['защитник за чужой фигурой: счёта не называем', 'r2qk2r/pppb1ppp/3b4/1B1ppn2/n2P4/P1N1P1PN/1PPB1P1P/R2QK2R w KQkq - 0 10', 'g3g4 a4c3', 'Не взяли коня на a4: его мог взять слон с b5']];
   for (const [name, z, moves, text, hint] of READ) if (!only || name.includes(only)) {
     const side = z.split(' ')[1], g = { h: split(moves), z }, r = await review(e, { moves, me: side, z }), m = r.mistakes[0], v = m && await judge(g, m, true), bw = m && m.best.why, no = m ? ['bad', 'vain', 'petty', 'stuck', 'fork', 'hint', 'pettyHint'].filter((k) => v[k]).map((k) => v[k]) : [];
-    ok((m ? text === null || (text !== '' && m.why.text === text) : !text) && !no.length && (hint === undefined || !m || (bw && bw.text === hint)), `прочитано глазами, ${name}: ${m ? `${m.before}→${m.after} «${m.why.text}»${bw ? ` / «${bw.text}»` : ''}` : 'не показано'}${no.length ? ' — ' + no.join('; ') : ''}`);
+    ok((m ? text === null || (text !== '' && m.why.text === text) : !text) && !no.length && (hint === undefined || !m || (hint === null ? !bw : bw && bw.text === hint)), `прочитано глазами, ${name}: ${m ? `${m.before}→${m.after} «${m.why.text}»${bw ? ` / «${bw.text}»` : ''}` : 'не показано'}${no.length ? ' — ' + no.join('; ') : ''}`);
   }
   // …и те прежние фразы: проверка сама должна их отвергнуть. [доска, до, после, вариант, лучший вариант, фраза, { вид, кто, куда, обведено }, фраза о лучшем ходе]
   if (!only) for (const [z, before, after, l, b, t, w] of [
