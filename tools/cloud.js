@@ -30,7 +30,7 @@ const A = 'TEST-2222', B = 'TEST-3333', OFF = 'TEST-4444', PAPA = 'Щукарь'
       }, [data || {}, !!o.hall, !!o.bot]);
       const p = await ctx.newPage(); p.errs = []; p.alien = alien; p.on('pageerror', (e) => p.errs.push(String((e && e.stack) || e))); open.push(p); await load(p); return p;
     };
-    const load = async (p) => { await p.goto(url); await p.waitForFunction(() => window.__app && __app.game); await nap(150); };
+    const load = async (p) => { await p.goto(url); await p.waitForFunction(() => window.__app && __app.game, null, { timeout: 90000, polling: 100 }); await nap(150); };
     // ждём опросом, а не через waitForFunction: тот считает кадры, а рядом с залом на медленной видеокарте кадров у других страниц почти нет
     const until = async (p, f, t) => { for (let i = 0; i < 150; i++) { if (await p.evaluate(f)) return true; await nap(100); } return ok(false, 'не дождались: ' + t); };
     const X = {
