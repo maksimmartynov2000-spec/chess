@@ -554,7 +554,7 @@ export function buildHall(scene, tex, renderer) {
   const R = EDGE, fg = [], Z0 = 3.97, SH = Math.ceil((R + .01 - Z0) * u);
   const lay4 = () => { const sc = document.createElement('canvas'); sc.width = N; sc.height = 4 * SH; const x = sc.getContext('2d');
     for (let i = 0; i < 4; i++) { x.save(); x.beginPath(); x.rect(0, i * SH, N, SH); x.clip(); x.translate(N / 2, i * SH - Z0 * u); x.rotate(i * Math.PI / 2); x.drawImage(fc, -N / 2, -N / 2); x.restore(); } const ft = new T.CanvasTexture(sc); ft.colorSpace = T.SRGBColorSpace; ft.anisotropy = 4; return ft; };
-  const numbers = (kind, white) => { const k = kind + (white ? 'w' : 'b'); if (!sides[k]) { face(kind, white ? 0 : Math.PI); sides[k] = lay4(); } fm.material.map = sides[k]; }; // цифры на кайме: 1 — с двух сторон, 2 — стоящий телефон: только слева от игрока и вплотную к полю, 0 — их там нет (узкий экран, coords в js/stage.js). Кайма рисуется один раз на каждую сторону, потом только меняется
+  const digits = (kind, white) => { const k = kind + (white ? 'w' : 'b'); if (!sides[k]) { face(kind, white ? 0 : Math.PI); sides[k] = lay4(); } return sides[k]; }, numbers = (kind, white) => { fm.material.map = digits(kind, white); }; // цифры на кайме: 1 — с двух сторон, 2 — стоящий телефон: только слева от игрока и вплотную к полю, 0 — их там нет (узкий экран, coords в js/stage.js). Кайма рисуется один раз на каждую сторону, потом только меняется
   for (let i = 0; i < 4; i++) { // четыре планки, скошенные углы
     const g = new T.BufferGeometry(), y = .015, o = R, n = 4;
     g.setAttribute('position', new T.Float32BufferAttribute([-o, y, o, o, y, o, n, y, n, -n, y, n, -o, y, o, -o, FLOOR + .26, o + .06, o, FLOOR + .26, o + .06, o, y, o, -n, y, n, n, y, n, n, -.02, n, -n, -.02, n], 3));
@@ -663,7 +663,7 @@ export function buildHall(scene, tex, renderer) {
   const dim = (k) => { dusk.value = 1 - .42 * k; calm.value = 1 - .25 * k; };
   // есть ли в кадре живой огонь
   const spot = new T.Vector3(), lit = (cam) => flames.some((m) => m.visible && (spot.copy(m.position).project(cam), Math.abs(spot.x) < 1.05 && Math.abs(spot.y) < 1.1 && spot.z < 1));
-  return { look, dusk: dim, lit, kindle, blaze, tone, flames, warm, fill, update: (dt) => upd.forEach((f) => f(dt)), key, shafts: shm, dust, board, numbers, stoneMat: dais.material };
+  return { look, dusk: dim, lit, kindle, blaze, tone, flames, warm, fill, update: (dt) => upd.forEach((f) => f(dt)), key, shafts: shm, dust, board, numbers, digits, stoneMat: dais.material };
 }
 
 // Маленький «зал» для отражений в камне: холодный верх, окна, тёплые огни

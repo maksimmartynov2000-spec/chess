@@ -135,7 +135,7 @@ const A = 'TEST-2222', B = 'TEST-3333', OFF = 'TEST-4444', PAPA = 'Щукарь'
     await a.evaluate(() => { __skip(61000); __app.go('g8f6'); }); await nap(150); await a.evaluate(() => { __hide(true); }); await nap(300); ok(rec(S).g.moves.length === 8, 'свернули — ушло сразу');
   });
   part('13. Настройки — за человеком, устройство — само', async ({ ok, srv, dev, login, sync, st, rec }) => {
-    const S = srv(), a = await dev(S, OLD), b = await dev(S); await login(a, A); await sync(a); await login(b, A); let r = await st(b); ok(r.tempo === 'fast' && r.kino === 'all', 'скорость и кино пришли'); const d = J(rec(S)); ok(!/eco|sound|music|view/.test(d), 'звук, музыка, экономный режим и вид не уходят');
+    const S = srv(), a = await dev(S, OLD), b = await dev(S); await login(a, A); await sync(a); await login(b, A); let r = await st(b); ok(r.tempo === 'fast' && r.kino === 'all', 'скорость и кино пришли'); const d = J(rec(S)); ok(!/eco|pic|smooth|sound|music|view/.test(d), 'звук, музыка, экономный режим и вид не уходят');
     await b.evaluate(() => { document.querySelector('#smash [data-v=off]').click(); }); await sync(b, false); await sync(a); r = await st(a); ok(r.wreck === 'off', 'поменяли на втором — поменялось на первом'); ok(await a.evaluate(() => __app.set.eco === 'on' && __app.set.sound === 'off'), 'экономный режим и звук первого не тронуты');
   });
   part('17. Закрыли посреди показа; обмен посреди хода', async ({ ok, srv, dev, login, sync, start, play, st, load, until }) => {

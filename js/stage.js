@@ -6,6 +6,8 @@ import { drawIcon } from './icons.js';
 import { Film, GLIMPSE, skull } from './film.js';
 import { Rubble, Gather, Crown, CLOSE, warm, waist, wide, ground } from './rubble.js';
 import { Heft, HEFT } from './heft.js';
+import { Prep } from './prep.js';
+import { Pace, RUNGS } from './pace.js';
 
 const { Vector3: V3, Quaternion: Q4 } = T;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t;
@@ -58,6 +60,14 @@ function skin(p, fresh) {
   const m = jointed(K, p.side), u = m.userData.u; r.v.forEach((x, i) => { u.uAng.value[i] = x; }); if (fresh) return m;
   const base = K.mat[p.side].userData.u; for (const n in base) if (/^[ct][A-Z]/.test(n)) u[n] = base[n]; return (set[k] = m);
 }
+// Запас отдельных материалов. Выбрасывать их нельзя: вместе с последним прозрачным three.js удаляет его шейдер, и следующая просвечивающая статуя собирает его заново — при наклонённом виде это каждый выбор хода.
+// Поэтому снятый материал ждёт здесь следующего раза. what — зачем брали: veil — растворить, own — подсветить, hail — салют
+function lend(p, what) {
+  const K = p.K, n = what !== 'hail' && p.rest ? p.rest.n : 0, key = what + p.side + n, l = (K.spare || (K.spare = {}))[key] || (K.spare[key] = []); let m = l.pop();
+  if (!m) { m = what === 'hail' ? seeing(K, p.side) : skin(p, true); m.userData.home = l; if (what === 'veil') m.transparent = true; }
+  const u = m.userData.u; u.uGlow.value = 0; if (u.uEyes) u.uEyes.value = 0; if (u.uAng) u.uAng.value.forEach((_, i, a) => { a[i] = n ? p.rest.v[i] || 0 : 0; }); m.opacity = 1; return m;
+}
+const back = (m) => { m.userData.home.push(m); };
 function make(K, side) {
   const a = K.body, g = new T.BufferGeometry(); for (const k in a.attributes) g.setAttribute(k, a.attributes[k]);
   g.setAttribute('position', a.attributes.position.clone()); g.setIndex(a.index); g.setDrawRange(0, K.cast[0]);
@@ -156,14 +166,15 @@ export class Stage {
     this.camera = new T.PerspectiveCamera(FOV_HALL, 1, .5, 140);
     this.az = 0; this.pol = .8; this.zoom = 1; this.vAz = 0; this.vPol = 0;
     this.inset = { top: 0, bottom: 0, left: 0, right: 0 };
-    this.anims = new Set(); this.limbs = new Set(); this.fallen = new Set(); /* куски павшего короля, когда улеглись */ this.gapers = []; this.effects = 'full'; this.eco = false; this.scale = 1; this.lean = false; this.pacing = []; this.odd = false; this.plumb = { w: 0, b: 0 }; // plumb — крест этого короля выпрямляется: он падает
+    this.anims = new Set(); this.limbs = new Set(); this.fallen = new Set(); /* куски павшего короля, когда улеглись */ this.gapers = []; this.effects = 'full'; this.pic = 'auto'; this.eco = false; this.scale = 1; this.lean = false; this.odd = false; this.plumb = { w: 0, b: 0 }; // plumb — крест этого короля выпрямляется: он падает
     this.pieces = new Map(); this.all = new Set(); this.brushed = new Set(); this.hurry = false; this.debris = new Set();
-    this.awake = 0; this.live = 0; this.last = 0; this.shake = 0; this.frames = [];
+    this.awake = 0; this.live = 0; this.last = 0; this.shake = 0; this.frames = []; this.dot = new Uint8Array(4);
+    this.pace = new Pace({ finish: () => this.sync(), away: () => document.visibilityState === 'hidden' || this.lost });
     this.manual = false; this.lost = false; this.sharp = false; this.quiet = 0; this.turned = 0;
     this.sound = () => {}; this.onPick = () => {}; this.onGrab = () => null; this.onLift = this.onDrop = this.onOver = () => {}; this.onCarry = () => null; this.held = null; this.tall = 0; this.onFilm = () => {}; this.film = null; this.slow = 9; this.shown = -1e9; this.gloom = this.night = this.mood = this.tint = this.act = 0; this.took = {}; this.still = false; this.kino = 'hits'; this.tempo = 1; this.easy = false; this.late = 0; this.cost = 0; this.freeze = 0;
     this.show = null; this.lens = null; // show — открыт просмотр одной фигуры (js/viewer.js)
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
-    canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.scene.environment = makeEnv(this.renderer); this.shadows = true; this.wake(); });
+    canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.scene.environment = makeEnv(this.renderer); this.shadows = true; this.wake(); this.prep.forget(); });
   }
 
   async load(progress) {
@@ -174,10 +185,10 @@ export class Stage {
     this.kinds = kinds; for (const l in LETTER) { kinds[LETTER[l]].letter = l; lighter(kinds[LETTER[l]]); warm(kinds[LETTER[l]]); }
     this.hall = buildHall(this.scene, { board, boardN, floor, wall }, this.renderer);
     this.scene.environment = makeEnv(this.renderer);
-    this.buildMarks(); this.buildDust(); this.buildBadges(); this.buildRuin(); this.heft = new Heft(this); this.bindInput();
-    this.setEco(this.eco);
-    this.resize(); this.pol = this.home;
+    this.buildMarks(); this.buildDust(); this.buildBadges(); this.buildRuin(); this.heft = new Heft(this); this.prep = new Prep(this, { lend, back, moving, outer, whole }); this.bindInput();
+    this.setPic(this.pic); this.pol = this.home;
   }
+  sync() { const g = this.renderer.getContext(); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, this.dot); } // дождаться, пока видеокарта всё нарисует
 
   // ---------- вспомогательные картинки ----------
   buildMarks() {
@@ -308,7 +319,7 @@ export class Stage {
     return p;
   }
 
-  drop(p) { this.all.delete(p); this.limbs.delete(p); this.heft.drop(p); this.scene.remove(p.g, p.badge); if (p.own) p.own.dispose(); if (this.pieces.get(p.sq) === p) this.pieces.delete(p.sq); this.shadows = true; }
+  drop(p) { this.all.delete(p); this.limbs.delete(p); this.heft.drop(p); this.scene.remove(p.g, p.badge); for (const k of ['own', 'veil', 'hail']) if (p[k]) { back(p[k]); p[k] = null; } if (this.pieces.get(p.sq) === p) this.pieces.delete(p.sq); this.shadows = true; }
 
   // Расставить как в позиции. quick — без движения, иначе лишние уходят в пол, недостающие встают, остальные скользят.
   // raise — как встают недостающие (обычно просто поднимаются из пола)
@@ -328,7 +339,7 @@ export class Stage {
       }
     }
     for (const p of free) { if (quick) this.drop(p); else jobs.push(this.tween(.42, (t) => { p.g.position.y = -(p.K.height + .1) * easeIn(t); if (t === 1) this.drop(p); })); }
-    this.shadows = true; this.wake();
+    this.shadows = true; this.wake(); this.prep.go();
     return Promise.all(jobs);
   }
 
@@ -377,7 +388,7 @@ export class Stage {
     const kept = new Set(this.pieces.values());
     for (const p of [...this.all]) {
       if (!kept.has(p)) { this.drop(p); continue; }
-      p.g.position.copy(at(p.sq)); p.turn = 0; p.g.rotation.set(0, p.face, 0); this.sleep(p); if (p.own) { p.mesh.material = skin(p); p.own.dispose(); p.own = null; }
+      p.g.position.copy(at(p.sq)); p.turn = 0; p.g.rotation.set(0, p.face, 0); this.sleep(p); if (p.own) { p.mesh.material = skin(p); back(p.own); p.own = null; }
     }
   }
   // ---------- показ хода ----------
@@ -401,7 +412,7 @@ export class Stage {
   skip() { this.hurry = true; this.sound('cut'); if (this.film) this.film.stop(true); this.wake(); } // коснулись во время показа — сразу к концу
   dim(p, k) { // прозрачная статуя: свой материал только на время показа
     if (k >= 1) return this.unveil(p);
-    if (!p.veil) { p.veil = skin(p, true); p.veil.transparent = true; p.mesh.material = p.veil; }
+    if (!p.veil) { p.veil = lend(p, 'veil'); p.mesh.material = p.veil; }
     p.seen = k; p.veil.opacity = k; p.mesh.visible = k > .01; p.mesh.castShadow = k > .45;
   }
   // Пока выбираем ход: кто встал перед выбранной фигурой или перед клеткой её хода — слегка просвечивает
@@ -422,7 +433,7 @@ export class Stage {
     for (const q of list) this.tween(.18 / this.rate, (t) => { if (this.brushed.has(q)) this.dim(q, 1 - t); });
     if (!this.film) for (const q of was || []) if (!this.brushed.has(q)) this.tween(.2 / this.rate, (t) => this.dim(q, t));
   }
-  unveil(p) { p.seen = 1; p.mesh.visible = p.mesh.castShadow = true; if (!p.veil) return; p.mesh.material = p.own || skin(p); p.veil.dispose(); p.veil = null; }
+  unveil(p) { p.seen = 1; p.mesh.visible = p.mesh.castShadow = true; if (!p.veil) return; p.mesh.material = p.own || skin(p); back(p.veil); p.veil = null; }
 
   remove(sq) { const p = this.pieces.get(sq); if (p) { this.drop(p); this.wake(); } }
   get moving() { return !!this.film || !!this.held || this.debris.size > 0 || [...this.anims].some((a) => a.cam !== true); }
@@ -453,7 +464,7 @@ export class Stage {
     const dir = b.clone().sub(a).setY(0), len = dir.length(); dir.normalize();
     // на проходе бьёт вбок, с новой клетки; stand — откуда ударит, конь — над чем окажется, когда рубит
     const ep = victim && m.capture !== m.to, hitDir = ep ? at(m.capture).sub(b).normalize() : dir, stand = !victim || ep ? b : b.clone().addScaledVector(dir, hop ? -STAND : -Math.min(p.K.radius + victim.K.radius + .03, len));
-    if (victim && this.heavy) this.heft.ready(victim.K); // швы для трещины считаем заранее, пока никто не движется
+    if (victim && !this.hushed) this.pace.battle(true); if (victim && this.heavy) this.heft.ready(victim.K); // швы для трещины считаем заранее, пока никто не движется
     let film = victim ? this.shootHit(p, victim, a, b, stand, m.check) : air ? null : this.shoot(this.quietly(p, a, b, m.promo ? null : m.check)); // превращение снимает себя само
     let fresh = false; const live = film && film.wakes, R = this.rate; // в кино статуя просыпается, пока камера подлетает
     const brisk = !!film && !!victim && (film.short || film.brisk), quick = !!film && !film.short && brisk; // brisk — без пустых мест: так идут все взятия, кроме «Всегда»
@@ -1064,12 +1075,12 @@ export class Stage {
     p.g.position.y = y;
     this.shatter(p, new V3(0, .001, 0), g.clone().setY(.35), .8);
     const n = this.makePiece(p.side + k, sq); this.pieces.set(sq, n); n.g.position.y = -(n.K.height + .05);
-    const own = n.K.make(n.side); n.mesh.material = own; n.own = own; own.userData.u.uGlow.value = 1; const shot = big && film.goal;
+    const own = lend(n, 'own'); n.mesh.material = own; n.own = own; own.userData.u.uGlow.value = 1; const shot = big && film.goal;
     if (shot) { film.p = film.v = n; film.after = () => this.settle(n); film.move(...up(n.K), 1.3); }
     this.emit('rise', n, (shot ? 1.15 / R : .95) / this.rate);
     await this.tween((shot ? 1.15 / R : .95) / this.rate, (t) => { n.g.position.y = -(n.K.height + .05) * (1 - easeOut(clamp((t - .1) / .9, 0, 1))); own.userData.u.uGlow.value = 1 - .5 * ease(t); });
     this.puff(at(sq), .42, .6, 7); this.shake = Math.max(this.shake, .04); this.emit('land', n); n.glow = .5; if (this.heavy) { this.heft.jolt(g, .6, n); this.heft.breath(g, 1); }
-    this.tween(.6, (t) => { if (n.own !== own) return; n.glow = own.userData.u.uGlow.value = .5 * (1 - ease(t)); if (t === 1) { if (!n.life) n.mesh.material = skin(n); n.own = null; own.dispose(); } });
+    this.tween(.6, (t) => { if (n.own !== own) return; n.glow = own.userData.u.uGlow.value = .5 * (1 - ease(t)); if (t === 1) { if (!n.life) n.mesh.material = skin(n); n.own = null; back(own); } });
     if (shot && film.goal) { const foe = [...this.all].find((q) => q.kind === 'k' && q.side !== n.side); this.rouse(n, foe || n, .5); n.life.at.copy(g).addScaledVector(ahead, 2).setY(n.K.height * .86); await this.wait((mate ? .2 : .85) / R); }
     return film;
   }
@@ -1128,10 +1139,10 @@ export class Stage {
   }
   // Строй: у каждой фигуры на это время свой камень с суставами, fn(p, t, u) меняет его углы, глаза и свет изнутри. Двигает вершины видеокарта, тени остаются прежними: шестнадцать фигур стоят не дороже одной
   ranks(list, sec, fn) {
-    const own = list.filter((p) => p.K.bend && p.K.bend.eyes && !p.veil && !p.own).map((p) => { this.stand(p); p.hail = seeing(p.K, p.side); p.mesh.material = p.hail; return [p, p.hail]; });
+    const own = list.filter((p) => p.K.bend && p.K.bend.eyes && !p.veil && !p.own).map((p) => { this.stand(p); p.hail = lend(p, 'hail'); p.mesh.material = p.hail; return [p, p.hail]; });
     return this.tween(sec, (t) => { for (const [p, m] of own) if (p.hail === m) { const u = m.userData.u, r = p.rest; if (r) r.v.forEach((x, i) => { u.uAng.value[i] = x; }); fn(p, t, u); if (t === 1) this.stand(p); } }, 'soft');
   }
-  stand(p) { if (!p.hail) return; if (p.mesh.material === p.hail) p.mesh.material = p.own || skin(p); p.hail.dispose(); p.hail = null; } // снова обычный камень
+  stand(p) { if (!p.hail) return; if (p.mesh.material === p.hail) p.mesh.material = p.own || skin(p); back(p.hail); p.hail = null; } // снова обычный камень
   blaze(k) { this.blazed = k; if (this.hall && this.hall.blaze) this.hall.blaze(k); } // факелы ярче: 0 — как всегда
   // Салют: камера напротив победителей, низко; оружие поднимается волной от середины строя
   salute(film, side) {
@@ -1209,10 +1220,10 @@ export class Stage {
   flare() { if (this.still || this.eco || this.kino === 'off' || this.effects === 'off') return; this.emit('kindle', { kind: 'k', side: 'w', g: { position: new V3() } }, 1, .6); this.tween(.9, (t) => !(this.film && this.film.greet) && this.hall.blaze(Math.min(1, t / .12) * (1 - ease(clamp((t - .12) / .88, 0, 1)))), true); }
 
   select(sq) {
-    if (this.sel) { const p = this.sel; this.sel = null; if (p.own && !p.busy) { p.mesh.material = skin(p); p.own.dispose(); p.own = null; } }
+    if (this.sel) { const p = this.sel; this.sel = null; if (p.own && !p.busy) { p.mesh.material = skin(p); back(p.own); p.own = null; } }
     const p = sq && this.pieces.get(sq); this.arrive(p);
     if (p && p.veil) { this.clear.delete(p); this.unveil(p); }
-    if (p && !p.own) { p.own = skin(p, true); p.own.userData.u.uGlow.value = .42; p.mesh.material = p.own; this.sel = p; }
+    if (p && !p.own) { p.own = lend(p, 'own'); p.own.userData.u.uGlow.value = .42; p.mesh.material = p.own; this.sel = p; }
     this.wake();
   }
 
@@ -1230,10 +1241,11 @@ export class Stage {
     this.renderer.setPixelRatio(k); this.renderer.setSize(this.w, this.h, false);
   }
 
-  setEco(on) {
-    this.eco = !!on; this.lean = false; this.pacing = []; this.shadowSize();
-    this.scale = 1; this.resize();
-  }
+  // Картинка: auto — ступень по силам устройства (js/pace.js), full — всегда полная, lite — экономный режим: 30 кадров, меньше греется
+  // Смотрят законченную партию: боёв не будет, а рядом считает движок. Готовить нечего, и о силах устройства по таким кадрам не судим. Закрыли — подготовка идёт дальше с того же места
+  hush(on) { this.hushed = on; if (on) this.pace.battle(false); else this.prep.go(); }
+  setPic(mode) { this.pic = mode; this.eco = mode === 'lite'; this.pace.set(mode); this.rung(); this.resize(); }
+  rung(n = this.eco ? 0 : this.pace.rung) { const r = RUNGS[n]; this.scale = r.scale; this.lean = !!r.lean; this.shadowSize(); if (this.w) this.density(); }
 
   shadowSize() {
     const plain = this.eco || this.lean; this.hall.shafts.visible = this.hall.dust.visible = !plain; shared.fine.value = plain ? 0 : 1; // слабое устройство и экономный режим: без лучей, пыли и мелкой отделки камня
@@ -1388,7 +1400,7 @@ export class Stage {
 
   // ---------- кадры ----------
   // Рисуем, только когда есть что показать. Если в кадре огонь, после касания зал живёт ещё несколько секунд. Потом рисуем один чёткий кадр и замираем.
-  touch() { this.live = performance.now() + (this.eco ? 0 : 6000); this.wake(); }
+  touch() { this.touched = performance.now(); this.live = performance.now() + (this.eco ? 0 : 6000); this.wake(); }
   wake() { this.dirty = true; if (!this.raf && !this.manual) { this.last = 0; this.raf = requestAnimationFrame((t) => this.loop(t)); } }
 
   loop(now) {
@@ -1401,27 +1413,24 @@ export class Stage {
     if (!busy && !alive) {
       if (this.sharp) { this.last = 0; return; }
       if (now - this.quiet < 220) { this.last = 0; this.raf = requestAnimationFrame((t) => this.loop(t)); return; } // вдруг сейчас двинут снова
-      this.sharp = true; this.density(); this.step(0); this.last = 0; return;
+      if (this.pace.turn()) this.rung(); this.pace.battle(false); this.sharp = true; this.density(); this.step(0); this.last = 0; return;
     }
     this.raf = requestAnimationFrame((t) => this.loop(t));
     if (known && raw_ < 30 && (!busy || this.eco)) return; // живой фон и экономный режим — 30 кадров в секунду; первый кадр после остановки (known — нет) рисуем всегда, иначе last так и останется нулём и сцена замрёт
+    if (moving && !this.stirred && this.pace.turn()) this.rung(); this.stirred = moving; // ступень — между ходами, в миг, когда картинка и так меняет чёткость; в кино — на склейке (draw)
     if (this.sharp && (moving || !busy)) { this.sharp = false; this.frames = []; this.density(); }
-    this.last = now;
-    if (moving && known && raw_ < 1000 && !this.show) { this.pacing.push(raw_); if (this.pacing.length > 600) this.pacing.shift(); }
-    if (moving && !this.eco && !this.sharp) this.tune(raw_);
+    this.last = now; if (this.pace.fight && !this.film && !this.debris.size && !this.anims.size) this.pace.battle(false);
+    if (moving && known && !this.sharp) { if (this.show) { if (!this.eco) this.tune(raw_); } else if (!this.hushed) this.pace.frame(raw_); }
     if (this.debris.size && known) this.strain(raw_);
-    this.step(Math.min(raw_, 50) / 1000);
+    const t0 = performance.now(); this.step(Math.min(raw_, 50) / 1000);
+    if (this.pace.ask && moving && !this.show && !this.hushed) { const cpu = performance.now() - t0; this.sync(); this.pace.weigh(cpu, performance.now() - t0); }
   }
 
-  // Не успеваем — сначала мельче точки, потом проще тени, но не медленнее движение
+  // Просмотр фигуры: не успеваем — мельче точки, но не медленнее движение. На доске за этим следит js/pace.js
   tune(ms) {
-    if (ms > 200) return;
-    this.frames.push(ms); if (this.frames.length < 45) return;
+    if (ms > 200) return; this.frames.push(ms); if (this.frames.length < 45) return;
     const s = this.frames.sort((a, b) => a - b), m = s[Math.floor(s.length * .6)]; this.frames = [];
-    if (m <= 22) return;
-    if (this.show) { if (this.show.scale > .55) { this.show.scale = Math.max(.55, this.show.scale * .86); this.density(); } return; }
-    if (this.scale > (this.lean ? .55 : .7)) { this.scale = Math.max(this.lean ? .55 : .7, this.scale * .86); this.density(); }
-    else if (!this.lean) { this.lean = true; this.shadowSize(); } // тени вдвое мельче и через кадр
+    if (m > 22 && this.show.scale > .55) { this.show.scale = Math.max(.55, this.show.scale * .86); this.density(); }
   }
 
   // Обломки не успевают посчитаться: несколько кадров подряд дольше 25 мс, и заметная часть — их расчёт. До конца показа считаем проще (ease в js/rubble.js).
@@ -1431,11 +1440,11 @@ export class Stage {
     if (this.late >= 4) { this.easy = true; for (const d of this.debris) d.ease(); }
   }
 
-  // Измеренная плавность: обычная и в самые тяжёлые моменты, кадров в секунду. Мало замеров — null
-  pace() {
-    const a = [...this.pacing].sort((x, y) => x - y); if (a.length < 40) return null;
-    return { fps: Math.round(1000 / a[a.length >> 1]), low: Math.round(1000 / a[Math.floor(a.length * .95)]), scale: this.scale, lean: this.lean };
-  }
+  // Плавность числами, для строки в настройках: к замерам — сколько точек рисуем на одну точку экрана в движении и в покое
+  report() { const d = devicePixelRatio || 1, go = Math.min(d, this.eco ? 1.35 : 2) * this.scale; return { ...this.pace.report(), move: go, rest: Math.min(d, 3) }; }
+
+  // Кадр только что сменился склейкой: камера прыгнула. Тогда и чёткость можно поменять незаметно
+  jumped() { const c = this.camera, q = this.seen || (this.seen = { p: new V3(), q: new Q4() }), far = q.p.distanceTo(c.position) > 1.5 || q.q.angleTo(c.quaternion) > .5; q.p.copy(c.position); q.q.copy(c.quaternion); return far; }
 
   step(dt) {
     this.dirty = false;
@@ -1482,6 +1491,7 @@ export class Stage {
     }
     if (!this.show) for (const d of [...this.debris, ...this.fallen]) d.spots((at, a, b, w) => { if (i < 120) this.blobs.setMatrixAt(i++, m.compose(at, q.setFromAxisAngle(UP, w), s.set(a / .43, 1, b / .43))); });
     this.blobs.count = i; this.blobs.instanceMatrix.needsUpdate = true;
+    if (this.jumped() && this.film && this.pace.turn()) this.rung();
     if (this.shadows && !(this.rare && this.rare++ % 4 !== 1) && !(this.lean && !this.sharp && (this.odd = !this.odd))) { this.renderer.shadowMap.needsUpdate = true; this.shadows = false; }
     this.renderer.info.reset(); this.renderer.render(this.scene, this.camera);
   }

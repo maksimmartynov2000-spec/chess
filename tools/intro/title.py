@@ -13,7 +13,7 @@ import shapely
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 ST, TH, SF, EX = .215, .105, .062, .075   # толстый и тонкий штрих, толщина и вылет засечки
 BEV, DEEP, RISE = .034, .17, .045          # фаска, толщина куска, насколько лицо выше края
-TEXT = 'ВОЛШЕБНЫЕ ШАХМАТЫ'
+TEXT = 'MAGIC CHESS'
 
 def stem(x, w=ST, y0=0, y1=1, foot=(1, 1), top=(1, 1)):
     g = [box(x, y0, x + w, y1)]
@@ -42,25 +42,40 @@ def arm(x0, x1, y, up, long=.17):  # полка с клювом на конце
     h = TH * .85
     return unary_union([box(x0, min(y, y + h * up), x1, max(y, y + h * up)), Polygon([(x1 - .10, y + h * up * .9), (x1, y), (x1 + .012, y + long * up), (x1 - .03, y + long * up)]).buffer(0)])
 
+def beak(x, y0, y1, d=.05):  # клюв на конце дуги: стоячая засечка, d < 0 — смотрит влево
+    return Polygon([(x - d, y0 + .02), (x, y0), (x, y1), (x - d * .5, y1 - .05), (x - d * 1.9, (y0 + y1) / 2 + .03)]).buffer(0)
+
+def pen(pts, n=18):  # штрих пером: точки середины и толщина в каждой, между ними плавно
+    from scipy.interpolate import CubicSpline
+    a = np.array(pts, float); k = np.r_[0, np.cumsum(np.hypot(*np.diff(a[:, :2], axis=0).T))]; f = CubicSpline(k, a); u = np.linspace(0, k[-1], n * (len(a) - 1) // 3 + 1)
+    m, d = f(u), f(u, 1)[:, :2]; d /= np.hypot(*d.T)[:, None]; q = np.c_[-d[:, 1], d[:, 0]] * m[:, 2:3] / 2
+    return unary_union([Polygon([m[i, :2] + q[i], m[i + 1, :2] + q[i + 1], m[i + 1, :2] - q[i + 1], m[i, :2] - q[i]]).buffer(.0008) for i in range(len(u) - 1)])
+
 def letter(c):
     U = unary_union
+    if c in 'CG':  # дуга одна, у G вместо нижнего хвоста стойка с полкой
+        arc = [(.805, .775, .06), (.725, .905, .08), (.48, .982, .085), (.215, .855, .165), (.112, .5, .224), (.215, .145, .165), (.48, .018, .085)]
+        if c == 'C': return U([pen(arc + [(.70, .075, .08), (.835, .235, .05)]), beak(.845, .665, 1.01)])
+        return U([pen(arc + [(.66, .055, .11), (.76, .13, .14)]), beak(.845, .665, 1.01), stem(.655, y0=.05, y1=.46, foot=(0, 0))])
+    if c == 'I': return stem(.075)
+    if c == 'S': return U([pen([(.565, .775, .06), (.50, .905, .075), (.345, .975, .085), (.155, .885, .135), (.135, .70, .185), (.325, .525, .225), (.525, .335, .19), (.51, .125, .14), (.315, .022, .085), (.13, .09, .075), (.06, .225, .06)]), beak(.605, .665, 1.01), scale(beak(.605, .665, 1.01), -1, -1, origin=(.3125, .5))])
     if c == 'В': return U([stem(.075, foot=(1, 0), top=(1, 0)), bowl(.26, .0, .555, .40), bowl(.26, .555 - TH * .8, 1, .345)])
     if c == 'О': return ring(.46, .5, .46, .525, ST * 1.04, TH * .85, 40)
     if c == 'Б': return U([stem(.075, foot=(1, 0), top=(1, 0)), bowl(.26, 0, .60, .40), arm(.26, .60, 1, -1, .23)])
-    if c == 'Е': return U([stem(.075, foot=(1, 0), top=(1, 0)), arm(.26, .60, 1, -1, .23), arm(.26, .64, 0, 1, .25), box(.26, .485, .50, .485 + TH * .8), box(.47, .40, .505, .655)])
-    if c == 'Н': return U([stem(.075), stem(.60), box(.27, .47, .62, .47 + TH * .9)])
+    if c in 'ЕE': return U([stem(.075, foot=(1, 0), top=(1, 0)), arm(.26, .60, 1, -1, .23), arm(.26, .64, 0, 1, .25), box(.26, .485, .50, .485 + TH * .8), box(.47, .40, .505, .655)])
+    if c in 'НH': return U([stem(.075), stem(.60), box(.27, .47, .62, .47 + TH * .9)])
     if c == 'Ы': return U([stem(.075, foot=(1, 0)), bowl(.26, 0, .585, .37), stem(.77)])
     if c == 'Ш': return U([stem(.075, foot=(1, 0)), stem(.475, foot=(0, 0)), stem(.875, foot=(0, 1)), box(.1, 0, 1.0, TH * .9)])
     if c == 'Т': return U([stem(.31, top=(0, 0)), arm(.40, .815, 1, -1, .25), scale(arm(.40, .815, 1, -1, .25), -1, 1, origin=(.4175, 0))])
-    if c == 'М':
+    if c in 'МM':
         return U([stem(.09, TH, top=(1, 0)), stem(.80, ST, top=(0, 1)), slant(.40, .06, ST * .92, .02, 1), slant(.40 + .06, .80, TH * .95, .02, 1), box(.82, .9, 1.0, 1)])
-    if c in 'АЛХ':
+    if c in 'АЛХA':
         foot = lambda x, w: Polygon([(x - EX, 0), (x + w + EX, 0), (x + w + EX, SF * .8), (x + w * .9, SF + .04), (x + w * .1, SF + .04), (x - EX, SF * .8)])
         if c == 'Х':
             head = lambda x, w: scale(foot(x, w), 1, -1, origin=(0, .5))
             return U([slant(.60, .075, ST * 1.05), slant(.09, .62, TH), foot(.60, ST * 1.05), foot(.09, TH), head(.075, ST * 1.05), head(.62, TH)])
         w = ST * 1.05; g = [slant(.62, .33, w), slant(.085, .40, TH), foot(.62, w), foot(.085, TH), Polygon([(.33, 1), (.30, 1.03), (.5, 1.03), (.555, 1)])]
-        if c == 'А': g.append(box(.2, .29, .72, .29 + TH * .8).intersection(Polygon([(.085, 0), (.62 + w, 0), (.33 + w, 1), (.40, 1)])))
+        if c in 'АA': g.append(box(.2, .29, .72, .29 + TH * .8).intersection(Polygon([(.085, 0), (.62 + w, 0), (.33 + w, 1), (.40, 1)])))
         return U(g)
     raise KeyError(c)
 

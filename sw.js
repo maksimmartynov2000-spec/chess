@@ -5,14 +5,14 @@
 //   несколько минут отдают то новые файлы, то прежние. Не сошлось — работает прежняя копия, попробуем в следующий раз.
 // - Копию на устройстве стёрли (целиком или частично) — при открытии с интернетом она докачивается сама (repair).
 // - Когда новая версия включена, страница узнаёт об этом по событию controllerchange (блок «обновление в фоне» в index.html).
-const BUILD = '2027-01-01·18edaddf';
+const BUILD = '2027-01-01·8e07bd0d';
 // Все файлы сайта, кроме самого sw.js. './' — это index.html. Добавили картинку — впишите: 'img/cat.png'.
 const FILES = [
   './',
   'lib/three.js',
   'lib/chess.js',
   'js/app.js', 'js/progress.js', 'js/cloud.js', 'js/cloud-common.js', 'js/two.js', 'js/pair.js',
-  'js/film.js', 'js/stage.js', 'js/heft.js', 'js/rubble.js', 'js/viewer.js', 'js/judge.js', 'js/review.js', 'js/intro.js',
+  'js/film.js', 'js/stage.js', 'js/prep.js', 'js/pace.js', 'js/heft.js', 'js/rubble.js', 'js/viewer.js', 'js/judge.js', 'js/review.js', 'js/intro.js',
   'js/hall.js',
   'js/stone.js',
   'js/bots.js',
