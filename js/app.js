@@ -97,7 +97,7 @@ function render() {
   for (let i = 0; i < h.length; i += 2) s += `<span>${i / 2 + 1}.&nbsp;<b${i === h.length - 1 ? ' class="now"' : ''}>${ruSan(h[i])}</b>${h[i + 1] ? ` <b${i + 1 === h.length - 1 ? ' class="now"' : ''}>${ruSan(h[i + 1])}</b>` : ''}</span> `;
   $('#moves').innerHTML = s.trim();
   const n = h.length - 1 >> 1; $('#myInfo').textContent = h.length ? `${n + 1}. ` + h.slice(n * 2).map(ruSan).join(' ') : friend ? 'Партия вдвоём' : `Вы играете за ${me === 'w' ? 'белых' : 'чёрных'}`;
-  $('#undo').disabled = !canUndo(); document.body.classList.toggle('end', !!end && !playing); if (end) { $('#anew span').textContent = won(result()); $('#anew b').textContent = $('#again').textContent = again(); }
+  $('#undo').disabled = !canUndo(); document.body.classList.toggle('end', !!end && !playing); document.body.classList.toggle('fin', ending.g === gen); /* окно итога вот-вот откроется: кнопка под ним не мелькает */ if (end) { $('#anew span').textContent = won(result()); $('#anew b').textContent = $('#again').textContent = again(); }
   if (stage) { viewName(stage.isHome); layout(); }
   M.sayTop(); marks(); // ряд взятых мог перейти на строку ниже — реплика под ним
 }
@@ -198,7 +198,7 @@ const greeting = () => greet.gen === gen;
 addEventListener('pointerdown', (e) => { if (!greeting() || e.target.id !== 'hall') return; if (stage.hurry) { glance = null; return; } const f = stage.film, r = e.target.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; if (f && f.away) { f.peek = true; glance = stage.under(x, y); f.peek = false; } else glance = { x, y, floor: null, bodies: [], off: 1 }; }, true); // крупные кадры — доски не видно, это просто пропуск
 async function meetFoe(words) {
   const g = gen, e = $('#meet'), card = (on) => e.classList.toggle('on', on), t = line(words, true); let ended = false; spoke = 0; playing = true; glance = null;
-  e.children[0].textContent = bot().name; e.children[1].textContent = `${bot().title}, сила ${game.rate}`; e.children[2].textContent = `«${t}»`;
+  e.classList.toggle('aside', bot().as === 'n'); e.children[0].textContent = bot().name; e.children[1].textContent = `${bot().title}, сила ${game.rate}`; e.children[2].textContent = `«${t}»`;
   const end = (touched) => {
     if (ended) return; ended = true; card(false); if (g !== gen) return; greet.gen = -1; playing = false; render(); toast(`«${t}»`, 2000 + t.length * 50, true); // дочитать можно уже за доской
     if (chess.turn() === mine() && !touched) call('Ваш ход'); wakeBot();
@@ -390,7 +390,7 @@ async function finish() {
   count(); save(); if (ending.g !== g || !ending.fast) ending = { g }; const show = async () => { if (ending.g !== g || ending.shown) return; ending.shown = true; await figs.shut; if (g === gen) showEnd(); };
   let told = false; const say = () => { if (!told && g === gen) { told = true; if (!$('#dlgEnd').open) call(chess.isCheckmate() ? 'Мат' : r.win ? 'Партия окончена' : 'Ничья', 1900); sound.play(chess.isCheckmate() ? 'mate' : 'end'); } };
   render(); if (stage && r.win) { const k = chess.board().flat().find((p) => p && p.type === 'k' && p.color !== r.win); if (k) await stage.fall(k.square, chess.isCheckmate() ? danger().by : null, say, { how: grade(r), side: r.win, open: show }); say(); } else { say(); if (stage) await stage.bow(); }
-  if (g !== gen || looked === g) return; if (stage) stage.hurry = false; await show(); if (ending.g === g) ending.g = -1;
+  if (g !== gen || looked === g) return; if (stage) stage.hurry = false; await show(); if (ending.g === g) { ending.g = -1; document.body.classList.remove('fin'); }
 }
 // ---------- подсказка и ничья ----------
 // tip.line — вариант движка: по нему why из js/judge.js объясняет ход словами
@@ -426,7 +426,8 @@ function showEnd() { if ($('#dlgEnd').open) return;
   const r = result(), quick = chess.isCheckmate() && game.moves.length <= 40, last = game.mode === 'bot' ? line(r.win === null ? 'draw' : r.win === game.me ? (quick ? 'stung' : 'end') : quick ? 'swift' : 'win', true) : ''; $('#hEnd').textContent = won(r);
   const say_ = game.mode === 'bot' ? ` ${bot().name}: «${last}»` : '';
   const was = shelves.past(shelves.on).p.find((x) => x.i === game.id), kept = was && was.r !== (r.win || '') ? ' В счёте остался прежний итог этой партии.' : ''; // закончилась, отменили и доиграли иначе
-  $('#endText').textContent = r.why + say_ + kept; $('#endRate').innerHTML = rateLine(); $('#toReview').classList.toggle('hid', game.moves.length < 10); $('#call').classList.remove('on'); open_('#dlgEnd'); came = performance.now(); endGen = gen; tally(); layout();
+  $('#endFirst').textContent = game.mode === 'bot' && r.win === game.me && (scoreOf(shelves.past(shelves.on))[game.bot] || [])[0] === 1 ? `Первая победа над ${bot().above}` : '';
+  $('#endWhy').textContent = r.why; $('#endSay').textContent = say_ + kept; $('#endRate').innerHTML = rateLine(); $('#toReview').classList.toggle('hid', game.moves.length < 10); $('#call').classList.remove('on'); open_('#dlgEnd'); came = performance.now(); endGen = gen; tally(); layout();
 }
 // Рейтинг досчитывается на глазах, не дольше 0,8 с. Кнопки работают сразу
 function tally() {
@@ -489,7 +490,7 @@ $('#quit').onclick = () => {
   $('#dlgQuit').close(); if (over()) return;
   const who = mine(); reset(); if (stage) stage.setPosition(boardMap(), true); game.over = who; save(); finish();
 };
-$('#dlgEnd').addEventListener('close', () => { if ($('#dlgEnd').open) return; if (endGen === gen && over()) { looked = gen; ending.g = -1; playing = false; if (reviewing()) return; /* ушли в разбор: доску уже занял он */ if (stage) stage.setPosition(boardMap(), true); render(); } else if (stage) layout(); }); // gen — та же ли партия: событие close приходит не сразу // осмотреть доску: разбитый король снова стоит на своей клетке, позиция целая
+$('#dlgEnd').addEventListener('close', () => { if ($('#dlgEnd').open) return; if (endGen === gen && over()) { looked = gen; ending.g = -1; playing = false; document.body.classList.remove('fin'); if (reviewing()) return; /* ушли в разбор: доску уже занял он */ if (stage) stage.setPosition(boardMap(), true); render(); } else if (stage) layout(); }); // gen — та же ли партия: событие close приходит не сразу // осмотреть доску: разбитый король снова стоит на своей клетке, позиция целая
 const again = () => (game.mode === 'friend' || pick.side === 'r' ? 'Сыграть ещё' : `Сыграть ещё ${game.me === 'w' ? 'чёрными' : 'белыми'}`); // цвета меняются по очереди — говорим заранее
 $('#again').onclick = $('#anew').onclick = () => { sound.unlock(); $('#dlgEnd').close(); newGame(game.mode, game.bot, pick.side === 'r' ? 'r' : other(game.me), game.rate); };
 $('#other').onclick = () => { $('#dlgEnd').close(); openNew(); };

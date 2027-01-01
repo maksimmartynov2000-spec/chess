@@ -142,10 +142,16 @@ export class Rubble {
       if (this.keep && !x.dust && !(x.spare && x.down)) continue;
       if (x.spare && !x.gone && !x.dust && x.down) x.f = Math.min(x.f, this.t); else if (x.gone || this.t < x.f) continue; else if (!x.dust && this.t < LAST && (!x.rest || this.t < x.since + .2 || this.list.some((y) => !y.gone && !y.dust && y.sup.some((q) => q.y === x)))) { x.f = this.t; continue; } // ещё катится или на нём лежат: куча рассыпается сверху вниз
       const k = clamp((this.t - x.f) / FADE, 0, 1); if (!x.dust) { x.dust = 1; s.puff(x.m.position.clone().setY(x.lo), x.r * .5, .2 + x.r, 2, .55); this.grit(x, 3 + Math.round(x.r * 14)); }
-      const lo = x.lo; x.sc = 1 - k * k * .98; x.m.scale.setScalar(x.sc); this.place(x); if (x.rest && x.low) for (let i = 0; i < 3; i++) this.shift(x, 0, this.base(x).up, 0); else this.shift(x, 0, lo - x.lo, 0); // низ остаётся на полу, у края доски — на краю
+      const lo = x.lo; x.sc = 1 - k * k * .98; x.m.scale.setScalar(x.sc); this.place(x); if (x.rest && x.low) { for (let i = 0; i < 3; i++) this.shift(x, 0, this.base(x).up, 0); if (x.deep === undefined) x.deep = this.brink(x) / x.sc; if (x.deep) this.shift(x, 0, x.deep * x.sc, 0); } else this.shift(x, 0, lo - x.lo, 0); // низ остаётся на полу, у края доски — на краю
       if (k === 1) this.lose(x);
     }
     if (this.keep) { if (!this.crown && (this.t > LIFE + 1 || this.list.every((x) => x.gone || (x.rest && !x.dust)))) this.lie(); } else if (this.t > LIFE || this.list.every((x) => x.gone)) this.kill();
+  }
+  // Кусок поперёк края доски: насколько край врезался в настоящую его форму. base считает по крайним точкам, у угла доски этого мало
+  brink(x) {
+    if (x.lo > -.01 || x.hi < 0) return 0; const A = x.c.geo.attributes.position, m = x.m, p = new T.Vector3(), E = edges[0], a = [], b = []; m.updateMatrix(); let up = 0;
+    for (let i = 0; i < A.count; i++) { p.fromBufferAttribute(A, i).applyMatrix4(m.matrix); const o = Math.max(Math.abs(p.x), Math.abs(p.z)); if (o < E && p.y >= 0) a.push(o, p.y); else if (o > E && p.y < 0) b.push(o, p.y); }
+    if (a.length * b.length < 4e5) for (let i = 0; i < a.length; i += 2) for (let j = 0; j < b.length; j += 2) up = Math.max(up, -a[i + 1] - (b[j + 1] - a[i + 1]) * (E - a[i]) / (b[j] - a[i])); return Math.min(up, .05);
   }
   lose(x) { x.gone = true; x.m.visible = false; this.s.scene.remove(x.m); }
 
