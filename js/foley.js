@@ -135,6 +135,7 @@ export const LIST = {
   dim: [1, () => { const o = buf(1.5); for (let h = 1; h < 12; h++) mode(o, 0, 62 * h, 1.7, h ** -.9, 30 * h); return done(shape(low(o, 420), (t) => ease(clamp(t / .15)) * (1 - ease(clamp((t - .9) / .6)))), .9); }],
   dust: [2, () => { const o = buf(1.2); sand(o, 0, 1.15, 1, 4800); debris(o, .1, .8, 9, .09, .12); return done(o, .8); }],
   snort: [2, () => { const o = buf(.75), x = hiss(.75); shape(x, (t) => ease(clamp(t / .06)) * Math.exp(-t * 5.5) * (.5 + .5 * Math.max(0, Math.sin(t * TAU * (27 - 9 * t))) ** .6)); add(o, band(x, (t) => 760 - 420 * t, 1.6), 1); add(o, band(x, 1900, 1.2), .42); add(o, low(x.slice(), 240, 2), 2.2); return done(o); }],
+  gust: [2, () => { const o = buf(.9), x = whoosh(.9, .10, 130, 520, .8); add(o, x, 1); add(o, whoosh(.9, .07, 700, 2400, .7), .22); add(o, shape(low(hiss(.9), 210, 2), (t) => ease(clamp(t / .05)) * Math.exp(-t * 5) * (.75 + .25 * Math.sin(t * 61))), 1.6); return done(o); }], // факел вспыхнул: воздух ухнул, пламя затрепетало
   jump: [2, () => { const o = buf(.8); stone(o, .001, .5, .6); thud(o, .001, .6, 66, .16); add(o, whoosh(.75, .34, 180, 620, 1.1), 1.5); sand(o, .01, .4, .8); return done(o); }],
   // взмахи: пик — в секунду at, под неё js/sound.js подгоняет касание
   swingP: [2, () => done(add(whoosh(.42, .22, 500, 2300, 2.4), whoosh(.42, .215, 900, 4200, 3.2), .5))],

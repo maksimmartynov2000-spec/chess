@@ -1,4 +1,5 @@
 // node rec.js <корень> <папка> W H плотность кадров/с "предыдущие ходы" ход [t1,t2,… — только эти секунды]
+// ход new:moh:w — начало первой партии: с кем и за кого
 const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path');
 const [, , ROOT, out, W, H, D, FPS, pre, mv, times] = process.argv, KINO = process.env.KINO || 'all', TEMPO = process.env.TEMPO || 'norm', TYPES = { js: 'text/javascript', html: 'text/html; charset=utf-8', wasm: 'application/wasm', webp: 'image/webp', png: 'image/png' };
 fs.mkdirSync(out, { recursive: true }); for (const f of fs.readdirSync(out)) if (/\.(png|jpg)$/.test(f)) fs.unlinkSync(path.join(out, f));
@@ -14,12 +15,13 @@ const srv = http.createServer((q, s) => { const f = path.join(ROOT, decodeURICom
   const list = times ? times.split(',').map(Number) : null, dt = 1 / +FPS; let n = 0, k = 0, tri = 0, calls = 0; const shot = async () => p.screenshot({ path: `${out}/${String(k++).padStart(4, '0')}.jpg`, type: 'jpeg', quality: 93, timeout: 60000 });
   await p.evaluate((t0) => { window.__log = []; window.__t = t0; __app.sound.play = (...a) => { __log.push([+__t.toFixed(3), ...a]); }; }, list ? 0 : 12 * dt); // журнал звуков: дорожку к ролику по нему считает mix.js
   if (!list) for (let i = 0; i < 12; i++) await shot();
-  await p.evaluate((mv) => { __app.go(mv).then(() => { window.__done = true; }); }, mv);
+  let tail = mv.startsWith('new:') ? 1.3 * FPS : 0; // начало партии — вместе с надписью «Ваш ход»
+  await p.evaluate((mv) => { if (mv.startsWith('new:')) { __app.newGame('bot', ...mv.split(':').slice(1)); window.__done = true; } else __app.go(mv).then(() => { window.__done = true; }); }, mv);
   for (; n < 15 * +FPS; n++) {
     const r = await p.evaluate(async (dt) => { const s = __app.stage; s.step(dt); __tick(dt * 1000); __t += dt; const i = s.renderer.info.render, o = [i.triangles, i.calls, s.film ? (s.film.cut ? 'смена кадра' : 'пролёт') : '', window.__done && !s.moving]; await new Promise((q) => setTimeout(q, 0)); return o; }, dt);
     tri = Math.max(tri, r[0]); calls = Math.max(calls, r[1]); if (r[2]) shotName = r[2];
     const t = (n + 1) * dt; if (!list || list.some((x) => Math.abs(x - t) < dt / 2)) await shot();
-    if (r[3] || (list && t > Math.max(...list))) break;
+    if ((r[3] && tail-- <= 0) || (list && t > Math.max(...list))) break;
   }
   if (!list) for (let i = 0; i < 15; i++) await shot();
   fs.writeFileSync(`${out}/sound.json`, JSON.stringify({ sec: k * dt, log: await p.evaluate(() => __log) }));

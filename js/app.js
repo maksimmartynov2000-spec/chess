@@ -85,7 +85,7 @@ function render() {
   $('#foeName').textContent = friend ? NAME[foe] : bot().name;
   $('#foeInfo').innerHTML = !friend && thinking && !end ? 'думает…' : friend ? (turn === foe && !end ? 'сейчас их ход' : 'ждут') : `${bot().title}<i> · </i><u>${game.rate}</u>`; // лёжа сила — своей строкой, без точки
   const check = !end && chess.isCheck();
-  $('#status').innerHTML = end ? won(result()) : friend ? (check ? `Шах ${turn === 'w' ? 'белым' : 'чёрным'}!<s> Их ход</s>` : `Ход: ${NAME[turn].toLowerCase()}`) : turn === game.me && !playing ? (check ? 'Вам шах!<s> Ваш ход</s>' : 'Ваш ход') : `Ходит ${bot().name}`;
+  $('#status').innerHTML = end ? won(result()) : friend ? (check ? `Шах ${turn === 'w' ? 'белым' : 'чёрным'}!<s> Их ход</s>` : `Ход: ${NAME[turn].toLowerCase()}`) : turn === game.me && (!playing || greeting()) ? (check ? 'Вам шах!<s> Ваш ход</s>' : 'Ваш ход') : `Ходит ${bot().name}`;
   const sum = material();
   if (!playing) for (const [id, c] of [['#foeWon', foe], ['#myWon', me]]) { // пока идёт показ, взятая фигура ещё на доске
     const t = taken(c), adv = (c === 'w' ? 1 : -1) * sum; $(id).className = 'won ' + t.foe; $(id).innerHTML = t.got.map((k, i) => `<s${k === t.got[i - 1] ? '' : ' class="g"'}>${svg(LETTER[k])}</s>`).join('') + (adv > 0 ? `<i>+${adv}</i>` : ''); }
@@ -178,6 +178,25 @@ function stuck(sq) {
   if (!t && ++dull <= 2) t = king ? 'Королю пока некуда: рядом свои или клетки под боем.' : 'Этой фигуре пока некуда пойти.'; // очевидное — не больше двух раз
   if (t) toast(t, 3600);
 }
+// ---------- начало партии ----------
+// Первая партия с героем на этой полке — целиком, с его лицом и первыми словами (greet в js/stage.js); «Всегда» — каждая. Остальные — факелы вспыхивают ярче (flare). Без кино, при «Уменьшении движения» и в экономном режиме — сразу доска
+// Встречались ли: законченная партия с ним есть среди записей или в прежнем счёте, начатая — та, что на доске. Своего поля в сохранении нет
+const met = (id) => { const p = shelves.past(shelves.on); return p.p.some((r) => r.m !== 'friend' && r.f === id) || Object.values(p.o).some((d) => d[id]) || (game.mode === 'bot' && game.bot === id && !!(game.id || game.moves.length)); };
+const showy = () => !!stage && !stage.still && !splash && set.kino !== 'off' && set.effects !== 'off' && set.eco !== 'on';
+let greet = { gen: -1, end: null }, glance = null; // greet — показ идёт, и какой партии: end — закончить его; glance — что было под пальцем, когда показа коснулись в первый раз
+const greeting = () => greet.gen === gen;
+addEventListener('pointerdown', (e) => { if (!greeting() || e.target.id !== 'hall') return; if (stage.hurry) { glance = null; return; } const f = stage.film, r = e.target.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; if (f && f.away) { f.peek = true; glance = stage.under(x, y); f.peek = false; } else glance = { x, y, floor: null, bodies: [], off: 1 }; }, true); // крупные кадры — доски не видно, это просто пропуск
+async function meetFoe(words) {
+  const g = gen, e = $('#meet'), card = (on) => e.classList.toggle('on', on), t = line(words, true); let ended = false; spoke = 0; playing = true; glance = null;
+  e.children[0].textContent = bot().name; e.children[1].textContent = `${bot().title}, сила ${game.rate}`; e.children[2].textContent = `«${t}»`;
+  const end = (touched) => {
+    if (ended) return; ended = true; card(false); if (g !== gen) return; greet.gen = -1; playing = false; render(); toast(`«${t}»`, 2000 + t.length * 50, true); // дочитать можно уже за доской
+    if (chess.turn() === mine() && !touched) call('Ваш ход'); wakeBot();
+  };
+  greet = { gen: g, end }; render();
+  await stage.greet(chess.board().flat().find((p) => p && p.type === 'k' && p.color === other(game.me)).square, () => card(!ended), () => card(false)); end();
+}
+
 // Пропустил два показа подряд — значит, насмотрелся: до конца партии рядовые взятия идут коротко
 let bored = 0, skipped = false;
 addEventListener('pointerdown', (e) => { if (e.target.id === 'hall' && playing && stage && stage.film) { skipped = true; once('skip'); } }, true);
@@ -189,9 +208,10 @@ function straight() {
 }
 function onPick({ x, y, floor, bodies, off }) {
   sound.unlock();
+  if (greeting()) { const seen = glance; glance = null; greet.end(true); if (seen) ({ floor, bodies, off } = seen); } // начало партии: доска готова сразу, своя фигура выбрана
   const now = performance.now(), no = !playing && !stage.film && ![...bodies, floor].some((q) => q && (chess.get(q) || (sel && legal(sel).some((m) => m.to === q)))), twice = no && now - empty.t < 420 && empty.sq === floor; empty = no && !twice ? { t: now, sq: floor } : { t: 0, sq: '' };
   if (twice) { straight(); return; }
-  if (playing || stage.film) { later = [x, y]; stage.skip(); if (!playing) useLater(); return; } // показ или камера ещё возвращается
+  if (playing || (stage.film && !stage.film.greet)) { later = [x, y]; stage.skip(); if (!playing) useLater(); return; } // показ или камера ещё возвращается
   if (over()) { showEnd(); return; }
   const own = (sq) => { const p = sq && chess.get(sq); return !!p && p.color === mine(); };
   if (sel && myTurn()) {
@@ -314,10 +334,12 @@ function undo() {
 
 function newGame(mode, id, side, rate = 0) {
   const again = mode === 'bot' && game.mode === 'bot' && game.bot === id && !!over() && game.moves.length > 0; // реванш
+  const full = mode === 'bot' && showy() && (set.kino === 'all' || !met(id));
   reset(); spoke = -9; said = new Set(); bored = 0;
   const me = side === 'r' ? (Math.random() < .5 ? 'w' : 'b') : side;
   chess = new Chess(); game = { v: 1, mode, bot: id, rate: okRate(rate) || botById(id).rate, u: false, me: mode === 'friend' ? 'w' : me, moves: [], over: null, counted: false, id: newId(), n: game.n, t: 0, b: 0 }; save(); // счётчики общие с прежней партией: новая её сменяет
-  if (stage) { stage.setPosition(boardMap(), set.effects === 'off'); stage.look({ az: seat(game.me === 'w'), zoom: eye ? eye.zoom : 1, sec: 1.1 }); }
+  if (full) { stage.setPosition(boardMap(), true); stage.look({ az: seat(game.me === 'w'), zoom: eye ? eye.zoom : 1, sec: 0 }); render(); meetFoe(again ? 'again' : 'start'); return; }
+  if (stage) { stage.setPosition(boardMap(), set.effects === 'off'); stage.look({ az: seat(game.me === 'w'), zoom: eye ? eye.zoom : 1, sec: 1.1 }); stage.flare(); }
   render(); say(again ? 'again' : 'start');
   wakeBot();
 }

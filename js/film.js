@@ -185,6 +185,12 @@ export class Film {
   }
   // Тот же кадр плавно переезжает: новая середина и размер
   move(tgt, size, sec) { const L = this.look; if (L) L.to = { tgt, size, sec, t: L.t, from: L.tgt.clone(), was: L.size }; }
+  // Из крупного кадра — домой одним движением, без затемнения: камера поднимается и отходит, доска открывается вся
+  leave(sec) {
+    const L = this.look; if (!L || !this.goal) return; const u = L.t / L.sec;
+    this.size = L.size * lerp(1.06, .94, Math.min(u, 1.3)) / lerp(1.12, .95, 1 - Math.exp(-this.t * .5)); this.fov = L.fov; this.tgt.copy(L.tgt); this.shot = { az: L.az + L.turn * u, pol: L.pol || 1.5, turn: 0 };
+    this.look = null; this.room = 1; this.cut = false; this.goal = 0; this.ahead = 1.35; this.away = true; this.out = sec;
+  }
   // Полвысоты кадра по пояс: рыцарь с конём шире остальных
   bust(p) { return Math.max(lerp(.66, .62, this.tall) * p.K.height / 1.5, p.kind === 'n' ? .43 / this.asp : 0); }
 
@@ -253,10 +259,10 @@ export class Film {
     if (this.look && this.k === 1) {
       const L = this.look, u = L.t / L.sec, M = L.to; if (M) { const w = ease(clamp((L.t - M.t) / M.sec, 0, 1)); L.tgt.lerpVectors(M.from, M.tgt, w); L.size = lerp(M.was, M.size, w); }
       const size = L.size * lerp(1.06, .94, Math.min(u, 1.3)); return { az: L.az + L.turn * u, pol: L.pol || 1.5, fov: L.fov, d: size / Math.tan(L.fov * Math.PI / 360), sx: 0, sy: 0, tgt: this.nose(this.dir.copy(L.tgt), L), k: 1 }; }
-    const k = ease(this.k), kp = this.quiet ? k : ease(clamp((this.k - .4) / .6, 0, 1)), s = this.shot, // к доске опускается в самом конце: до того летит выше фигур
+    const k = ease(this.k), kp = this.quiet || this.away ? k : ease(clamp((this.k - .4) / .6, 0, 1)), s = this.shot, // к доске опускается в самом конце: до того летит выше фигур
       u = 1 - Math.exp(-this.t * .5), size = this.size * this.room * lerp(1.12, .95, u) * lerp(1, [.52, .40, .60][this.way || 0], ease(this.near)), tan = (f) => Math.tan(f * Math.PI / 360);
     const lead = this.quiet || this.board ? k : this.goal ? ease(Math.min(1, this.k * 1.9)) : Math.min(1, k * (this.ahead || 1)); // сначала наводится на того, кто идёт бить, потом приближается: иначе крупно показана пешка по дороге
-    const fov = this.board ? v.fov : lerp(v.fov, this.fov, k), H = Math.exp(lerp(Math.log(v.d * tan(v.fov)), Math.log(size), k)), az = near(v.az, s.az + s.turn * u);
+    const fov = this.board ? v.fov : lerp(v.fov, this.fov, k), H = Math.exp(lerp(Math.log(v.d * tan(v.fov)), Math.log(size), this.away ? k ** 1.5 : k)), az = near(v.az, s.az + s.turn * u);
     return { az: lerp(v.az, az, k), pol: lerp(v.pol, s.pol, kp), fov, d: H / tan(fov), sx: this.board ? v.sx : v.sx * (1 - k), sy: this.board ? v.sy : lerp(v.sy, -this.low * this.stage.h, k), tgt: this.dir.copy(this.under).lerp(this.tgt, lead), k: this.board ? .35 * k : k };
   }
 }
