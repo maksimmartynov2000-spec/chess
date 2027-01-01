@@ -1507,6 +1507,30 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
         s.pace.mem = null; P.log.length = 0; P.more = true; let steps = 0, bad = 0; for (let ms = 1; ms && !s.pace.mem; ) { ms = P.next(); if (s.pace.mem) break; steps++; const B = see(); for (let i = 0; i < A.length; i++) if (Math.abs(A[i] - B[i]) > 2) bad++; await new Promise((r) => setTimeout(r)); } const m = s.pace.mem; while (P.next()); const o = { m, rung: s.pace.rung, scale: s.scale, steps, bad, log: P.log.length, kids: s.scene.children.length - kids, store: JSON.parse(localStorage.getItem('app--:smooth')), all: [...s.all].every((p) => p.g.visible), marks: s.marks.visible }; s.pace.mem = kept; s.setPic('auto'); s.draw = no; s.still = true; return o; });
       h.ok(a.m && a.m.by === 'probe' && a.m.v > 0 && a.rung === a.m.rung && a.store.rung === a.rung, `здесь рисует процессор: кадр ${a.m && a.m.ms} мс, ступень ${a.rung + 1} из 5, запомнена`); h.ok(a.steps >= 3 && !a.bad && !a.kids && a.all && a.marks, `замер шёл ${a.steps} шагов, на экране отличий ${a.bad}`); await h.same('доска после замера обычная'); await h.shot('probe');
     }],
+    ['память: три партии подряд', { moves: [], set: { spin: 'off', kino: 'hits', sound: 'off', tempo: 'fast' } }, async (h) => {
+      // партии придумывает счётчик: от 60 полуходов, 15–18 взятий. Бой рисуется целиком, только мелко; после каждой партии — новая, обломков на доске нет
+      const r = await h.p.evaluate(async () => {
+        const s = __app.stage, i = s.renderer.info, out = [], dens = s.density; s.density = () => {}; s.renderer.setPixelRatio(.12); s.renderer.setSize(s.w, s.h, false); s.still = false; let seed = 5; const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+        for (let g = 0; g < 3; g++) {
+          __app.newGame('friend', 'fitil', 'w'); await pump(); const C = new __app.chess.constructor(); let took = 0, n = 0;
+          for (; n < 62; n++) {
+            const all = C.moves({ verbose: true }).filter((m) => { C.move(m); const end = C.isGameOver(); C.undo(); return !end && !m.promotion; }), cut = all.filter((m) => m.captured), quiet = all.filter((m) => !m.captured), from = n > 5 && took < 18 && cut.length ? cut : quiet.length ? quiet : all; if (!from.length) break;
+            const m = from[Math.floor(rnd() * from.length)]; C.move(m); if (m.captured) took++; let done = false; __app.go(m.from + m.to).then(() => { done = true; }); for (let k = 0; k < 400 && !(done && __app.idle && !s.debris.size); k++) { s.step(1 / 15); if (k % 3 === 0) shot(); await new Promise((q) => setTimeout(q)); }
+          }
+          __app.newGame('friend', 'fitil', 'w'); await pump(); shot(); gc(); await new Promise((q) => setTimeout(q, 50)); gc(); out.push({ n, took, geo: i.memory.geometries, tex: i.memory.textures, prog: i.programs.length, heap: performance.memory.usedJSHeapSize / 2 ** 20, kids: s.scene.children.length });
+        }
+        s.density = dens; s.density(); s.still = true; return out;
+      }), [a, b, c] = r; h.ok(r.every((x) => x.n >= 60 && x.took >= 12), 'партии: ' + r.map((x) => `${x.n} полуходов, ${x.took} взятий`).join('; '));
+      h.ok(a.geo === c.geo && a.tex === c.tex && a.prog === c.prog && a.kids === c.kids, 'на видеокарте ничего не копится: ' + r.map((x) => `${x.geo} геометрий, ${x.tex} текстур, ${x.prog} шейдеров, ${x.kids} предметов`).join('; ')); h.ok(c.heap - b.heap < 3, 'память страницы не растёт: ' + r.map((x) => x.heap.toFixed(1)).join(', ') + ' МБ');
+    }],
+    ['без интернета: бой, просмотр, соперник', { moves: 'e2e4 d7d5'.split(' '), net: 1, set: { spin: 'off', kino: 'hits' } }, async (h) => {
+      const whole = await h.p.evaluate(async () => { const reg = await navigator.serviceWorker.ready; for (let i = 0; i < 300 && !(reg.active && reg.active.state === 'activated'); i++) await new Promise((r) => setTimeout(r, 100)); const n = (await caches.keys()).find((k) => k.startsWith('app:')); return n ? (await (await caches.open(n)).keys()).length : 0; }); h.ok(whole > 40, `первая загрузка прошла, в копии ${whole} файлов`);
+      h.net.down = true; await h.p.reload(); await h.boot(); await h.pump(); h.ok(await h.moves() === 'e2e4 d7d5', 'сайт выключен — страница открылась, партия на месте');
+      await h.p.evaluate(() => { __app.stage.still = false; }); await h.move('e4', 'd5'); h.ok(await h.until('__app.idle && __app.game.moves.length === 3'), 'бой показан'); await h.move('d8', 'd5'); h.ok(await h.until('__app.idle && __app.game.moves.length === 4'), 'и ответный'); await h.same('фигуры на местах');
+      await h.p.evaluate(() => __app.openFigs({ kind: 'queen', side: 'b' })); await h.shot('offline-figs'); h.ok(await h.p.evaluate(() => __app.figs.v.on), 'просмотр фигур открылся'); await h.p.evaluate(() => __app.closeFigs());
+      for (const b of ['moh', 'garda']) { await h.p.evaluate((b) => __app.newGame('bot', b, 'b'), b); h.ok(await h.until('__app.game.moves.length === 1 && __app.idle'), `соперник ${b} сходил первым`); }
+      await h.ctx.setOffline(true); await h.p.reload(); await h.boot(); await h.pump(); h.ok(await h.p.evaluate(() => __app.game.bot === 'garda' && __app.game.moves.length > 0), 'обновили страницу — та же партия'); const miss = h.net.asked.filter((u) => !/^\/sw\.js/.test(u)); h.ok(!miss.length, 'ни одного запроса мимо копии ' + miss.join(', '));
+    }],
   ].filter((s, i) => { const part = /^(\d+)\/(\d+)$/.exec(only || ''); return part ? i % part[2] === part[1] - 1 : !only || s[0].includes(only); }); // «1/3» — каждый третий случай, начиная с первого: три таких прогона рядом — это весь набор
   const run = async () => { for (let s; (s = S.shift());) await scene(...s); };
   await Promise.all([run(), run(), run()]);
