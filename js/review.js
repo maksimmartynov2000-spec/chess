@@ -3,10 +3,9 @@
 // Ищет такие ходы js/judge.js. Объяснять словами, чем ход плох, экран не берётся (WORDS): говорим только о мате, он проверен перебором.
 import * as T from '../lib/three.js';
 import { Chess } from '../lib/chess.js';
-import * as Judge from './judge.js';
+import { review, LIMIT, WORDS } from './judge.js'; // WORDS — можно ли говорить причины словами
 
 const RULES = 2, KEEP = 30, MOST = 3; // RULES — вид записи: поменялся расчёт — поднять, и партии посмотрятся заново; KEEP — сколько последних помним; MOST — слабых ходов за партию, не больше
-export const WORDS = !!Judge.WORDS; // можно ли говорить причины словами
 const $ = (s) => document.querySelector(s), X = (sq) => sq.charCodeAt(0) - 100.5, Z = (sq) => 4.5 - sq[1], foe = (c) => (c === 'w' ? 'b' : 'w');
 const mapOf = (c) => { const m = {}; for (const r of c.board()) for (const p of r) if (p) m[p.square] = p.color + p.type; return m; };
 const go = (c, u) => { try { return c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); } catch (e) { return null; } };
@@ -46,13 +45,13 @@ export class Review {
     const o = this.o, mine = this.a.notes.get().filter((x) => x.i === o.id), kept = mine.find((x) => x.v === RULES), old = mine.find((x) => x !== kept); if (kept) { this.done(kept.r); return; } // old — запись прежнего расчёта: считаем заново, а не вышло — покажем её
     const stop = this.stop = new AbortController(), e = this.eng = this.a.engine();
     try {
-      const r = await Judge.review(e, { moves: o.moves, me: o.me, mode: o.mode, won: o.won }, { signal: stop.signal, onProgress: (k) => { if (this.stop === stop) { this.pct = k; this.bar(); } }, onFirst: (m) => { if (this.stop === stop) this.found([m]); } });
+      const r = await review(e, { moves: o.moves, me: o.me, mode: o.mode, won: o.won }, { signal: stop.signal, onProgress: (k) => { if (this.stop === stop) { this.pct = k; this.bar(); } }, onFirst: (m) => { if (this.stop === stop) this.found([m]); } });
       if (this.stop !== stop) return; e.stop(); this.stop = this.eng = null;
       this.a.notes.set([...this.a.notes.get().filter((x) => x.i !== o.id), { v: RULES, i: o.id, r }].slice(-KEEP)); this.done(r);
     } catch (err) { if (this.stop !== stop) return; e.stop(); this.stop = this.eng = null; if (old) { this.done(old.r); return; } this.fail = true; this.draw(); } // движок отказал: листать ходы это не мешает
   }
   found(l) { // слабые ходы — по порядку партии; первый показываем сразу, если человек ещё не листает сам. Ход, который почти не уступал лучшему, слабым не зовём
-    this.items = l.filter((m) => m && !(m.loss < Judge.LIMIT)).sort((a, b) => b.loss - a.loss).slice(0, MOST).sort((a, b) => a.ply - b.ply).map((m) => ({ ...m, steps: this.steps(m) })).filter((x) => x.steps.length); if (this.focus) { this.focus = this.items.find((x) => x.ply === this.focus.ply) || null; if (this.focus) this.k = Math.min(this.k, this.focus.steps.length - 1); else { this.k = 0; this.stand(this.at); } } // перепроверка могла ход и отменить: тогда показ прерываем
+    this.items = l.filter((m) => m && !(m.loss < LIMIT)).sort((a, b) => b.loss - a.loss).slice(0, MOST).sort((a, b) => a.ply - b.ply).map((m) => ({ ...m, steps: this.steps(m) })).filter((x) => x.steps.length); if (this.focus) { this.focus = this.items.find((x) => x.ply === this.focus.ply) || null; if (this.focus) this.k = Math.min(this.k, this.focus.steps.length - 1); else { this.k = 0; this.stand(this.at); } } // перепроверка могла ход и отменить: тогда показ прерываем
     if (!this.moved && !this.focus && this.items.length) { // расчёт обычно занимает секунды: немного подождём, чтобы начать с первого по порядку
       const ms = 4000 - (performance.now() - this.t0), g = this.run; if (this.res || ms < 0) this.show(this.items[0]); else { clearTimeout(this.tm); this.tm = setTimeout(() => { if (this.on && g === this.run && !this.res && !this.moved && !this.focus && this.items.length) this.show(this.items[0]); }, ms); this.draw(); }
     } else this.draw();
@@ -125,6 +124,7 @@ export class Review {
     else if (!this.items.length) { if (!this.moved || this.at === this.n) { cap = ''; h = 'Крупных ошибок нет'; t = 'Хорошая игра! Ходы можно полистать.'; } b = 'Готово'; }
     else b = 'К слабому ходу';
     $('#revCap').textContent = cap; $('#revHead').textContent = h; $('#revText').textContent = t; $('#revSteps').innerHTML = x ? x.steps.map((q, i) => `<i class="s-${q.who}${i <= this.k ? ' on' : ''}"></i>`).join('') : '';
+    $('#revMark').className = x ? 's-' + x.steps[this.k].who : ''; $('#revMark').innerHTML = x ? { own: '?', foe: '!', best: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l5 5L19.500 7"/></svg>' }[x.steps[this.k].who] : '';
     $('#revMain').textContent = b; $('#revMain').classList.toggle('hid', !b); $('#revLoad').classList.toggle('hid', !busy || !!b); this.bar();
     const r = $('#revAt'); r.value = this.at; r.setAttribute('aria-valuetext', m ? this.label(this.at - 1) : 'начало'); $('#revPrev').disabled = !this.at && !(x && this.k); $('#revNext').disabled = this.at === this.n;
     $('#revTicks').innerHTML = this.items.map((q) => `<i${q === x ? ' class="on"' : ''} style="left:${(q.ply + 1) / this.n * 100}%"></i>`).join('');

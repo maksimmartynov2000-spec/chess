@@ -10,8 +10,8 @@ import { Viewer, FIGURES } from './viewer.js';
 import { Intro } from './intro.js';
 import { Shelves, newId, rating, CALIB, score as scoreOf } from './progress.js';
 import { Cloud } from './cloud.js';
-import { Review, WORDS } from './review.js';
-import { why } from './judge.js';
+import { Review } from './review.js';
+import { why, WORDS } from './judge.js';
 
 const M = window.magic, { store, $, toast } = M;
 const NAME = { w: 'Белые', b: 'Чёрные' }, RU = { p: '', n: 'К', b: 'С', r: 'Л', q: 'Ф', k: 'Кр' }, VAL = { p: 1, n: 3, b: 3, r: 5, q: 9 };
