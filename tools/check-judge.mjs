@@ -125,8 +125,9 @@ const mine = (P, h, z, H, X) => { const u = can(P, h + z); return !is(P, h, H, P
 fact('Соперник взял ACC, а вы не взяли в ответ: ACC на SQ (мог|могла) взять NOM с SQ', ({ P, m, prev, prior }, [G, X, z, H, h]) => mine(P, h, z, NOM[H], ACC[X]) || took(m, z) || (!prev || prev.slice(2, 4) !== z ? 'соперник туда не ходил' : !prior || !(is(prior, z, ACC[G], P.turn) || (ACC[G] === 'p' && at(z) === prior.ep && typ(P.b[at(z)]) === 'p')) ? 'взял он не это' : '') || { act: h + z });
 fact('Не взяли ACC на SQ: (она|он) стоял(а|) без защиты, (её|его) (мог|могла) взять NOM с SQ', ({ P, m }, [X, z, H, h]) => mine(P, h, z, NOM[H], ACC[X]) || took(m, z) || (!bare(P, h + z) ? 'защита есть' : '') || { act: h + z });
 fact('Не взяли ACC на SQ: (её|его) (мог|могла) взять NOM с SQ, а NOM дешевле', ({ P, m }, [X, z, H, h, H2]) => mine(P, h, z, NOM[H], ACC[X]) || took(m, z) || (H !== H2 || PRICE[NOM[H]] >= PRICE[ACC[X]] ? 'не дешевле' : '') || { act: h + z });
-fact('Не взяли ACC на SQ: (её|его) (мог|могла) взять NOM с SQ', ({ P, m }, [X, z, H, h]) => mine(P, h, z, NOM[H], ACC[X]) || took(m, z) || (PRICE[NOM[H]] >= PRICE[ACC[X]] ? 'не дешевле' : '') || { act: h + z });
-FACTS.push([/^(Пешку|Коня|Слона|Ладью|Ферзя) на ([a-h][1-8]) можно взять (пешкой|конём|слоном|ладьёй|ферзём)$/, ({ P, b }, [X, z, H]) => mine(P, b.slice(0, 2), z, { пешкой: 'p', конём: 'n', слоном: 'b', ладьёй: 'r', ферзём: 'q' }[H], ACC[X.toLowerCase()]) || (b.slice(2, 4) !== z ? 'лучший ход другой' : PRICE[typ(P.b[at(b)])] >= PRICE[ACC[X.toLowerCase()]] ? 'не дешевле' : '') || { act: b }]);
+const veil = (B, z) => !gang(B, at(z), foe(B.turn)).length; // защитника на доске не видно: он за чужой фигурой
+fact('Не взяли ACC на SQ: (её|его) (мог|могла) взять NOM с SQ', ({ P, m }, [X, z, H, h]) => mine(P, h, z, NOM[H], ACC[X]) || took(m, z) || (PRICE[NOM[H]] >= PRICE[ACC[X]] && !veil(P, z) ? 'не дешевле' : '') || { act: h + z });
+FACTS.push([/^(Пешку|Коня|Слона|Ладью|Ферзя) на ([a-h][1-8]) можно взять (пешкой|конём|слоном|ладьёй|ферзём)$/, ({ P, b }, [X, z, H]) => mine(P, b.slice(0, 2), z, { пешкой: 'p', конём: 'n', слоном: 'b', ладьёй: 'r', ферзём: 'q' }[H], ACC[X.toLowerCase()]) || (b.slice(2, 4) !== z ? 'лучший ход другой' : PRICE[typ(P.b[at(b)])] >= PRICE[ACC[X.toLowerCase()]] && !veil(P, z) ? 'не дешевле' : '') || { act: b }]);
 fact('Не взяли ACC на SQ: (он|она) бил(а|) ACC на SQ и теперь возьмёт (её|его)', ({ P, Q, me, m, b }, [H, h, X, z]) => strike(Q, h, z, ACC[H], ACC[X], me) || took(m, h) || (!is(P, z, ACC[X], me) || spoils(turned(P), at(z)) < .8 ? 'под боем не была' : b.slice(2, 4) !== h ? 'лучший ход — другой' : gain(P, b) < -.5 || (b.slice(0, 2) !== z && spoils(go(P, b), at(z)) >= .8) ? 'взять не помогло бы' : '') || { act: h + z });
 fact('ACC на SQ можно взять в ответ', ({ P, b }, [X, z]) => mine(P, b.slice(0, 2), z, typ(P.b[at(b)]), ACC[X]) || (b.slice(2, 4) !== z ? 'лучший ход другой' : '') || { act: b });
 fact('NOM на SQ стоит без защиты, (её|его) можно взять', ({ P, b }, [X, z]) => mine(P, b.slice(0, 2), z, typ(P.b[at(b)]), NOM[X]) || (b.slice(2, 4) !== z ? 'лучший ход другой' : !bare(P, b) ? 'защита есть' : '') || { act: b });
@@ -472,7 +473,7 @@ if (process.argv[1] !== fileURLToPath(import.meta.url)) { /* только фун
     ['ферзь под боем пешки, а названо далёкое', '4k2r/p4rpp/2p5/2q1pP2/8/1Pp4P/PQN5/1R3R1K w k - 0 24', 'b3b4 c5d5', 'Соперник начнёт с шаха ферзём на d5, и пешка с c3 заберёт ферзя на b2', 'Пешка с c3 бьёт ферзя на b2: он уходит из-под боя'],
     ['ферзь пропал бы и при лучшем ходе', '4kb2/p4p2/4p1Q1/P5pB/P5P1/B3r3/R7/1b2K3 w - - 0 30', 'a2e2 e3e2', 'Соперник разменяет ладьи на e2 с шахом'],
     ['был шах, и ферзю не уйти', '2k5/4Q1r1/7b/3n2p1/7p/p1K4P/8/2R5 w - - 5 48', 'c3c4 d5e7', 'Соперник возьмёт ферзя на e7 конём, а у вас за него будет только пешка'],
-    ['не взял фигуру без защиты', 'r1b1kb1r/p1p1pN1p/1p4p1/8/3P4/8/P1PKBq1P/R1BQ3R b kq - 0 13', 'c8d7 h1f1', 'Не взяли коня на f7: он стоял без защиты, его мог взять ферзь с f2', 'Ферзь берёт коня, который бил ладью на h8'],
+    ['коня можно взять, но шах ферзём не хуже', 'r1b1kb1r/p1p1pN1p/1p4p1/8/3P4/8/P1PKBq1P/R1BQ3R b kq - 0 13', 'c8d7 h1f1', null],
     ['шах, ещё шах и ладья', 'rnbqk1nr/1ppp1pp1/p6p/2b1p3/2B1P1Q1/N6N/PPPP1PPP/R1B1K2R b KQkq - 3 5', 'f7f5 g4g6', 'Соперник начнёт с шаха ферзём на g6 и заберёт ладью на h8'],
     ['пешка вместо фигуры', '1r2k2r/1pp2ppp/p1n5/3q4/1b2PP2/2P3P1/PP4P1/R1BQKB1R b KQk - 0 16', 'd5c5 c1d2', ''],
     ['не та пешка', '6nr/2p1qkbp/2npp1p1/pp6/P2P1p2/1P2P2N/2PNB2P/R1B1KR2 w Q - 2 17', 'c2c4 e7h4', ''],
@@ -484,11 +485,11 @@ if (process.argv[1] !== fileURLToPath(import.meta.url)) { /* только фун
     ['пешка там, где пропала партия', 'r1b1kb1Q/1p1ppp2/p4np1/6Np/NPn4P/6PB/P3PP2/q1B1K2R w K - 0 15', 'e1d1 a1a2', 'Соперник возьмёт пешку на a2 ферзём'],
     ['конь под боем и так, а ладью не взяли', 'r1bqkbnr/1pp1np2/p5Np/1N1Pp3/8/1P6/P1PP1PPP/R1BQKB1R w KQkq - 1 9', 'b5c7 d8c7', 'Не взяли сразу ладью на h8: её мог взять конь с g6'],
     ['коню уйти не помогло бы, а не взять коня сразу — не беда', 'r1bqkbnr/1pp2p2/p1n3pp/1N1Pp3/5N2/1P6/P1PP1PPP/R1BQKB1R w KQkq - 0 8', 'f4g6 f7g6', 'Соперник возьмёт в ответ коня на g6 пешкой, а у вас за него будут только две пешки'],
-    ['не пешка, а рокировка: ладья с h8', 'rnbqkb1r/3p1ppp/p4n2/1pp1N3/2PP4/1P6/P2BPPPP/RN1QKB1R b KQkq - 0 6', 'h8g8 e2e3', 'Ладья ушла с h8: рокировки с ней больше не будет, а король остался в центре'],
+    ['ладья с h8: и лучший ход рокировки не давал', 'rnbqkb1r/3p1ppp/p4n2/1pp1N3/2PP4/1P6/P2BPPPP/RN1QKB1R b KQkq - 0 6', 'h8g8 e2e3', ''],
     ['король нападает на коня', '3k1b1r/4p1pp/pN6/2pp1p2/1n1P1P2/PP6/4R1NP/4K3 b - - 0 26', 'b4d3 e1d2', 'Король соперника встанет на d2, нападёт на коня d3 и потом заберёт его'],
     ['закрыться можно только ферзём', '3k1b1r/rp3P1p/4p1p1/1P1p4/4n3/8/1PPBQ1PP/4K2R b K - 0 19', 'e4c3 b2c3', 'Упустили ферзя: шах ладьёй на a1, и ему пришлось бы закрыть короля собой', 'Шах ладьёй на a1, и ферзю придётся закрыть короля собой'],
     ['мат взятием ладьи, которая пришла', '6r1/p2p4/b7/1p6/3kP2P/NP1p4/3P4/2BK1R2 w - - 2 28', 'f1g1 g8g1', 'Ладья встала на g1, а ладья с g8 берёт её и ставит мат'],
-    ['не пешка на g2, а ладья за ней', 'r1bqk2r/pppp1p1p/2n5/3np3/Pb2P3/2NB1Q1p/1BPP1PP1/R3K2R w KQkq - 0 12', 'f3e2 h3g2', 'Ферзь ушёл с f3: пешка с h3 возьмёт пешку на g2 и нападёт на ладью h1'],
+    ['пешка на g2 пропала бы, но дело в коне', 'r1bqk2r/pppp1p1p/2n5/3np3/Pb2P3/2NB1Q1p/1BPP1PP1/R3K2R w KQkq - 0 12', 'f3e2 h3g2', 'Не взяли коня на d5: его могла взять пешка с e4'],
     ['вилка хороша, но спасти коня хватило бы', '5bnr/4kppp/1pb1p3/r2pN3/N5P1/P3P3/1P1BKP1P/R5R1 w - - 0 20', 'g4g5 c6b5', 'Не взяли слона на c6: он бил коня на a4 и теперь возьмёт его'],
     ['лучший ход пешку тоже не защищал', 'rn1qk2r/4ppb1/1p3np1/p1pp1b1p/2PP4/P1N1BNP1/1PR1PP1P/1Q2KB1R w Kkq - 0 14', 'e1d2 d5c4', 'Король ушёл с e1: рокировки больше не будет, а в центре ему опасно'],
     ['пешка — не вся потеря', 'rnb1k2r/pp1q1ppp/3b1n2/2pPp3/2N5/2P2B2/PP1PQPPP/R1B1K1NR b KQkq - 3 8', 'e5e4 f3e4', ''],
@@ -499,7 +500,8 @@ if (process.argv[1] !== fileURLToPath(import.meta.url)) { /* только фун
     ['пешка берёт ладью и становится ферзём', '2rbkr2/2pn1pP1/8/1P2P2p/7P/P3n3/1P6/R3K1NR b KQ - 0 21', 'f8h8 g7h8q', 'Ладья встала на h8 под удар: пешка с g7 возьмёт её и станет ферзём'],
     ['пешка берёт ладью на своём пути', 'rnbqkb1r/pP2np1p/4p1p1/8/3P4/P7/1PP2PPP/RNBQKBNR b KQkq - 0 7', 'e7c6 b7a8q', 'Пешку на b7 не остановили: она становится ферзём', 'Слон берёт пешку на b7: иначе она прошла бы в ферзи'],
     ['от шаха закроется и слон', 'r3kbn1/ppp1ppp1/7r/3q3p/Pn6/1P5P/2PP1P1P/RNBQKBR1 w Qq - 0 8', 'g1h1 h6e6', 'Ладья встала на h1 под удар: её бьёт ферзь с d5'],
-    ['дело не в пешке', 'rnbqkb1r/3p1ppp/p4n2/1pp1N3/2PP4/1P6/P2BPPPP/RN1QKB1R b KQkq - 0 6', 'h8g8 e2e3', 'Ладья ушла с h8: рокировки с ней больше не будет, а король остался в центре']];
+    ['дело не в пешке', 'rnbqkb1r/3p1ppp/p4n2/1pp1N3/2PP4/1P6/P2BPPPP/RN1QKB1R b KQkq - 0 6', 'h8g8 e2e3', ''],
+    ['защитник за чужой фигурой: счёта не называем', 'r2qk2r/pppb1ppp/3b4/1B1ppn2/n2P4/P1N1P1PN/1PPB1P1P/R2QK2R w KQkq - 0 10', 'g3g4 a4c3', 'Не взяли коня на a4: его мог взять слон с b5']];
   for (const [name, z, moves, text, hint] of READ) if (!only || name.includes(only)) {
     const side = z.split(' ')[1], g = { h: split(moves), z }, r = await review(e, { moves, me: side, z }), m = r.mistakes[0], v = m && await judge(g, m, true), bw = m && m.best.why, no = m ? ['bad', 'vain', 'petty', 'stuck', 'fork', 'hint', 'pettyHint'].filter((k) => v[k]).map((k) => v[k]) : [];
     ok((m ? text === null || (text !== '' && m.why.text === text) : !text) && !no.length && (hint === undefined || !m || (bw && bw.text === hint)), `прочитано глазами, ${name}: ${m ? `${m.before}→${m.after} «${m.why.text}»${bw ? ` / «${bw.text}»` : ''}` : 'не показано'}${no.length ? ' — ' + no.join('; ') : ''}`);
