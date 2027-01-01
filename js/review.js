@@ -81,7 +81,7 @@ export class Review {
     const x = this.focus; this.alt = true; this.shown = ''; this.stand(x.ply); this.going = !this.a.still; this.draw(); const { c, m } = this.other(x.ply, x.best.uci); if (this.a.still) { this.s.setPosition(mapOf(c), true); return; }
     const g = this.run; await this.s.wait(.3 * this.beat); if (g === this.run && this.on && await this.walk(m)) this.light();
   }
-  line() { const x = this.focus; if (!x || x.t !== 'bad') return null; const l = this.alt ? x.best.line : /^(edge|mate)/.test(x.why.kind) ? x.line : null, n = Math.min(l ? l.length : 0, this.alt ? x.best.show ?? 4 : x.why.show ?? 4); return n > 1 ? l.slice(0, n) : null; } // что показать кнопкой «Что дальше»: у самой ошибки — где словами не всё видно: мат и недоказанные
+  line() { const x = this.focus; if (!x || x.t !== 'bad') return null; const l = this.alt ? x.best.line : /^(edge|mate|threat|missThreat)/.test(x.why.kind) ? x.line : null, n = Math.min(l ? l.length : 0, this.alt ? x.best.show ?? 4 : x.why.show ?? 4); return n > 1 ? l.slice(0, n) : null; } // что показать кнопкой «Что дальше»: у самой ошибки — где словами не всё видно: мат, угроза и ответ соперника без причины
   told() { return this.shown === (this.alt ? 'best' : 'bad') + this.focus.ply; }
   async ahead() { // статуи сами проходят вариант, потом доска возвращается
     const x = this.focus, alt = this.alt, l = this.line(), c = new Chess(); this.shown = (alt ? 'best' : 'bad') + x.ply; for (const m of this.o.moves.slice(0, x.ply)) c.move({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] });

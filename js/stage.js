@@ -460,7 +460,8 @@ export class Stage {
     if (film) { film.pre = pre; film.walk = walk; } let turned = null, seen = null, turn = 0; // по ним камера заранее знает свой путь
     if (live) {
       // обе поворачиваются друг к другу всем телом: нападающий — к концу пробуждения и на ходу, жертва — к своему крупному плану
-      const yaw = this.toward(p, hitDir), T = pivotTime(yaw - p.turn) / R, go = clamp(pre + (hop ? 0 : walk * .5) - T, Math.min(from + .15, pre), pre), there = hop ? Math.max(pre, go + T) + (.2 + TAKEOFF) / R : Math.max(pre + walk, go + T);
+      // rod — слон начинает раньше: посох проходит перед его лицом, пока кадр ещё светлеет
+      const yaw = this.toward(p, hitDir), T = pivotTime(yaw - p.turn) / R, rod = p.kind === 'b' && film.look ? .2 : 0, go = clamp(pre + (hop ? 0 : walk * .5) - T - rod, Math.min(from + .15 - rod * .75, pre), pre), there = hop ? Math.max(pre, go + T) + (.2 + TAKEOFF) / R : Math.max(pre + walk, go + T);
       const see = !meet ? pre + .12 / R : hop ? there : Math.max(pre, there - .26); turn = this.turnTo(victim, stand, film); const Tv = pivotTime(turn) / R;
       if (meet && !hop && film.look && see - film.blink < 2 * GLIMPSE) { // на лицо нападающего и общий план вместе меньше секунды
         film.stay = true; film.ride(stand.clone().sub(a).multiplyScalar(walk ? Math.min(1, (see - pre) / walk) : 1)); }

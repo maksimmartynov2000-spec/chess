@@ -61,9 +61,10 @@ export class Film {
       let best = null;
       // m = 1 — справа от нападающего, view — с какой стороны виднее его рука
       // смотрим вровень с глазами статуй (eye); закрывает удар — чуть сверху, как прежде
-      for (const pol of stage.heavy && !o.fatal ? [SHOT.eye, SHOT.pol] : [SHOT.pol]) for (const m of [1, -1]) for (const e of [0, .25, .5, .75, 1]) {
+      const robe = 'kqb'.includes(o.p.kind); // в мантии со спины не видно ни лица, ни рук: снимаем в профиль или чуть спереди
+      for (const pol of stage.heavy && !o.fatal ? [SHOT.eye, SHOT.pol] : [SHOT.pol]) for (const m of [1, -1]) for (const e of robe ? [0, .25, .5, .65, .8, .9, 1, 1.12, 1.25] : [0, .25, .5, .75, 1]) {
         const off = lerp(...(o.off || SHOT.off), e) * m, shot = { az: face + off, pol, turn: SHOT.turn * m }, size = this.frame(shot.az) * SHOT.wide, far = Math.abs(near(stage.az, shot.az) - stage.az); let out = 0; if (o.fatal) { shot.pol = this.knee(size, this.mid.y); const d = 1.3 * size / Math.tan(this.fov * Math.PI / 360); out = Math.max(0, Math.abs(this.mid.x + Math.sin(shot.az) * d) - 4.5, Math.abs(this.mid.z + Math.cos(shot.az) * d) - 4.5); } // out — насколько камера за краем доски: от самого пола там видны ступени
-        const cost = this.rate(shot, size) + this.cover(off) + (o.p.K.bend && m !== o.view ? 2 : 0) + .5 * far + (far > CUT ? .5 : 0) + (pol === SHOT.eye || o.fatal ? 0 : .3) + 1.2 * out + Math.random() * .35; // чуть случайности, чтобы стороны менялись
+        const cost = this.rate(shot, size) + this.cover(off) + (o.p.K.bend && m !== o.view ? 2 : 0) + .5 * far + (far > CUT ? .5 : 0) + (pol === SHOT.eye || o.fatal ? 0 : .3) + (robe ? 1.4 * Math.abs(1 - e) : 0) + 1.2 * out + Math.random() * .35; // чуть случайности, чтобы стороны менялись
         if (!best || cost < best.cost) best = { cost, far, shot, size };
       }
       this.shot = best.shot; this.size = best.size; this.cut = best.far > CUT || !!o.fatal;
@@ -308,11 +309,13 @@ export class Film {
   // after — что вернуть на место, пока экран тёмный
   rest() { const f = this.after, s = this.stage; this.after = null; if (f) f(); if (s.lay) { const to = s.lay; s.lay = null; s.slide(to); } } // lay — место под окно итога: доска встаёт туда, пока темно
 
-  // Мешает ли q кадру, если камера в точке C
-  mess(q, C) {
+  // Куда смотрит крупный кадр: за идущим нападающим он едет
+  aim() { const L = this.look; return L && (L.ride ? this.carry(L.tgt.clone(), L) : L.tgt); }
+  // Мешает ли q кадру, если камера в точке C; M — куда она смотрит
+  mess(q, C, M = this.aim()) {
     const L = this.look, A = this.p.g.position, B = this.v ? this.v.gone || this.v.g.position : A, tan = Math.tan((L ? L.fov : this.fov) * Math.PI / 360), near = this.near > .5 && this.size * .6, hero = L ? (L.gone ? L.of || (L.wake ? this.p : this.v) : null) : near ? this.p : null; // hero — чья голова крупно; near — нападающий пока один, по пояс
     if (hero && ((L && L.gone.has(q)) || this.halo(q, C, hero, (L ? HALO : .1) + (this.pad || 0)))) return 1;
-    if (L) { const M = L.ride ? this.carry(L.tgt.clone(), L) : L.tgt; return this.spoils(q, C, M, L.size) || (L.wake && !L.of && this.before(q, C, PB.copy(B).setY(M.y), PB, tan)); }
+    if (L) return this.spoils(q, C, M, L.size) || (L.wake && !L.of && this.before(q, C, PB.copy(B).setY(M.y), PB, tan));
     if (near) return this.spoils(q, C, this.tgt, near);
     return this.hides(q, C, A, B) || (!this.board && this.before(q, C, PA.copy(A).setY(this.tgt.y), PB.copy(B).setY(this.tgt.y), tan, this.quiet ? FRONT : .45));
   }
@@ -322,11 +325,11 @@ export class Film {
   plan(keep) {
     const off = new Set(keep), s = this.stage, L = this.look, real = this.p, hero = (L && L.of) || real, at = real.g.position, T = .05; if (this.solo && !L) return off;
     const ghost = () => Object.assign(Object.create(this), { tgt: this.tgt.clone(), dir: new V3(), under: new V3(), want: null, head: null, prev: null, pad: .05, k: this.cut || L ? 1 : this.k, p: Object.create(real, { g: { value: { position: at.clone() } } }) });
-    const see = (g) => { if (g.k < AWAY) return; const C = g.eye(s.usual); for (const q of s.all) if (q !== hero && q !== this.v && !off.has(q) && g.mess(q, C)) off.add(q); };
+    const see = (g) => { if (g.k < AWAY) return; const C = g.eye(s.usual), M = g.aim(); for (const q of s.all) if (q !== hero && q !== this.v && !off.has(q) && g.mess(q, C, M)) off.add(q); };
     if (L) {
       const g = ghost(), M = g.look = { ...L, tgt: L.tgt.clone() }, end = Math.max(L.sec * 1.3, L.t); for (; M.t <= end + T; M.t += T) see(g);
       if (L.next) { M.to = null; for (const e of [.35, .7, 1]) for (M.t = 0; M.t <= end; M.t += .3) { M.tgt.lerpVectors(L.tgt, L.next.tgt, e); M.size = lerp(L.size, L.next.size, e); see(g); } }
-      if (L.ride) { M.of = g.p; const to = L.by.clone().normalize(); for (const u of [0, -.14, .14]) { M.lean = L.lean.clone().addScaledVector(to, u); for (const e of [.2, .4, .6, .8, 1]) for (M.t = 0; M.t <= end; M.t += u ? .5 : .2) { g.p.g.position.copy(L.ride).addScaledVector(L.by, e); see(g); } } } // едет вместе с нападающим, а тот ещё и качнётся: u — на сколько
+      if (L.ride) { M.of = g.p; const to = L.by.clone().normalize(); for (const u of [0, -.14, .14]) { M.lean = L.lean.clone().addScaledVector(to, u); for (const e of u ? [.4, .7, 1] : [.2, .4, .6, .8, 1]) for (M.t = 0; M.t <= end; M.t += u ? .6 : .3) { g.p.g.position.copy(L.ride).addScaledVector(L.by, e); see(g); } } } // едет вместе с нападающим, а тот ещё и качнётся: u — на сколько
       if (L.head) { M.head = null; const H = s.head(L.head).setY(L.tgt.y); for (const e of [0, .5, 1, 1.4]) for (M.t = 0; M.t <= end; M.t += .2) { M.tgt.lerpVectors(H, L.tgt, e); see(g); } } // жертва ещё поворачивает голову: кадр пойдёт за ней
       return off;
     }
@@ -362,11 +365,11 @@ export class Film {
   veil(dt, keep) {
     if (this.solo && !this.look) return; // между двумя крупными кадрами
     const s = this.stage, cut = dt > 1, L = this.look, near = Math.max(this.board ? 0 : this.k, this.prev && !this.prev.board ? this.prev.k : 0), far = near < AWAY, on = (!this.quiet || this.mate) && (this.cut ? this.k > 0 : this.goal || !far);
-    if (on && (cut || !this.off)) this.off = this.plan(keep); const C = on && (this.goal || this.cut) && (this.k === 1 || this.board) && !(L && L.only) ? this.eye(s.usual) : null, sec = Math.min(.22, this.out * .4);
+    if (on && (cut || !this.off)) this.off = this.plan(keep); const C = on && (this.goal || this.cut) && (this.k === 1 || this.board) && !(L && L.only) ? this.eye(s.usual) : null, M = C && this.aim(), sec = Math.min(.22, this.out * .4);
     for (const q of s.all) {
       if (q === ((L && L.of) || this.p) || (q === this.v && !(L && L.alone) && !(q.seen < 1))) continue;
       const was = q.seen === undefined ? 1 : q.seen; let to = 1;
-      if (on) { if (L && L.only) to = L.only.has(q) ? 0 : 1; else if (q === this.v) to = L && L.alone ? 0 : 1; else if (this.off.has(q) || s.brushed.has(q)) to = 0; else if (C && this.mess(q, C)) { to = 0; this.off.add(q); this.missed = (this.missed || 0) + 1; } } // missed — путь камеры предсказан неверно: для проверок
+      if (on) { if (L && L.only) to = L.only.has(q) ? 0 : 1; else if (q === this.v) to = L && L.alone ? 0 : 1; else if (this.off.has(q) || s.brushed.has(q)) to = 0; else if (C && this.mess(q, C, M)) { to = 0; this.off.add(q); this.missed = (this.missed || 0) + 1; } } // missed — путь камеры предсказан неверно: для проверок
       if (was === to || (to && !far && !cut)) continue; // вернётся на склейке или когда камера отойдёт
       s.dim(q, cut || !far ? to : clamp(was + Math.sign(to - was) * dt / sec, Math.min(was, to), Math.max(was, to)));
     }
