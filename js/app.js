@@ -194,8 +194,8 @@ async function meetFoe(words) {
     if (chess.turn() === mine() && !touched) call('Ваш ход'); wakeBot();
   };
   greet = { gen: g, end }; render();
-  const face = SHE.has(game.bot) ? 'q' : 'k'; // героиня — королева
-  await stage.greet(chess.board().flat().find((p) => p && p.type === face && p.color === other(game.me)).square, () => card(!ended), () => card(false)); end();
+  const like = chess.board().flat().filter((p) => p && p.type === bot().as && p.color === other(game.me)), off = (p) => Math.abs(p.square.charCodeAt(0) - 101); // из одинаковых — ближе к середине
+  await stage.greet(like.reduce((a, p) => (off(p) < off(a) ? p : a)).square, () => card(!ended), () => card(false)); end();
 }
 
 // Пропустил два показа подряд — значит, насмотрелся: до конца партии рядовые взятия идут коротко

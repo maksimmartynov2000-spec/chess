@@ -292,6 +292,25 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       h.ok(!bad.length && flew > 0, 'касание мимо — пропуск, своя фигура выбрана сразу, второе касание попадает в доску: ' + (bad.join('; ') || '11 раз из 11')); h.ok(worst <= .5, `доска — через ${worst.toFixed(2)} с после касания`); h.ok(!far.length, 'огни горят, все фигуры на полу ' + far.join('; '));
       if (side === 'b') { await h.p.evaluate((foe) => { window.talk = true; __app.newGame('bot', foe, 'b'); }, foe); h.ok(await h.until('__app.game.moves.length === 1 && __app.idle'), 'соперник сходил после показа'); } await h.pump(); await h.same('статуи на местах');
     }]),
+    ['Начало партии: шесть фигур', { moves: ['e2e4'], set: { kino: 'all', spin: 'off' } }, async (h) => { // кто в кадре, видно ли лицо, нет ли кого за головой, стучат ли ряды; за белых и за чёрных, стоя и лёжа
+      await h.p.evaluate(() => { __app.stage.still = false; __app.engine.start = async () => {}; __app.engine.think = () => new Promise(() => {}); }); const as = { fitil: 'p', korica: 'q', skrip: 'r', moh: 'k', soroka: 'n', svitok: 'b', garda: 'q', bubenec: 'k', alembik: 'k', ineya: 'q', obsidian: 'k' };
+      for (const [w, H] of [[393, 852], [852, 393]]) {
+        await h.p.setViewportSize({ width: w, height: H }); await h.p.waitForTimeout(150); const bad = [];
+        for (const [i, id] of Object.keys(as).entries()) for (const side of i < 6 ? ['w', 'b'] : ['w']) {
+          const r = await h.p.evaluate(async ([id, side]) => {
+            const s = __app.stage, play = __app.sound.play, heard = []; __app.sound.play = function (...a) { heard.push(a[0]); return play.apply(this, a); }; __app.newGame('bot', id, side); const f = s.film, k = f.p, B = k.K.bend, o = { who: k.side + k.kind, out: [], crowd: 0, card: 0 };
+            for (let t = 0; t < 8 && s.film === f; t += 1 / 60) {
+              s.step(1 / 60); await new Promise((q) => setTimeout(q)); const e = document.querySelector('#meet'); if (!e.classList.contains('on') || !f.look) continue; o.card++; k.g.updateMatrixWorld(); s.camera.updateMatrixWorld();
+              const v = k.g.localToWorld(s.camera.position.clone().fromArray(B.eyes[0])).project(s.camera), x = (v.x + 1) / 2, y = (1 - v.y) / 2; if (x < .3 || x > .75 || y < .12 || y * innerHeight > e.children[0].getBoundingClientRect().top - 4) o.out.push([+t.toFixed(2), +x.toFixed(2), +y.toFixed(2)]);
+              o.crowd = Math.max(o.crowd, [...s.all].filter((p) => p !== k && p.g.position.y > -50).length);
+            }
+            __app.sound.play = play; for (let i = 0; i < 8; i++) s.step(1 / 60); return { ...o, out: o.out.slice(0, 2), stops: heard.filter((x) => x === 'stop').length, turn: k.turn, over: !s.film };
+          }, [id, side]);
+          if (r.who !== (side === 'w' ? 'b' : 'w') + as[id] || r.out.length || r.crowd || r.card < 60 || r.stops !== 4 || r.turn || !r.over) bad.push(`${id} ${side}: ${JSON.stringify(r)}`);
+        }
+        h.ok(!bad.length, `${w}×${H}: у каждого героя своя фигура, лицо в кадре, за головой никого, четыре стука ` + bad.slice(0, 3).join('; ')); await h.same('статуи на местах');
+      }
+    }],
     ['Начало партии: кому и когда', { moves: ['e2e4', 'e7e5'], mode: 'bot', bot: 'fitil', set: { kino: 'hits', spin: 'off' } }, async (h) => {
       await h.p.evaluate(() => { __app.stage.still = false; __app.engine.start = async () => {}; __app.engine.think = () => new Promise((r) => { if (true) r({ best: 'e2e4', lines: [{ uci: 'e2e4', cp: 0, pv: ['e2e4'] }] }); }); });
       // с кем и за кого — что показали: полный показ, вспышка факелов или ничего; сколько длилось, ждёт ли обновление, не сходил ли соперник раньше времени
@@ -310,7 +329,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       r = await run('ineya', 'b'); h.ok(r.full && !r.early && /^Инея/.test(r.card) && !r.call, 'другая соперница, играем чёрными: показ целиком, хода до конца нет'); h.ok(r.who === 'wq' && (r.heard.match(/stop/g) || []).length >= 4, 'у героини в кадре королева, ряды стучат так же'); h.ok(await h.until('__app.game.moves.length === 1 && __app.idle'), 'после показа соперница сходила');
       r = await run('fitil', 'w', 'friend'); h.ok(!r.full && r.flare, 'вдвоём — только вспышка'); await h.move('e2', 'e4'); h.ok(await h.moves() === 'e2e4', 'и ход — сразу, пока зал ещё вспыхивает'); await h.pump();
       await h.p.evaluate(() => { const S = __app.shelves, p = S.past(S.on); S.set(S.on, 'past', { v: 1, o: { ustroistvo1: { skrip: [1, 0, 0] } }, p: [...p.p, { i: 'proverka1', b: 1, e: 2, m: 'bot', f: 'garda', q: 1600, k: 20, c: 'w', r: 'w', y: 'mate', h: '', a: 20 }] }); });
-      r = await run('garda'); h.ok(!r.full, 'Гарду знаем по законченной партии'); r = await run('skrip'); h.ok(!r.full, 'Скрипа — по прежнему счёту'); await h.pump(); r = await run('soroka'); h.ok(r.full && r.who === 'bq', 'Сороку видим впервые, и она королева');
+      r = await run('garda'); h.ok(!r.full, 'Гарду знаем по законченной партии'); r = await run('skrip'); h.ok(!r.full, 'Скрипа — по прежнему счёту'); await h.pump(); r = await run('soroka'); h.ok(r.full, 'Сороку видим впервые');
       for (const [w, H] of [[320, 640], [667, 375], [744, 1133]]) { await h.p.setViewportSize({ width: w, height: H }); const o = await h.p.evaluate(() => { const e = document.querySelector('#meet'), bad = []; e.children[0].textContent = 'Королева-мать'; e.children[1].textContent = 'хранительница башни, сила 2000'; for (const [id, k] of Object.entries(__app.words)) for (const t of [...k.start, ...k.again]) { e.children[2].textContent = `«${t}»`; const R = [...e.children].map((x) => x.getBoundingClientRect()); if (R[0].top < innerHeight * .5 || R[2].bottom > innerHeight - 8 || R.some((q) => q.left < 8 || q.right > innerWidth - 8 || q.width > innerWidth)) bad.push(id + ': ' + t); } return bad; }); h.ok(!o.length, `${w}×${H}: имя и любые первые слова помещаются под лицом ` + o.slice(0, 3).join('; ')); } await h.p.setViewportSize({ width: 393, height: 852 });
       await h.p.evaluate(() => { __app.set.kino = __app.stage.kino = 'all'; }); r = await run('soroka'); h.ok(r.full, '«Кино: всегда» — каждый раз'); const tri = await draw('moh'); h.ok(tri > 100 && tri <= 520, `не больше 520 тысяч треугольников вместе с тенями: ${tri}`);
       for (const [name, on, off] of [['«Кино: нет»', "__app.set.kino = __app.stage.kino = 'off'", "__app.set.kino = __app.stage.kino = 'all'"], ['экономный режим', "__app.set.eco = 'on'; __app.stage.eco = true", "__app.set.eco = 'off'; __app.stage.eco = false"], ['«Уменьшение движения»', '__app.stage.still = true', '__app.stage.still = false']]) { await h.pump(); await h.p.evaluate(on); r = await run('alembik'); h.ok(!r.full && !r.flare && !/kindle/.test(r.heard), name + ' — сразу доска'); await h.pump(); await h.p.evaluate(off); }
