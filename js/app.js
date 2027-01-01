@@ -384,9 +384,9 @@ function newGame(mode, id, side, rate = 0) {
 // Законченная партия: i — номер, b и e — начало и конец, m — с кем, f — соперник, q — его сила (рейтинг), k — сколько сделано ходов обеими сторонами, u: 1 — ход отменяли, a — версия приложения,
 // d: 2 — с другом на двух экранах (m при этом friend, имени в записи нет), c — сторона человека, r — кто победил ('' — ничья), y — почему закончилась (key в result), h — ходы. Начальная позиция обычная; будет другая — поле z.
 // До версии 23 вместо q, k и u было l — сила прежних соперников [глубина, разброс, доля зевков, мс на ход]; такие партии в рейтинг не идут
-function rec(r) {
-  const o = { i: game.id, b: game.b, e: Date.now(), m: duo() ? 'friend' : game.mode, f: game.bot, c: game.me, r: r.win || '', y: r.key, h: game.moves.join(' '), a: +document.querySelector('meta[name="app-version"]').content };
-  o.k = game.moves.length; if (game.mode === 'bot') { o.q = game.rate; if (game.u || game.s) o.u = 1; if (game.s) o.s = game.s; } if (duo()) o.d = 2; return o; // u и для подсказки: версия 23 знает только его
+function rec(r, g = game) {
+  const o = { i: g.id, b: g.b, e: Date.now(), m: g.mode === 'two' ? 'friend' : g.mode, f: g.bot, c: g.me, r: r.win || '', y: r.key, h: g.moves.join(' '), a: +document.querySelector('meta[name="app-version"]').content };
+  o.k = g.moves.length; if (g.mode === 'bot') { o.q = g.rate; if (g.u || g.s) o.u = 1; if (g.s) o.s = g.s; } if (g.mode === 'two') o.d = 2; return o; // u и для подсказки: версия 23 знает только его
 }
 function count() { if (over() && !game.counted && (!duo() || pair.sealed(game.no))) { shelves.record(shelves.on, rec(result())); game.counted = true; if (duo()) cloud.touch(); } } // сразу, до показа: закроют игру посреди него — победа не пропадёт
 // Чем закончить показ (curtain в js/stage.js): full — победа целиком, первая над этим героем или с новым лучшим рейтингом; brief — обычная; grim — поражение; '' — без финала. Вдвоём салютуют победителю, проигравших нет
@@ -433,7 +433,7 @@ function agree() { reset(); if (stage) stage.setPosition(boardMap(), true); game
 $('#hint').onclick = () => { $('#dlgMenu').close(); hint(); }; $('#draw').onclick = () => { $('#dlgMenu').close(); offer(); }; $('#agree').onclick = () => { $('#dlgDraw').close(); if (!over()) agree(); };
 
 function rateLine() { // что стало с рейтингом после этой партии
-  if (duo()) { const s = pair.score(pair.pal), r = result(), k = game.counted ? 0 : 1, my = r.win === null ? .5 : r.win === game.me ? 1 : 0, n = (x) => String(x).replace('.5', '½').replace(/^0½/, '½'); return `Счёт <b>${n(s[0] + k * my)} : ${n(s[1] + k * (1 - my))}</b>`; } // k — итог ещё идёт к другу, но уже ясен
+  if (duo()) { const r = result(); return `Счёт <b>${pair.total(pair.pal, game.counted ? undefined : r.win === null ? .5 : r.win === game.me ? 1 : 0)}</b>`; } // итог ещё идёт к другу, но уже ясен
   if (game.mode === 'friend') return ''; const R = rating(shelves.past(shelves.on)), w = R.by[game.id];
   const sofar = R.sure ? '' : ` Засчитано партий: ${R.n} из ${CALIB}.`;
   if (!w) return (game.s ? 'Была подсказка, поэтому рейтинг не меняется.' : game.u ? 'Ход отменяли, поэтому рейтинг не меняется.' : 'В рейтинг эта партия не идёт.') + sofar; const at = Object.keys(R.by).indexOf(game.id) + 1, d = w[1] - w[0];
@@ -443,7 +443,7 @@ function showEnd() { if ($('#dlgEnd').open) return;
   const r = result(), quick = chess.isCheckmate() && game.moves.length <= 40, last = game.mode === 'bot' ? line(r.win === null ? 'draw' : r.win === game.me ? (quick ? 'stung' : 'end') : quick ? 'swift' : 'win', true) : ''; $('#hEnd').textContent = won(r);
   const say_ = game.mode === 'bot' ? ` ${bot().name}: «${last}»` : '';
   const was = shelves.past(shelves.on).p.find((x) => x.i === game.id), kept = was && was.r !== (r.win || '') ? ' В счёте остался прежний итог этой партии.' : ''; // закончилась, отменили и доиграли иначе
-  $('#endFirst').textContent = game.mode === 'bot' && r.win === game.me && (scoreOf(shelves.past(shelves.on))[game.bot] || [])[0] === 1 ? `Первая победа над ${bot().above}` : '';
+  $('#dlgEnd .p-msg').textContent = ''; $('#endFirst').textContent = duo() && pair.next ? `${pair.name} зовёт играть` : game.mode === 'bot' && r.win === game.me && (scoreOf(shelves.past(shelves.on))[game.bot] || [])[0] === 1 ? `Первая победа над ${bot().above}` : '';
   $('#endWhy').textContent = r.why; $('#endSay').textContent = say_ + kept; $('#endRate').innerHTML = rateLine(); $('#toReview').classList.toggle('hid', game.moves.length < 10); $('#call').classList.remove('on'); open_('#dlgEnd'); came = performance.now(); endGen = gen; tally(); layout();
 }
 // Рейтинг досчитывается на глазах, не дольше 0,8 с. Кнопки работают сразу
@@ -464,7 +464,7 @@ addEventListener('click', (e) => { if (e.detail && press.t < opened && performan
 const open_ = (id) => { const d = $(id); if (!d.open) { const now = performance.now(); opened = now + (press.board && (!press.up || now - press.up < 400) ? 350 : 0); d.showModal(); } };
 document.querySelectorAll('dialog').forEach((d) => {
   d.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => d.close()));
-  d.addEventListener('click', (e) => { if (e.target === d && press.out && !(d.id === 'dlgEnd' && performance.now() - came < 800)) { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } });
+  d.addEventListener('click', (e) => { if (e.target === d && press.out && !d.hasAttribute('data-firm') /* на вопрос друга отвечают кнопкой */ && !(d.id === 'dlgEnd' && performance.now() - came < 800)) { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } });
 });
 const seg = (box, v, cb) => { box.querySelectorAll('button').forEach((b) => { b.setAttribute('aria-pressed', String(b.dataset.v === v)); if (cb) b.onclick = () => { seg(box, b.dataset.v); cb(b.dataset.v); }; }); };
 
@@ -489,12 +489,18 @@ function openNew() {
   $('#foes').onclick = (e) => { const b = e.target.closest('button'); if (b) choose(botById(b.dataset.id).rate, b.dataset.id, false); };
   $('#rate').oninput = () => choose(okRate(+$('#rate').value), '', false); $('#fit').onclick = () => choose(near, '', true);
   $('#fitBox p').innerHTML = R.sure ? `Ваша сила — примерно <b>${R.r}</b>.` : R.n ? `Определяем вашу силу: сыграно ${R.n} из ${CALIB}.` : 'Сила примерная. За пять партий игра узнает и вашу.'; $('#fit').classList.toggle('hid', !R.n);
-  const n = game.moves.length; $('#oldNote').textContent = n > 1 && !over() ? `Не закончена ${game.mode === 'friend' ? 'партия вдвоём' : `партия, соперник — ${bot().name}`}, ход ${(n >> 1) + 1}. Новая её заменит.` : '';
-  $('#pairBox').textContent = 'По очереди на одном устройстве.' + (set.spin === 'on' ? ' Доска поворачивается к тому, чей ход.' : ' Доска не поворачивается: это меняется в настройках.');
-  const mode = (v) => { pick.mode = v; $('#botBox').classList.toggle('hid', v === 'friend'); $('#pairBox').classList.toggle('hid', v !== 'friend'); if (v !== 'friend') drawFoe(score); };
+  // Партия, которую сменит новая. С другом на двух экранах она ни при чём: та живёт отдельно, и если сейчас на доске она, к этой можно вернуться одним касанием
+  const w = duo() ? shelves.game(shelves.on) : { game, chess }, n = w ? w.game.moves.length : 0, live = n > (duo() ? 0 : 1) && !w.game.over && !w.chess.isGameOver(), pal = live && w.game.mode === 'friend', who = live ? botById(w.game.bot).name : '', turn = `ход ${(n >> 1) + 1}`;
+  $('#goOn').classList.toggle('hid', !live || !duo()); $('#goOn').textContent = `Продолжить: ${pal ? 'вдвоём' : who}, ${turn}`; if (duo()) pick.mode = 'friend';
+  const mode = (v) => {
+    const f = v === 'friend'; pick.mode = v; $('#botBox').classList.toggle('hid', f); $('#pairBox').classList.toggle('hid', !f); $('#start').classList.toggle('hid', f); if (f) pair.card(true); else drawFoe(score);
+    $('#oldNote').textContent = live && !duo() ? `Не закончена ${pal ? 'партия вдвоём' : `партия, соперник — ${who}`}, ${turn}. Новая${f ? ' на одном экране' : ''} её заменит.` : '';
+  };
   seg($('#mode'), pick.mode, mode); seg($('#side'), pick.side, (v) => { pick.side = v; }); open_('#dlgNew'); mode(pick.mode); $('#dlgNew').scrollTop = 0;
 }
 let began = false; $('#dlgNew').addEventListener('close', () => { if (!began && !duo() && !game.moves.length && !game.over) newGame(pick.mode, pick.bot, pick.side, pick.rate); began = false; }); // закрыли крестиком, а партии ещё нет — за доской тот, кого видели в окне
+$('#goOn').onclick = () => { shutNew(); toFoe(); };
+const shutNew = () => { if ($('#dlgNew').open) { began = true; $('#dlgNew').close(); } };
 $('#start').onclick = () => { began = true; sound.unlock(); $('#dlgNew').close(); store.set('pick', pick); newGame(pick.mode, pick.bot, pick.side, pick.rate); };
 $('#menu').onclick = () => {
   $('#rateNote').classList.toggle('hid', !rated()); $('#hint').classList.toggle('hid', duo());
@@ -580,10 +586,19 @@ cloud.row();
 
 // ---------- партия с другом на двух экранах ----------
 // Доска не верит отдельным новостям, а догоняет связь (pair.live): сравнивает свои ходы с её ходами. Занята показом, заставкой или просмотром — догонит, когда освободится
-const pair = new Pair(shelves, { follow: () => follow(), draw: () => { if (duo()) render(); }, sit: (f) => sitWith(f), gone: () => toFoe(), toast });
+const pair = new Pair(shelves, { follow: () => follow(), draw: () => { if (duo()) render(); }, sit: (f) => sitWith(f), gone: () => toFoe(), toast,
+  past: (f, p) => { // итог партии, которую закончил я: сервер показывает уже следующую
+    const d = pair.gid(f, p.no), r = p.why === 'mate' || p.why === 'resign' ? { win: p.over, key: p.why } : { win: null, key: p.why === 'agree' ? 'agree' : (drawn(after(p.moves)) || { key: 'draw' }).key };
+    shelves.record(shelves.on, rec(r, { ...blank(), mode: 'two', id: d, b: f.saw.b, me: f.saw.me, moves: p.moves })); cloud.touch(); if (!duo() || game.id !== d) return;
+    if (!over()) { reset(); chess = after(p.moves); game.moves = [...p.moves]; game.over = pair.end(p); if (stage) place(); } game.counted = true; save();
+  },
+  open: open_, free: () => free() && !document.hidden && !document.querySelector('dialog[open]'), ready: () => !splash && !figs.done && [...document.querySelectorAll('dialog[open]')].every((d) => ['dlgEnd', 'dlgNew', 'dlgPair'].includes(d.id)),
+  spin: () => set.spin === 'on', hide: () => shutNew(), fresh: () => { pick.mode = 'friend'; openNew(); },
+  one: () => { sound.unlock(); shutNew(); store.set('pick', pick); newGame('friend', pick.bot, 'w'); }, left: () => { if (!duo() && !game.id && !game.moves.length) openNew(); } }); // left — позвать передумали, а партии ещё нет
+const invited = () => { if (pair.next && $('#dlgEnd').open) { $('#endFirst').textContent = `${pair.name} зовёт играть`; layout(); } };
 function follow() {
   if (!duo() || splash || playing) return; if (figs.done) { figs.shut.then(follow); return; }
-  const t = pair.live; if (!t) { render(); return; }
+  const t = pair.live; if (!t) { invited(); render(); pair.knock(); return; } // друг уже начал следующую
   const to = t.moves; let c = 0; while (c < game.moves.length && game.moves[c] === to[c]) c++;
   if (c < game.moves.length || to.length > c + 1) { // ход вернули — или пришло сразу несколько: показываем только последний
     const back = c < game.moves.length; reset(); if (back && $('#dlgEnd').open) $('#dlgEnd').close();
@@ -591,7 +606,7 @@ function follow() {
   }
   if (to.length > game.moves.length) { go(to.at(-1)); return; }
   const end = t.g.over ? pair.end(t.g) : null; if (end && !game.over) { reset(); if (stage) stage.setPosition(boardMap(), true); game.over = end; count(); save(); finish(); return; } // сдались или согласились на ничью
-  if (over() && !game.counted) { count(); save(); } render();
+  if (over() && !game.counted) { count(); save(); } render(); pair.knock();
 }
 function sitWith(f) { // партия с другом — на доску: новая или начатая
   for (const d of document.querySelectorAll('dialog[open]')) d.close(); reset(); bored = 0; pair.sit(f); load(); let rest = 0;
@@ -730,7 +745,7 @@ async function begin() {
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     $('#splash').classList.add('go'); setTimeout(() => $('#splash').remove(), 800);
   }
-  splash = false; settleBoard(); render(); if (figs.wait) { openFigs(figs.wait); figs.wait = null; } if (revWait) { reopen(revWait); revWait = null; } follow();
+  splash = false; settleBoard(); render(); if (figs.wait) { openFigs(figs.wait); figs.wait = null; } if (revWait) { reopen(revWait); revWait = null; } follow(); pair.knock();
   if (first && !game.moves.length) { // первый запуск: предложить партию, но не поверх того, что человек успел открыть сам
     for (;;) { await figs.shut; const d = document.querySelector('dialog[open]'); if (!d) break; await new Promise((r) => d.addEventListener('close', r, { once: true })); }
     if (!asked && !game.moves.length) openNew();
