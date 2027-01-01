@@ -462,7 +462,7 @@ export class Stage {
     const dir = b.clone().sub(a).setY(0), len = dir.length(); dir.normalize();
     // на проходе бьёт вбок, с новой клетки; stand — откуда ударит, конь — над чем окажется, когда рубит
     const ep = victim && m.capture !== m.to, hitDir = ep ? at(m.capture).sub(b).normalize() : dir, stand = !victim || ep ? b : b.clone().addScaledVector(dir, hop ? -STAND : -Math.min(p.K.radius + victim.K.radius + .03, len));
-    if (victim) this.pace.battle(true); if (victim && this.heavy) this.heft.ready(victim.K); // швы для трещины считаем заранее, пока никто не движется
+    if (victim && !this.hushed) this.pace.battle(true); if (victim && this.heavy) this.heft.ready(victim.K); // швы для трещины считаем заранее, пока никто не движется
     let film = victim ? this.shootHit(p, victim, a, b, stand, m.check) : air ? null : this.shoot(this.quietly(p, a, b, m.promo ? null : m.check)); // превращение снимает себя само
     let fresh = false; const live = film && film.wakes, R = this.rate; // в кино статуя просыпается, пока камера подлетает
     const brisk = !!film && !!victim && (film.short || film.brisk), quick = !!film && !film.short && brisk; // brisk — без пустых мест: так идут все взятия, кроме «Всегда»
@@ -1240,6 +1240,8 @@ export class Stage {
   }
 
   // Картинка: auto — ступень по силам устройства (js/pace.js), full — всегда полная, lite — экономный режим: 30 кадров, меньше греется
+  // Смотрят законченную партию: боёв не будет, а рядом считает движок. Готовить нечего, и о силах устройства по таким кадрам не судим. Закрыли — подготовка идёт дальше с того же места
+  hush(on) { this.hushed = on; if (on) this.pace.battle(false); else this.prep.go(); }
   setPic(mode) { this.pic = mode; this.eco = mode === 'lite'; this.pace.set(mode); this.rung(); this.resize(); }
   rung(n = this.eco ? 0 : this.pace.rung) { const r = RUNGS[n]; this.scale = r.scale; this.lean = !!r.lean; this.shadowSize(); if (this.w) this.density(); }
 
@@ -1416,10 +1418,10 @@ export class Stage {
     if (moving && !this.stirred && this.pace.turn()) this.rung(); this.stirred = moving; // ступень — между ходами, в миг, когда картинка и так меняет чёткость; в кино — на склейке (draw)
     if (this.sharp && (moving || !busy)) { this.sharp = false; this.frames = []; this.density(); }
     this.last = now; if (this.pace.fight && !this.film && !this.debris.size && !this.anims.size) this.pace.battle(false);
-    if (moving && known && !this.sharp) { if (!this.show) this.pace.frame(raw_); else if (!this.eco) this.tune(raw_); }
+    if (moving && known && !this.sharp) { if (this.show) { if (!this.eco) this.tune(raw_); } else if (!this.hushed) this.pace.frame(raw_); }
     if (this.debris.size && known) this.strain(raw_);
     const t0 = performance.now(); this.step(Math.min(raw_, 50) / 1000);
-    if (this.pace.ask && moving && !this.show) { const cpu = performance.now() - t0; this.sync(); this.pace.weigh(cpu, performance.now() - t0); }
+    if (this.pace.ask && moving && !this.show && !this.hushed) { const cpu = performance.now() - t0; this.sync(); this.pace.weigh(cpu, performance.now() - t0); }
   }
 
   // Просмотр фигуры: не успеваем — мельче точки, но не медленнее движение. На доске за этим следит js/pace.js

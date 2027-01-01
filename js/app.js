@@ -624,7 +624,7 @@ async function openReview(o, at, from = '') {
   if (!stage || figs.done || !o) return; back = from; figs.shut = new Promise((r) => { figs.done = r; });
   while (playing) { stage.hurry = true; await new Promise((r) => setTimeout(r, 30)); } await stage.calm(); choose(null);
   if (!rev) rev = new Review({ stage, sound, engine: () => new Engine(), notes, san: ruSan, still: calm, drawn, shut: shutReview, more });
-  const v = stage.view(), top = stage.isTop; rev.open(o, at); if (reviewing()) { seen = v; stage.look({ top, az: o.mode === 'friend' || o.me === 'w' ? 0 : Math.PI, zoom: 1, sec: 0 }); layout(); stage.touch(); } // доска целиком и ровно, даже если в партии вид приближен: ошибка бывает и у края
+  const v = stage.view(), top = stage.isTop; stage.hush(true); rev.open(o, at); if (reviewing()) { seen = v; stage.look({ top, az: o.mode === 'friend' || o.me === 'w' ? 0 : Math.PI, zoom: 1, sec: 0 }); layout(); stage.touch(); } // доска целиком и ровно, даже если в партии вид приближен: ошибка бывает и у края
 }
 // Вторая кнопка просмотра, одним касанием: партия на доске не кончена — к ней, кончена — сразу новая, с тем же соперником
 function more(o) {
@@ -632,7 +632,7 @@ function more(o) {
   return { text: 'Сыграть ещё', go: () => { leave_(); if (over()) /* пока смотрели, из облака могла прийти другая, незаконченная: её не стираем */ newGame(o.mode, o.mode === 'friend' ? game.bot : botById(o.bot).id, pick.side === 'r' ? 'r' : other(o.me), o.rate); } };
 }
 function shutReview() {
-  stale = false; place(); stage.setView(seen); seen = null; stage.az = home_(); const r = figs.done; figs.done = null; render(); layout(); stage.touch(); r();
+  stage.hush(false); stale = false; place(); stage.setView(seen); seen = null; stage.az = home_(); const r = figs.done; figs.done = null; render(); layout(); stage.touch(); r();
   if (back === 'games') openGames(); else if (back === 'end' && over()) showEnd(); back = '';
 }
 $('#openGames').onclick = () => { leave(); openGames(); };

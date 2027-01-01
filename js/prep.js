@@ -15,11 +15,11 @@ export class Prep {
   constructor(stage, kit) { this.s = stage; Object.assign(this, kit); this.did = new Set(); this.plan = null; this.timer = 0; this.more = false; this.log = []; this.low = new T.Group(); }
 
   // Поменялись фигуры или настройки — посмотреть, чего ещё не готовили. Звать можно когда угодно
-  go() { this.more = true; if (!this.timer) this.later(GAP); }
+  go() { this.more = true; if (!this.timer && !this.s.hushed) this.later(GAP); }
   forget() { this.did.clear(); if (this.plan) this.plan.return(); this.plan = null; this.go(); } // видеокарта всё забыла
   later(ms) { this.timer = this.s.manual ? 0 : setTimeout(() => this.tick(), ms); }
   get free() { const s = this.s; return performance.now() - (s.touched || 0) > QUIET && !s.lost && !s.show && !s.lens && !s.fingers && !s.moving && !s.anims.size && !s.heft.busy && document.visibilityState !== 'hidden'; }
-  tick() { this.timer = 0; const ms = this.free ? this.next() : WAIT; if (ms) this.later(ms); }
+  tick() { this.timer = 0; if (this.s.hushed) return; const ms = this.free ? this.next() : WAIT; if (ms) this.later(ms); }
   // Один шаг. Возвращает, сколько ждать до следующего; 0 — готово
   next() {
     if (!this.plan) { if (!this.more) return 0; this.more = false; this.plan = this.steps(); }
