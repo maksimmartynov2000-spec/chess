@@ -1116,9 +1116,11 @@ export class Stage {
   salute(film, side) {
     const all = [...this.pieces.values()].filter((p) => p.side === side), king = all.find((p) => p.kind === 'k'), c = king.g.position, mid = new V3(), host = all.filter((p) => (p.g.position.z - c.z) * (side === 'w' ? -1 : 1) < 3.2); // кто ушёл далеко вперёд, тот стоит под самой камерой: его не снимаем
     for (const p of host) mid.addScaledVector(p.g.position, 1 / host.length); mid.lerp(c, .5);
-    film.host(host, mid, side === 'w' ? Math.PI : 0); this.emit('hail', king, 1); this.emit('kindle', king, 1); this.darken(0, .4); this.rare = 1; // rare — тени через три кадра: строй стоит, двигаются только обломки за кадром, а фигур в кадре много
+    const B = king.K.bend, raise = (s, late) => { const e = ease(clamp((s - late) / .5, 0, 1)); return [e, e + .10 * Math.sin(Math.PI * clamp((s - late - .36) / .4, 0, 1))]; }; // насколько поднято оружие: торс и кисть, рука — с лёгким перелётом
+    const sword = (s) => { const [e, up] = raise(s, .10), v = B.J.map(() => 0); for (const n in HAIL.k) if (B.id[n] !== undefined) v[B.id[n]] = HAIL.k[n] * (n[0] === 'a' ? up : e); return B.tips.map(({ at: q }) => king.g.localToWorld(bent(B, q.clone(), v, B.tipw))); };
+    king.g.updateMatrixWorld(); film.host(host, mid, side === 'w' ? Math.PI : 0, sword, this.hall.flames.map((m) => m.position)); this.emit('hail', king, 1); this.emit('kindle', king, 1); this.darken(0, .4); this.rare = 1; // rare — тени через три кадра: строй стоит, двигаются только обломки за кадром, а фигур в кадре много
     return this.ranks(host, 1.5, (p, t, u) => {
-      const s = t * 1.5, g = p.g.position, late = .10 + .045 * Math.hypot(g.x - c.x, g.z - c.z), k = clamp((s - late) / .5, 0, 1), e = ease(k), up = e + .10 * Math.sin(Math.PI * clamp((s - late - .36) / .4, 0, 1)), H = HAIL[p.kind], id = p.K.bend.id, r = p.rest;
+      const s = t * 1.5, g = p.g.position, late = .10 + .045 * Math.hypot(g.x - c.x, g.z - c.z), [e, up] = raise(s, late), H = HAIL[p.kind], id = p.K.bend.id, r = p.rest;
       if (p === king) this.blaze(ease(clamp(s / .6, 0, 1))); for (const n in H) if (id[n] !== undefined) u.uAng.value[id[n]] = (r ? r.v[id[n]] * (1 - e) : 0) + H[n] * (n[0] === 'a' ? up : e); u.uEyes.value = ease(clamp(s / .25, 0, 1)); u.uGlow.value = .16 * Math.sin(Math.PI * clamp((s - late) / .9, 0, 1));
     });
   }

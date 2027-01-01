@@ -26,6 +26,7 @@ function skull(K) {
   for (let i = 0; i < n; i++) { const Y = P.getY(i); if (Y < lo) continue; const r = Math.hypot(P.getX(i) - x, P.getZ(i) - z); if (r < cap) { w = Math.max(w, r); if (r < .12) hi = Math.max(hi, Y); } }
   return (K.skull = { x, z, lo, hi, w });
 }
+const CANDLE = .075; // салют: просвет между мечом короля и пламенем факела, доля короткой стороны экрана — 30 точек на iPhone
 const CUT = 1.6; // дальше такого поворота (около 90°) камера не летит, а меняет кадр через короткое затемнение
 
 export class Film {
@@ -183,11 +184,35 @@ export class Film {
     this.back(); this.solo = this.cut = true; this.quiet = false; this.near = this.close = 0; this.p = this.v = p; this.stage.unveil(p); this.shot = { ...this.shot, az: best.az, turn: 0 };
     this.look = { az: best.az, turn: -.1 * Math.sign(best.e), size, tgt: at.clone(), t: 0, fov, pol, sec, gone: best.gone, wake: true }; if (this.k === 1) this.veil(9); return true;
   }
-  // Строй победителей: камера напротив, низко, за ними зал. list — фигуры, mid — середина строя, az — с какой стороны их лица. Чужие, что встали между ними и камерой, на это время исчезают
-  host(list, mid, az) {
-    if (!this.goal) return; const c = Math.cos(az), s = Math.sin(az), tall = this.tall, fov = lerp(34, 46, tall), wide = Math.max(...list.map((p) => Math.abs((p.g.position.x - mid.x) * c - (p.g.position.z - mid.z) * s))) + .6, size = clamp(wide / this.asp, lerp(1.6, 2.1, tall), lerp(2.1, 3.9, tall)), e = mid.x * c - mid.z * s > 0 ? -.3 : .3;
+  // Строй победителей: камера напротив, низко, за ними зал. list — фигуры, mid — середина строя, az — с какой стороны их лица. Чужие, что встали между ними и камерой, на это время исчезают.
+  // sword(секунда) — точки меча короля, пока он поднимается, fires — языки факелов. Меч под самым пламенем похож на свечу, поэтому из близких ракурсов берём тот, где они порознь (CANDLE). Король ушёл далеко от своих — кадр сдвигается к нему: он и меч видны целиком
+  host(list, mid, az, sword = () => [], fires = []) {
+    if (!this.goal) return; const c = Math.cos(az), s = Math.sin(az), tall = this.tall, fov = lerp(34, 46, tall), wide = Math.max(...list.map((p) => Math.abs((p.g.position.x - mid.x) * c - (p.g.position.z - mid.z) * s))) + .6, size = clamp(wide / this.asp, lerp(1.6, 2.1, tall), lerp(2.1, 3.9, tall)), e = mid.x * c - mid.z * s > 0 ? -.3 : .3, sec = 1.5;
+    let L = null, best = 1e9; for (const pol of [1.36, 1.41, 1.30]) for (let i = 0; i < 41; i++) {
+      const x = e + (i & 1 ? 1 : -1) * Math.ceil(i / 2) * .04, far = Math.abs(x - e) + 4 * Math.abs(pol - 1.36); if (far >= best) continue;
+      const o = { az: az + x, turn: -x * .5, pol, fov, size, tgt: mid.clone().setY(size * lerp(.56, .42, tall)), sec }; this.whole(o, sword(.9)); const cost = far + 30 * Math.max(0, CANDLE * 1.5 - this.apart(o, sword, fires)); if (cost < best) { best = cost; L = o; }
+    }
     const only = new Set([...this.stage.all].filter((q) => !list.includes(q) && (q.g.position.x - mid.x) * s + (q.g.position.z - mid.z) * c > -1)); this.back(); this.solo = this.cut = true; this.quiet = false; this.near = this.close = 0;
-    this.look = { az: az + e, turn: -e * .5, size, tgt: mid.clone().setY(size * lerp(.56, .42, tall)), t: 0, fov, pol: 1.36, sec: 1.5, only, gone: new Set(), wake: true }; this.veil(9);
+    this.look = { ...L, t: 0, only, gone: new Set(), wake: true }; this.veil(9);
+  }
+  // Где точка окажется на экране в доле w кадра: вправо и вверх от середины, единица — полвысоты экрана, и сколько таких единиц в клетке. move — сдвинуть взгляд на столько же
+  sight({ az, turn, pol, fov, size, tgt }, w) {
+    const a = az + turn * w, tan = Math.tan(fov * Math.PI / 360), f = ray(pol, a, new V3()), r = new V3(Math.cos(a), 0, -Math.sin(a)), u = new V3().crossVectors(r, f), eye = tgt.clone().addScaledVector(f, -size * lerp(1.06, .94, w) / tan), q = new V3();
+    return { see: (p) => { q.copy(p).sub(eye); const z = q.dot(f) * tan; return [q.dot(r) / z, q.dot(u) / z, 1 / z]; }, move: (x, y) => { tgt.addScaledVector(r, x).y += y; } };
+  }
+  // Меч целиком в кадре: сдвинуть взгляд вбок и вверх, а если король у самой камеры — отойти
+  whole(o, sword) {
+    const X = this.asp * .8, Y = .9; for (let n = 0; n < 6; n++) {
+      let dx = 0, dy = 0; for (const w of [.3, 1]) { const { see } = this.sight(o, w); for (const p of sword) { const [x, y, z] = see(p); if (Math.abs(x) - X > Math.abs(dx) * z) dx = (x - Math.sign(x) * X) / z; if (y - Y > dy * z) dy = (y - Y) / z; } }
+      if (!dx && !dy) return; this.sight(o, .6).move(dx * 1.05, Math.min(dy, .25)); if (dy > .25) o.size *= 1.08; }
+  }
+  // Самый тесный за весь кадр просвет на экране между мечом и пламенем, в долях короткой стороны экрана. Пламя прямо над остриём считается втрое ближе, чем сбоку
+  apart(o, sword, fires) {
+    let gap = 9; for (const w of [.23, .29, .36, .5, .65, .8, 1]) { // меч поднимается, пока гаснет прежняя картинка: кадр отстаёт от него на .17 с
+      const { see } = this.sight(o, w), S = sword(w * o.sec + .17).map(see);
+      for (const p of fires) { const [x, y, n] = see(p); if (n < 0 || Math.abs(x) > this.asp + .3 * n || y - .2 * n > 1) continue; for (const [X, Y] of S) gap = Math.min(gap, Math.hypot(Math.max(0, Math.abs(x - X) - .3 * n), .35 * Math.max(0, y - .2 * n - Y, Y - y - 1.5 * n))); } // язык: .3 в стороны, от −.2 до 1,5 вверх
+    }
+    return gap * .5 / Math.min(1, this.asp);
   }
   // Тот же кадр плавно переезжает: новая середина и размер
   move(tgt, size, sec) { const L = this.look; if (L) L.to = { tgt, size, sec, t: L.t, from: L.tgt.clone(), was: L.size }; }
