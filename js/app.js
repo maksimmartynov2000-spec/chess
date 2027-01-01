@@ -620,8 +620,8 @@ async function openReview(o, at, from = '') {
 }
 // Вторая кнопка просмотра, одним касанием: партия на доске не кончена — к ней, кончена — сразу новая, с тем же соперником
 function more(o) {
-  if (!over()) return { text: 'К игре', go: () => { back = ''; rev.close(); } };
-  return { text: 'Сыграть ещё', go: () => { back = ''; sound.unlock(); rev.close(); newGame(o.mode, o.mode === 'friend' ? game.bot : botById(o.bot).id, pick.side === 'r' ? 'r' : other(o.me), o.rate); } };
+  const leave_ = () => { back = ''; sound.unlock(); rev.close(); }; if (!over()) return { text: 'К игре', go: leave_ };
+  return { text: 'Сыграть ещё', go: () => { leave_(); if (over()) /* пока смотрели, из облака могла прийти другая, незаконченная: её не стираем */ newGame(o.mode, o.mode === 'friend' ? game.bot : botById(o.bot).id, pick.side === 'r' ? 'r' : other(o.me), o.rate); } };
 }
 function shutReview() {
   stale = false; place(); stage.setView(seen); seen = null; stage.az = home_(); const r = figs.done; figs.done = null; render(); layout(); stage.touch(); r();
