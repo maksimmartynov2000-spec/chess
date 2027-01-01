@@ -105,7 +105,7 @@ function render() {
   const h = chess.history({ verbose: true }); let s = '';
   for (let i = 0; i < h.length; i += 2) s += `<span>${i / 2 + 1}.&nbsp;<b${i === h.length - 1 ? ' class="now"' : ''}>${ruSan(h[i])}</b>${h[i + 1] ? ` <b${i + 1 === h.length - 1 ? ' class="now"' : ''}>${ruSan(h[i + 1])}</b>` : ''}</span> `;
   $('#moves').innerHTML = s.trim();
-  const n = h.length - 1 >> 1; $('#myInfo').textContent = two && !end && pair.off ? 'Ждём интернет' : two && !end && pair.quiet ? 'Ответа пока нет' : h.length ? `${n + 1}. ` + h.slice(n * 2).map(ruSan).join(' ') : friend ? 'Партия вдвоём' : `Вы играете за ${me === 'w' ? 'белых' : 'чёрных'}`;
+  const n = h.length - 1 >> 1; $('#myInfo').textContent = two && !end && pair.off ? 'Ждём интернет' : two && !end && pair.held ? 'Ход уйдёт чуть позже' : two && !end && pair.quiet ? 'Ответа пока нет' : h.length ? `${n + 1}. ` + h.slice(n * 2).map(ruSan).join(' ') : friend ? 'Партия вдвоём' : `Вы играете за ${me === 'w' ? 'белых' : 'чёрных'}`;
   $('#undo').disabled = !canUndo(); document.body.classList.toggle('end', !!end && !playing); document.body.classList.toggle('fin', ending.g === gen); /* окно итога вот-вот откроется: кнопка под ним не мелькает */ if (end) { $('#anew span').textContent = won(result()); $('#anew b').textContent = $('#again').textContent = again(); } $('#again').disabled = $('#anew').disabled = two && !!pair.going; // нажали, а начинает друг: кнопка спокойная
   if (stage) { viewName(stage.isHome); layout(); }
   M.sayTop(); marks(); // ряд взятых мог перейти на строку ниже — реплика под ним
@@ -750,7 +750,7 @@ async function begin() {
   splash = false; settleBoard(); render(); if (figs.wait) { openFigs(figs.wait); figs.wait = null; } if (revWait) { reopen(revWait); revWait = null; } follow(); pair.knock();
   if (first && !game.moves.length) { // первый запуск: предложить партию, но не поверх того, что человек успел открыть сам
     for (;;) { await figs.shut; const d = document.querySelector('dialog[open]'); if (!d) break; await new Promise((r) => d.addEventListener('close', r, { once: true })); }
-    if (!asked && !game.moves.length) openNew();
+    if (!asked && !duo() && !game.moves.length) openNew();
   } else if (!over()) { if (cloud.now.on()) await Promise.race([synced, new Promise((r) => setTimeout(r, 2500))]); if (free() && !over()) wakeBot(); } // соперник ответит после сверки: вдруг партию уже продолжили на другом устройстве
   which();
 }

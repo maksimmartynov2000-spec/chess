@@ -84,6 +84,7 @@ export class Pair {
 
   move(uci) { const t = this.live; if (!t || !t.move(uci)) return false; this.sent = Date.now(); setTimeout(() => this.app.draw(), SLOW + 50); return true; } // записан и уходит; показать — дело доски
   get late() { const t = this.live; return !!t && t.late && (!t.net || Date.now() - this.sent > SLOW); }
+  get held() { const t = this.live; return !!t && t.late && t.hold > 0; } // сервер просил подождать: ход уйдёт позже сам
   get off() { const t = this.live; return !!t && !t.net; }
   get quiet() { const t = this.live; return !!t && !t.late && !t.g.over && !t.mine && Date.now() - this.pal.saw.t > LONG; }
   get canBack() { const t = this.live; return !!t && !t.g.over && !t.late && !t.g.offer && t.moves.length >= (t.mine ? 2 : 1); }
@@ -99,7 +100,7 @@ export class Pair {
     if (ev.fresh && this.going === f) { this.going = null; if (this.app.ready()) { this.app.sit(f); return; } } // ждали эту партию; занят другим — скажем, когда освободится
     if (f === this.leaving) return; if (f !== this.pal && f === this.cur) { this.step(ev); return; } if (f !== this.pal) { if ($('#dlgNew').open && !$('#pairBox').classList.contains('hid')) this.card(); this.knock(); return; }
     if (!f.g) { this.app.gone(); this.app.toast('Друг закрыл эту игру.', 3600); return; }
-    if (ev.odd) this.app.toast('Ход не сошёлся, ждём ещё раз.', 3600);
+    if (ev.odd) this.app.toast('Ход не сошёлся, ждём ещё раз.', 3600); if (ev.lost && Object.keys(ev).length === 1) this.app.toast('Ход не принят. Сходите ещё раз.', 3600); // сервер отверг сам ход
     if (ev.offer === 'gone') { if (this.wish && !ev.back && !ev.add && !ev.over) this.app.toast(this.wish === 'undo' ? 'Ход остаётся.' : `${this.name} играет дальше.`, 3000); this.wish = ''; }
     this.app.follow();
   }
@@ -122,11 +123,11 @@ export class Pair {
     if (!f) { el.innerHTML = `<div class="ways">${way('one', ONE, 'На одном экране', one)}${way('two', TWO, 'На двух экранах', 'У каждого свой')}</div>`; return; }
     const g = f.g, on = !!g && !g.over, t = this.link(f), me = on ? g.you : this.side || (g ? other(g.you) : 'w'), s = this.score(f), n = s[0] + s[1];
     const wait = f.saw && g && f.saw.no === g.no && (on ? !t.mine : !t.mayStart) && Date.now() - f.saw.t > DAY, since = wait ? ` Ждём с ${new Date(f.saw.t).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}.` : '', anew = wait ? '<button type="button" class="btn sec" data-p="renew">Позвать заново</button>' : '';
-    const what = f.st !== 'friends' ? '<p class="hint">Связи больше нет. Чтобы играть снова, нужны новые цифры.</p><button type="button" class="btn" data-p="again">Позвать снова</button><button type="button" class="btn sec" data-p="enter">Ввести цифры друга</button>'
+    const what = f.st !== 'friends' ? '<p class="hint">Связи больше нет. Нужны новые цифры.</p><button type="button" class="btn" data-p="again">Позвать снова</button><button type="button" class="btn sec" data-p="enter">Ввести цифры друга</button>'
       : on ? `<p class="hint">${!f.saw || f.saw.no !== g.no ? `${this.call(f)} зовёт играть. Вы играете ${SIDES[me]}.` : `Партия идёт. ${t.mine ? 'Ваш ход.' : `Ходит ${this.call(f)}.`}${since}`}</p><button type="button" class="btn" data-p="play">${f.saw && f.saw.no === g.no ? 'Продолжить' : 'Играть'}</button>${anew}`
       : g && !t.mayStart ? `<p class="hint">Следующую партию начинает ${this.call(f)}. ${since ? since.trim() : 'Мы сразу скажем.'}</p>${anew}`
       : `<p class="hint">Вы играете</p><div class="seg" role="group" aria-label="За кого играете">${[['w', 'Белые'], ['b', 'Чёрные']].map(([c, x]) => `<button type="button" data-side="${c}" aria-pressed="${c === me}">${x}</button>`).join('')}</div><button type="button" class="btn" data-p="play">Играть</button>`;
-    el.innerHTML = `<div class="p-two"><div class="pal">${face(f, other(me))}<span><b>${this.call(f)}</b><em>${n ? `Счёт ${this.total(f)}` : 'Ещё не играли'}</em></span></div><div>${what}${MSG}<div class="p-small"><button type="button" data-p="list">Другой друг</button><button type="button" data-p="one">На одном экране</button></div></div></div>`;
+    el.innerHTML = `<div class="p-two"><div class="pal">${face(f, other(me))}<span><b>${this.call(f)}</b><em>${n ? `Счёт ${this.total(f)}` : 'Ещё не играли'}</em></span></div><div class="p-what">${what}${MSG}</div><div class="p-small"><button type="button" data-p="list">Другой друг</button><button type="button" data-p="one">На одном экране</button></div></div>`;
     el.dataset.me = me;
   }
 
@@ -139,7 +140,7 @@ export class Pair {
   async join(pin) { const f = this.cur; if (this.busy) return; this.busy = true; this.msg = 'Проверяем…'; this.draw(); const r = await this.link(f).join(pin); this.busy = false; if (f !== this.cur) return; this.msg = r.ok ? '' : why(r); if (r.ok) this.typing = false; else if ($('#pairPin')) { $('#pairPin').value = ''; this.pinned(); } this.draw(); }
   async confirm(yes) {
     const f = this.cur; if (this.busy) return; this.busy = this.host = yes; this.msg = ''; this.draw(); const r = await this.link(f).confirm(yes); if (f !== this.cur) return;
-    if (yes && f.st === 'friends') await this.play(f, 'w'); this.busy = false; if (f !== this.cur) return; if (!r.ok) this.msg = why(r); this.draw(); // позвавший — белыми, первая партия сразу
+    if (!yes && !this.met(f)) { f.name = ''; this.save(); } /* имя незнакомца следующему не достанется */ if (yes && f.st === 'friends') await this.play(f, 'w'); this.busy = false; if (f !== this.cur) return; if (!r.ok) this.msg = why(r); this.draw(); // позвавший — белыми, первая партия сразу
   }
   step(ev) { // у того, с кем знакомимся, что-то поменялось
     const f = this.cur; if (ev.st === 'wait' && f.st === 'none') { this.typing = true; this.msg = 'Друг не подтвердил. Проверьте цифры.'; }
