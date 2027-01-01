@@ -30,6 +30,8 @@ const CANDLE = .075; // салют: просвет между мечом кор�
 const AWAY = .45; // насколько камера у пары (0 — у доски, 1 — в кадре): дальше этого фигуры тают и возвращаются плавно, ближе — только на склейке
 const KNEE = .32; // мат взятием: камера у самой доски, по колено пешке. Ниже любого кадра пробуждения: с первых мгновений видно, что это не взятие с шахом
 export const GLIMPSE = .5; // кадр короче этого глаз читает как сбой: такой общий план не показываем
+const AGAIN = [.12, .3]; // через сколько секунд после раскола ещё раз проверить, не летит ли кусок перед победителем: к этому времени куски уже столкнулись
+const BEND = .15; // за столько секунд такой кусок меняет путь
 const FEW = 2; // сколько фигур может растаять на глазах, пока камера подлетает
 const CUT = 1.6; // дальше такого поворота (около 90°) камера не летит, а меняет кадр через короткое затемнение
 
@@ -160,7 +162,7 @@ export class Film {
   blend(p, P, C) {
     const X = P.x - C.x, Z = P.z - C.z, d = Math.hypot(X, Z) || 1e-6, fx = X / d, fz = Z / d; let n = 0;
     for (const q of this.stage.all) { if (q === this.p || q === this.v || q.side !== p.side || q.gone) continue; const g = q.g.position, x = g.x - C.x, z = g.z - C.z, far = x * fx + z * fz; if (far < d + .3) continue; n += .5 * clamp(1.5 - Math.abs(x * fz - z * fx) * d / far / (p.K.radius * .8), 0, 1) * d / far; }
-    return Math.min(1, n) * (p.side === 'w' ? 1 : .3); // тёмные тонут в полутьме зала и мешают меньше
+    return Math.min(1, n) * (this.fatal ? (p === this.v ? 3 : 2) : p.side === 'w' ? 1 : .3); // тёмные тонут в полутьме зала и мешают меньше. Мат снят от пола: кто стоит позади, встаёт во весь рост
   }
   // Факел за самой головой p или прямо над ней: на картинке он растёт из короны. 1 — ровно за ней, 0 — рядом. P — где p стоит
   fire(p, P, C) {
@@ -357,17 +359,25 @@ export class Film {
     if (this.v) for (const e of [.25, .5, .75, 1]) { P.copy(L.tgt).addScaledVector(by, e); C.copy(P).addScaledVector(ray(L.pol, L.az + L.turn * e, new V3()), -L.size / Math.tan(L.fov * Math.PI / 360)); g.g.position.copy(L.ride).addScaledVector(by, e); if (this.spoils(this.v, C, P, L.size) || this.halo(this.v, C, g)) L.alone = true; } // доедет — и жертва окажется у самой головы: до склейки её нет
   }
   // Крупный обломок не закрывает победителя, не улетает за край кадра, не лезет в самую камеру и не ложится на край доски: at — где он, vel — его скорость, r — размер. Если помешает — чуть меняем разлёт вбок и на зрителя
-  steer(at, vel, r) {
-    const c = this.stage.camera, t = Math.tan(c.fov * Math.PI / 360), p = this.p, g = p.g.position, M = c.matrixWorldInverse, ax = new V3(1, 0, 0).applyQuaternion(c.quaternion).setY(0).normalize(), az = new V3(ax.z, 0, -ax.x).negate(), q = new V3(), two = [g, this.spot()].map((g) => { const [a, b] = [.45, .97].map((k) => new V3(g.x, p.K.height * k, g.z).applyMatrix4(M)), D = -b.z; return { D, x: b.x / D, w: p.K.radius * .8 / D, lo: a.y / D, hi: b.y / D }; }), H = Array.from({ length: 15 }, (_, i) => { if (p.kind === 'n') return two; const e = clamp(((i + 1) * .06 - .42) / .4, 0, 1), o = {}; for (const k in two[0]) o[k] = lerp(two[0][k], two[1][k], e); return [o]; }); let best = null; // победитель после удара въезжает на клетку жертвы: где он через u секунд. Рыцарь проезжает дальше — смотрим оба места
+  steer(at, vel, r, late = 0) { // late — сколько прошло после раскола: тогда возвращаем поправку, а не меняем скорость сразу
+    const c = this.stage.camera, t = Math.tan(c.fov * Math.PI / 360), p = this.p, g = p.g.position, M = c.matrixWorldInverse, ax = new V3(1, 0, 0).applyQuaternion(c.quaternion).setY(0).normalize(), az = new V3(ax.z, 0, -ax.x).negate(), q = new V3(), two = [g, this.spot()].map((g) => { const [a, b] = [.45, .97].map((k) => new V3(g.x, p.K.height * k, g.z).applyMatrix4(M)), D = -b.z; return { D, x: b.x / D, w: p.K.radius * .8 / D, lo: a.y / D, hi: b.y / D }; }), H = Array.from({ length: 15 }, (_, i) => { if (p.kind === 'n') return two; const e = clamp((late + (i + 1) * .06 - .42) / .4, 0, 1), o = {}; for (const k in two[0]) o[k] = lerp(two[0][k], two[1][k], e); return [o]; }); let best = null; // победитель после удара въезжает на клетку жертвы: где он через u секунд. Рыцарь проезжает дальше — смотрим оба места
     const over = vel.dot(ax); // летит поперёк кадра слишком быстро, чуть-чуть не поможет: гасим или разворачиваем в другую сторону
     for (const [sx, sz] of [[0, 0], [.5, 0], [-.5, 0], [0, -.9], [1, 0], [-1, 0], [.6, -.9], [-.6, -.9], [1.1, -1.6], [-1.1, -1.6], [1.9, -.8], [-1.9, -.8], [-over, 0], [-2 * over, 0]]) {
-      let cost = .25 * Math.abs(sx) + .12 * Math.abs(sz); for (let i = 0, u = .06; i < 15; i++, u += .06) {
+      let hit = 0, cost = .25 * Math.abs(sx) + .12 * Math.abs(sz); for (let i = 0, u = .06; i < 15; i++, u += .06) {
         q.copy(at).addScaledVector(vel, u).addScaledVector(ax, sx * u).addScaledVector(az, sz * u); q.y -= 4.5 * u * u; if (q.y < r * .5) { if (Math.abs(Math.max(Math.abs(q.x), Math.abs(q.z)) - 4.5) < r) cost += .3; break; } q.applyMatrix4(M); const z = -q.z; if (z < .9) { cost += 1; continue; } const x = q.x / z, y = q.y / z, e = r * .8 / z;
-        if (H[i].some((h) => z < h.D + .1 && Math.abs(x - h.x) < h.w + e && y + e > h.lo && y - e < h.hi)) cost += 1; if (Math.abs(x) + e > t * this.asp) cost += .35;
+        if (H[i].some((h) => z < h.D + .1 && Math.abs(x - h.x) < h.w + e && y + e > h.lo && y - e < h.hi)) { cost += 1; hit++; } if (Math.abs(x) + e > t * this.asp) cost += late ? .1 : .35; // при повторной проверке кусок уже у камеры: пусть лучше уйдёт за край
       }
+      if (late && !best && hit < 4) return null; // летит мимо или мелькнёт короче 0,24 с: в полёте такого не трогаем
       if (!best || cost < best.cost) best = { cost, sx, sz }; if (!cost) break;
     }
-    if (best.sx || best.sz) vel.addScaledVector(ax, best.sx).addScaledVector(az, best.sz);
+    const add = ax.multiplyScalar(best.sx).addScaledVector(az, best.sz); if (late) return add; vel.add(add);
+  }
+
+  // Сразу после раскола куски сталкиваются друг с другом и с победителем, и расчёт steer уже неверен. Когда толкотня кончилась, смотрим ещё раз. Кто закроет победителя надолго, того уводим плавно, за BEND секунд: рывок в полёте был бы виден
+  tidy(heap, dt) {
+    for (const x of heap.list) if (x.aside) { const h = Math.min(dt, x.aside.left); x.vel.addScaledVector(x.aside.add, h / BEND); x.aside.left -= h; if (x.aside.left <= 0 || x.down || x.gone) x.aside = null; }
+    if (!(heap.t >= AGAIN[heap.seen]) || this.look || this.k < 1) return; heap.seen++;
+    for (const x of heap.list) if (x.c.r > .07 && !x.gone && !x.rest && !x.down) { const add = this.steer(x.m.position, x.vel, x.c.r, heap.t); if (add) x.aside = { add, left: BEND }; }
   }
 
   // Кадр скоро переедет сюда: убрать и тех, кто помешает там
