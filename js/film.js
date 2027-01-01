@@ -185,7 +185,7 @@ export class Film {
   }
   // Строй победителей: камера напротив, низко, за ними зал. list — фигуры, mid — середина строя, az — с какой стороны их лица. Чужие, что встали между ними и камерой, на это время исчезают
   host(list, mid, az) {
-    if (!this.goal) return; const c = Math.cos(az), s = Math.sin(az), tall = this.tall, fov = lerp(34, 46, tall), wide = Math.max(...list.map((p) => Math.abs((p.g.position.x - mid.x) * c - (p.g.position.z - mid.z) * s))) + .6, size = clamp(wide / this.asp, lerp(1.7, 2.6, tall), lerp(2.1, 3.9, tall)), e = mid.x * c - mid.z * s > 0 ? -.3 : .3;
+    if (!this.goal) return; const c = Math.cos(az), s = Math.sin(az), tall = this.tall, fov = lerp(34, 46, tall), wide = Math.max(...list.map((p) => Math.abs((p.g.position.x - mid.x) * c - (p.g.position.z - mid.z) * s))) + .6, size = clamp(wide / this.asp, lerp(1.6, 2.1, tall), lerp(2.1, 3.9, tall)), e = mid.x * c - mid.z * s > 0 ? -.3 : .3;
     const only = new Set([...this.stage.all].filter((q) => !list.includes(q) && (q.g.position.x - mid.x) * s + (q.g.position.z - mid.z) * c > -1)); this.back(); this.solo = this.cut = true; this.quiet = false; this.near = this.close = 0;
     this.look = { az: az + e, turn: -e * .5, size, tgt: mid.clone().setY(size * lerp(.56, .42, tall)), t: 0, fov, pol: 1.36, sec: 1.5, only, gone: new Set(), wake: true }; this.veil(9);
   }
