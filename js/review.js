@@ -33,7 +33,7 @@ export class Review {
     if (o.won !== null) this.study(); this.draw();
   }
   close() {
-    if (!this.on) return; this.on = false; this.run++; clearTimeout(this.tm); if (this.stop) this.stop.abort(); if (this.eng) this.eng.stop(); this.stop = this.eng = null;
+    if (!this.on) return; this.on = false; this.run++; clearTimeout(this.tm); clearTimeout(this.tk); if (this.stop) this.stop.abort(); if (this.eng) this.eng.stop(); this.stop = this.eng = null;
     this.s.kino = this.kino; this.s.effects = this.fx; this.s.tempo = this.beat; this.arrow(); this.arrows.visible = false; document.body.classList.remove('rev'); this.a.shut();
   }
 
@@ -68,8 +68,9 @@ export class Review {
     if (n < 0 || n > this.n) return; this.moved = true; if ((this.alt || this.far) && this.focus && n === this.at - 1) { this.back(); return; }
     const near = go && !this.alt && !this.far && n === this.at + 1 && !this.a.still; this.alt = false;
     if (near) { if (this.s.moving) this.stand(this.at); this.at = n; this.walk(this.mv[n - 1]).then((ok) => { if (ok) this.draw(); }); } else this.stand(n);
-    this.focus = this.items.find((x) => x.ply + 1 === n) || null; if (this.focus) this.seen.add(this.focus.ply); this.draw();
+    this.focus = this.items.find((x) => x.ply + 1 === n) || null; if (this.focus) this.linger(this.focus); this.draw();
   }
+  linger(x) { clearTimeout(this.tk); this.tk = setTimeout(() => { if (this.on && this.focus === x) this.seen.add(x.ply); }, 700); } // ползунком проехали мимо — ошибка ещё не просмотрена
   // Показать ошибку: доска до неё, потом сам ход — видно, что поменялось. «Не взяли» и «упустили» смотрим на доске до хода
   async show(x) {
     this.focus = x; this.shown = ''; this.seen.add(x.ply); this.alt = false; const before = x.t === 'bad' && x.why.on === 'before'; this.stand(before ? x.ply : x.ply + (this.a.still ? 1 : 0)); this.going = !before && !this.a.still; this.draw(); if (!this.going) return;
@@ -102,7 +103,8 @@ export class Review {
     if (!this.on) return; const o = this.o, x = this.focus, busy = o.won !== null && !this.res && !this.fail, bad = this.items.filter((q) => q.t === 'bad'), next = this.next();
     let h = this.at ? this.label(this.at - 1) : 'Начало партии', side_ = '', t = '', A = '', B = '';
     if (x && x.t === 'bad') {
-      const i = bad.indexOf(x) + 1; h = `Ошибка${side(x.side, o.mode)}${busy || bad.length < 2 ? '' : ` ${i} из ${bad.length}`}`; side_ = this.label(x.ply); t = `${x.why.text}.`; if (x.why.kind === 'edge' && /^Соперник (ответит|пойдёт)/.test(t) && !/, и /.test(t)) t = `Позиция стала хуже: ${t[0].toLowerCase()}${t.slice(1)}`; // фигур не потеряно — так и говорим, а не один ответ соперника
+      // номер — по порядку просмотра: первой показываем самую важную, и она «1 из 3», где бы ни стояла в партии
+      const l = [...this.seen].filter((p) => bad.some((q) => q.ply === p)), i = (l.includes(x.ply) ? l.indexOf(x.ply) : l.length) + 1; h = `Ошибка${side(x.side, o.mode)}${busy || bad.length < 2 ? '' : ` ${i} из ${bad.length}`}`; side_ = this.label(x.ply); t = `${x.why.text}.`; if (x.why.kind === 'edge' && /^Соперник (ответит|пойдёт)/.test(t) && !/, и /.test(t)) t = `Позиция стала хуже: ${t[0].toLowerCase()}${t.slice(1)}`; // фигур не потеряно — так и говорим, а не один ответ соперника
       if (this.res && this.res.turning && this.res.turning.ply === x.ply && !/^mate/.test(x.why.kind) && t.length < 78) t += ' Это решило партию.'; // про мат и так ясно; карточка — до трёх строк
       if (this.alt) { h = 'Лучше так'; side_ = this.best(x); t = x.best.why ? `${x.best.why.text}.` : x.before >= 60 ? 'Перевес оставался у вас.' : x.before > 40 ? 'Силы были равны.' : 'Так было бы легче держаться.'; if (o.mode === 'friend' && !x.best.why && x.before >= 60) t = `Перевес оставался у ${x.side === 'w' ? 'белых' : 'чёрных'}.`; }
       if (this.far) { h = 'Что было бы дальше'; side_ = this.far.m ? `${(this.far.ply >> 1) + 1}${this.far.m.color === 'w' ? '.' : '…'} ${this.a.san(this.far.m)}` : side_; }
