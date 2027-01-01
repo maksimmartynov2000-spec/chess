@@ -776,5 +776,238 @@
       "#foeName": "Скрип",
       "#anew": "Скрип побеждаетСыграть ещё чёрными"
     }
+  },
+  {
+    "что": "Версия 34: на доске партия с другом на двух экранах (two), ход ещё в пути; партия с соперником лежит рядом, в прошлых — партия с другом (d: 2)",
+    "данные": {
+      "settings": {
+        "effects": "full",
+        "sound": "on",
+        "music": "off",
+        "spin": "off",
+        "kino": "hits"
+      },
+      "tips": [
+        "skip",
+        "home"
+      ],
+      "game": {
+        "v": 1,
+        "mode": "bot",
+        "bot": "moh",
+        "rate": 1000,
+        "u": false,
+        "me": "w",
+        "moves": [
+          "d2d4",
+          "d7d5"
+        ],
+        "over": null,
+        "counted": false,
+        "id": "ssss3434tt",
+        "n": {
+          "dev1dev1dev1dev1": 2
+        },
+        "t": 1798890000000,
+        "b": 1798880000000
+      },
+      "past": {
+        "v": 1,
+        "o": {},
+        "p": [
+          {
+            "i": "drug0001x1",
+            "b": 1798800000000,
+            "e": 1798800900000,
+            "m": "friend",
+            "f": "korica",
+            "c": "b",
+            "r": "b",
+            "y": "mate",
+            "h": "f2f3 e7e5 g2g4 d8h4",
+            "a": 34,
+            "k": 4,
+            "d": 2
+          }
+        ]
+      },
+      "two": {
+        "v": 1,
+        "on": "drug0001",
+        "l": [
+          {
+            "id": "drug0001",
+            "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "Аня",
+            "st": "friends",
+            "pin": "",
+            "till": 0,
+            "tag": "friends.1.2.2",
+            "saw": {
+              "no": 2,
+              "me": "w",
+              "b": 1798900000000,
+              "t": 1798900500000,
+              "end": false,
+              "l": [
+                "e2e4",
+                "e7e5",
+                "g1f3"
+              ]
+            },
+            "g": {
+              "no": 2,
+              "you": "w",
+              "moves": [
+                "e2e4",
+                "e7e5"
+              ],
+              "offer": null,
+              "over": null,
+              "why": null
+            },
+            "out": {
+              "game": 2,
+              "n": 2,
+              "move": "g1f3",
+              "end": null
+            },
+            "did": null
+          }
+        ]
+      }
+    },
+    "видно": {
+      "#foeName": "Аня",
+      "#foeInfo": "играет чёрными",
+      "#moves": "1. e4 e5 2. Кf3"
+    }
+  },
+  {
+    "что": "Версия 34: играют с соперником, партия с другом ждёт; карточка продолжает прежнюю (was), с другим другом связи больше нет",
+    "данные": {
+      "settings": {
+        "effects": "full",
+        "sound": "on",
+        "music": "off",
+        "spin": "off",
+        "kino": "hits"
+      },
+      "tips": [
+        "skip",
+        "home"
+      ],
+      "game": {
+        "v": 1,
+        "mode": "bot",
+        "bot": "moh",
+        "rate": 1000,
+        "u": false,
+        "me": "w",
+        "moves": [
+          "d2d4",
+          "d7d5"
+        ],
+        "over": null,
+        "counted": false,
+        "id": "ssss3434tt",
+        "n": {
+          "dev1dev1dev1dev1": 2
+        },
+        "t": 1798890000000,
+        "b": 1798880000000
+      },
+      "past": {
+        "v": 1,
+        "o": {},
+        "p": [
+          {
+            "i": "drug0001x1",
+            "b": 1798800000000,
+            "e": 1798800900000,
+            "m": "friend",
+            "f": "korica",
+            "c": "b",
+            "r": "b",
+            "y": "mate",
+            "h": "f2f3 e7e5 g2g4 d8h4",
+            "a": 34,
+            "k": 4,
+            "d": 2
+          }
+        ]
+      },
+      "two": {
+        "v": 1,
+        "on": "",
+        "l": [
+          {
+            "id": "drug0002",
+            "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "Аня",
+            "st": "friends",
+            "pin": "",
+            "till": 0,
+            "tag": "friends.1.2.2",
+            "saw": {
+              "no": 2,
+              "me": "w",
+              "b": 1798900000000,
+              "t": 1798900500000,
+              "end": false,
+              "l": [
+                "e2e4",
+                "e7e5"
+              ]
+            },
+            "g": {
+              "no": 2,
+              "you": "w",
+              "moves": [
+                "e2e4",
+                "e7e5"
+              ],
+              "offer": null,
+              "over": null,
+              "why": null
+            },
+            "out": null,
+            "did": null,
+            "was": [
+              "drug0001"
+            ],
+            "era": 1
+          },
+          {
+            "id": "drug0003",
+            "key": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "Лев",
+            "st": "none",
+            "pin": "",
+            "till": 0,
+            "tag": "none",
+            "saw": {
+              "no": 1,
+              "me": "b",
+              "b": 1,
+              "t": 1798700000000,
+              "end": true,
+              "l": [
+                "f2f3",
+                "e7e5",
+                "g2g4",
+                "d8h4"
+              ]
+            },
+            "g": null,
+            "out": null
+          }
+        ]
+      }
+    },
+    "видно": {
+      "#foeName": "Дед Мох",
+      "#moves": "1. d4 d5"
+    }
   }
 ]

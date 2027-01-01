@@ -443,7 +443,7 @@ function showEnd() { if ($('#dlgEnd').open) return;
   const r = result(), quick = chess.isCheckmate() && game.moves.length <= 40, last = game.mode === 'bot' ? line(r.win === null ? 'draw' : r.win === game.me ? (quick ? 'stung' : 'end') : quick ? 'swift' : 'win', true) : ''; $('#hEnd').textContent = won(r);
   const say_ = game.mode === 'bot' ? ` ${bot().name}: «${last}»` : '';
   const was = shelves.past(shelves.on).p.find((x) => x.i === game.id), kept = was && was.r !== (r.win || '') ? ' В счёте остался прежний итог этой партии.' : ''; // закончилась, отменили и доиграли иначе
-  $('#dlgEnd .p-msg').textContent = ''; $('#endFirst').textContent = duo() && pair.next ? `${pair.name} зовёт играть` : game.mode === 'bot' && r.win === game.me && (scoreOf(shelves.past(shelves.on))[game.bot] || [])[0] === 1 ? `Первая победа над ${bot().above}` : '';
+  $('#dlgEnd .p-msg').textContent = duo() && pair.going ? pair.soon(pair.going) : ''; $('#endFirst').textContent = duo() && pair.next ? `${pair.name} зовёт играть` : game.mode === 'bot' && r.win === game.me && (scoreOf(shelves.past(shelves.on))[game.bot] || [])[0] === 1 ? `Первая победа над ${bot().above}` : '';
   $('#endWhy').textContent = r.why; $('#endSay').textContent = say_ + kept; $('#endRate').innerHTML = rateLine(); $('#toReview').classList.toggle('hid', game.moves.length < 10); $('#call').classList.remove('on'); open_('#dlgEnd'); came = performance.now(); endGen = gen; tally(); layout();
 }
 // Рейтинг досчитывается на глазах, не дольше 0,8 с. Кнопки работают сразу

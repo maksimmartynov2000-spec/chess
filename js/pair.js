@@ -1,7 +1,7 @@
 // Друзья для игры на двух экранах: кто есть, чья партия на доске, что из неё уже показано, и все окна: знакомство, карточка друга, просьбы, список. Связь с каждым — js/two.js, доска — js/app.js.
 // Лежит на полке человека под ключом two и только на этом устройстве: ни имён, ни ключей в облаке нет.
 //   two — { v: 1, on: чья партия на доске ('' — обычная партия), l: друзья }
-//   друг — { id — номер здесь, name — как его подписал человек, saw: { no, me, b, t, end, l } — что человек видел на доске: номер партии, свой цвет, когда она началась, когда поменялась, показан ли итог, ходы; told — о чём ему уже сказали; era — который раз знакомимся: номера партий на сервере тогда идут сначала;
+//   друг — { id — номер здесь, name — как его подписал человек, saw: { no, me, b, t, end, l } — что человек видел на доске: номер партии, свой цвет, когда она началась, когда поменялась, показан ли итог, ходы; told — о чём ему уже сказали; era — который раз знакомимся: номера партий на сервере тогда идут сначала; was — номера прежних карточек того же друга, счёт у них общий;
 //            key, st, pin, till, tag, g, out, hold, did — ведёт js/two.js }
 // Партия с соперником при этом лежит в game нетронутой. Счёт с другом нигде не хранится: номер законченной партии — номер друга, era, x и номер партии на сервере, по нему score и считает. Дважды одна партия не запишется, а имени в записи нет: записи уходят в облако
 import { Two, newKey, replay } from './two.js';
@@ -10,7 +10,7 @@ import { newId } from './progress.js';
 const $ = (q) => document.querySelector(q);
 
 const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x), num = (x) => (Number.isFinite(x) && x > 0 ? Math.floor(x) : 0), other = (c) => (c === 'w' ? 'b' : 'w');
-const SLOW = 1500, LONG = 120000; // SLOW — ход идёт дольше — часик у клетки; LONG — друг молчит дольше — так и говорим
+const SLOW = 1500, LONG = 120000, DAY = 86400000; // SLOW — ход идёт дольше — часик у клетки; LONG — друг молчит дольше — так и говорим; DAY — ждём дольше: предлагаем позвать заново
 export const tidy = (s) => String(s || '').replace(/[<>&"]/g, '').replace(/\s+/g, ' ').trim().slice(0, 20); // имя идёт и в разметку
 export const letter = (name) => `<u class="abc">${[...name][0].toUpperCase()}</u>`; // герб друга — первая буква имени
 const same = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return i; }; // сколько первых ходов общие
@@ -20,7 +20,7 @@ const line = (l) => Array.isArray(l) && l.every((u) => typeof u === 'string') &&
 const cleanG = (g) => (isObj(g) && num(g.no) && ['w', 'b'].includes(g.you) && line(g.moves) ? { no: g.no, you: g.you, moves: g.moves, offer: isObj(g.offer) ? g.offer : null, over: ['w', 'b', 'd'].includes(g.over) ? g.over : null, why: g.why || null } : null);
 function clean(f) {
   if (!isObj(f) || !/^[a-z0-9]{8}$/.test(f.id) || !/^[a-z0-9]{32}$/.test(f.key)) return null; const g = cleanG(f.g), o = f.out, s = f.saw;
-  return { ...f, name: tidy(f.name), tag: g || !f.g ? f.tag || '' : '', g, out: g && isObj(o) && typeof o.move === 'string' && Number.isInteger(o.n) && num(o.game) ? o : null, did: isObj(f.did) && num(f.did.no) && line(f.did.moves) ? f.did : null, saw: isObj(s) && num(s.no) && line(s.l) ? { no: s.no, me: s.me === 'b' ? 'b' : 'w', b: num(s.b), t: num(s.t), end: !!s.end, l: s.l } : null };
+  return { ...f, name: tidy(f.name), tag: g || !f.g ? f.tag || '' : '', g, out: g && isObj(o) && typeof o.move === 'string' && Number.isInteger(o.n) && num(o.game) ? o : null, was: Array.isArray(f.was) ? f.was.filter((x) => /^[a-z0-9]{8}$/.test(x)) : [], did: isObj(f.did) && num(f.did.no) && line(f.did.moves) ? f.did : null, saw: isObj(s) && num(s.no) && line(s.l) ? { no: s.no, me: s.me === 'b' ? 'b' : 'w', b: num(s.b), t: num(s.t), end: !!s.end, l: s.l } : null };
 }
 
 // ---------- слова и рисунки ----------
@@ -57,10 +57,18 @@ export class Pair {
   get name() { return this.call(this.pal); }
   call(f) { return (f && f.name) || 'Друг'; }
   gid(f, no) { return `${f.id}${f.era || ''}x${no}`; }
-  of(i) { return this.box.l.find((f) => String(i).slice(0, 8) === f.id) || null; } // чья это законченная партия
+  of(i) { const k = String(i).slice(0, 8); return this.box.l.find((f) => f.id === k || (f.was || []).includes(k)) || null; } // чья это законченная партия
+  twins(f) { const k = (x) => x.name.toLowerCase().replace(/ё/g, 'е'); return f.name ? this.box.l.filter((x) => x !== f && x.st === 'none' && this.met(x) && k(x) === k(f)) : []; } // закрытые карточки с тем же именем: это тот же друг
+  adopt(f) { // карточка остаётся одна, счёт — общий
+    const old = this.twins(f); if (!old.length) return; f.was = [...(f.was || []), ...old.flatMap((x) => [x.id, ...(x.was || [])])]; this.box.l = this.box.l.filter((x) => !old.includes(x)); for (const x of old) { const t = this.links.get(x.id); if (t) t.watch(false); this.links.delete(x.id); } if (old.some((x) => x.id === this.pick)) this.pick = f.id;
+  }
+  about(f) { // что будет со счётом, если подписать так: строка под именем
+    const old = this.twins(f), sum = this.sum([f, ...old]); if (this.view === 'edit') return old.length ? 'Такой друг уже есть. Счёт станет общим.' : ''; if (this.met(f) || old.length) return sum ? `Счёт ${sum} продолжится.` : '';
+    if (!this.box.l.some((x) => x !== f && x.st === 'none' && this.met(x))) return ''; return f.name ? 'Счёт начнётся сначала.' : 'Уже играли? Впишите то же имя — счёт продолжится.';
+  }
   sit(f) { // f — друг, чья партия теперь на доске, или null
     const was = this.pal; if (was && was !== f) this.link(was).watch(false); this.box.on = f ? f.id : ''; this.wish = ''; this.going = null;
-    if (f) { if (!f.saw || f.saw.no !== f.g.no) f.saw = { no: f.g.no, me: f.g.you, b: Date.now(), t: Date.now(), end: false, l: [] }; this.link(f).watch(true); } this.save();
+    if (f) this.adopt(f); if (f) { if (!f.saw || f.saw.no !== f.g.no) f.saw = { no: f.g.no, me: f.g.you, b: Date.now(), t: Date.now(), end: false, l: [] }; this.link(f).watch(true); } this.save();
   }
   board() { // чем открыть доску: тем, что видели в прошлый раз; последний новый ход сыграют уже на глазах
     const f = this.pal, g = f.g, s = f.saw, to = this.link(f).moves;
@@ -70,7 +78,8 @@ export class Pair {
   seen(game) { const f = this.pal; if (!f || !f.saw) return; f.saw = { no: game.no, me: game.me, b: game.b, t: game.t, end: !!game.over, l: [...game.moves] }; this.save(); this.still(); }
   still() { const f = this.pal, ms = f && f.saw ? LONG + 50 - (Date.now() - f.saw.t) : 0; clearTimeout(this.tm); if (ms > 0) this.tm = setTimeout(() => this.app.draw(), ms); } // долгое молчание: строка поменяется сама
   sealed(no) { const g = this.pal && this.pal.g; return !!g && (g.no > no || (g.no === no && !!g.over)); } // итог есть у обоих: только тогда он идёт в счёт
-  score(f) { const s = [0, 0]; for (const r of this.T.past(this.box.sid).p) if (this.of(r.i) === f) { const k = r.r === '' ? .5 : r.r === r.c ? 1 : 0; s[0] += k; s[1] += 1 - k; } return s; }
+  score(...l) { const s = [0, 0]; for (const r of this.T.past(this.box.sid).p) if (l.includes(this.of(r.i))) { const k = r.r === '' ? .5 : r.r === r.c ? 1 : 0; s[0] += k; s[1] += 1 - k; } return s; }
+  sum(l) { const s = this.score(...l); return s[0] + s[1] ? `${half(s[0])} : ${half(s[1])}` : ''; }
   total(f, k) { const s = this.score(f); return `${half(s[0] + (k === undefined ? 0 : k))} : ${half(s[1] + (k === undefined ? 0 : 1 - k))}`; } // k — чем кончилась партия, которой в записях ещё нет
 
   move(uci) { const t = this.live; if (!t || !t.move(uci)) return false; this.sent = Date.now(); setTimeout(() => this.app.draw(), SLOW + 50); return true; } // записан и уходит; показать — дело доски
@@ -94,7 +103,8 @@ export class Pair {
     if (ev.offer === 'gone') { if (this.wish && !ev.back && !ev.add && !ev.over) this.app.toast(this.wish === 'undo' ? 'Ход остаётся.' : `${this.name} играет дальше.`, 3000); this.wish = ''; }
     this.app.follow();
   }
-  tell(r, f) { if (r.ok || r.error === 'state') return; const x = r.error === 'turn' ? `Готово. Начнём, когда ${this.call(f)} откроет итог и нажмёт «Сыграть ещё».` : why(r), d = [...document.querySelectorAll('dialog[open]')].at(-1), m = d && d.querySelector('.p-msg'); if (m) m.textContent = x; else this.app.toast(x, r.error === 'turn' ? 5000 : 3600); } // state — пока нажимали, партия поменялась: это и так видно на доске
+  soon(f) { return `Готово. Начнём, когда ${this.call(f)} откроет итог и нажмёт «Сыграть ещё».`; }
+  tell(r, f) { if (r.ok || r.error === 'state') return; const x = r.error === 'turn' ? this.soon(f) : why(r), d = [...document.querySelectorAll('dialog[open]')].at(-1), m = d && d.querySelector('.p-msg'); if (m) m.textContent = x; else this.app.toast(x, r.error === 'turn' ? 5000 : 3600); } // state — пока нажимали, партия поменялась: это и так видно на доске
   async ask(what) { const t = this.live; if (!t || t.g.over || t.g.offer) return; this.wish = what; const r = await t.offer(what); if (!r.ok) this.wish = ''; else if (t.g && t.g.offer) this.app.toast(what === 'undo' ? 'Просим вернуть ход.' : 'Предложение отправлено.', 2600); this.tell(r); this.app.draw(); }
   async resign() { const t = this.live; if (t) this.tell(await t.resign()); }
   async play(f, me) { // новая партия: нажали оба разом — она одна, сервер покажет уже начатую
@@ -111,18 +121,19 @@ export class Pair {
     const el = $('#pairBox'), f = this.last, one = this.app.spin() ? 'Ходите по очереди' : 'По очереди, доска не поворачивается'; if (first) this.side = '';
     if (!f) { el.innerHTML = `<div class="ways">${way('one', ONE, 'На одном экране', one)}${way('two', TWO, 'На двух экранах', 'У каждого свой')}</div>`; return; }
     const g = f.g, on = !!g && !g.over, t = this.link(f), me = on ? g.you : this.side || (g ? other(g.you) : 'w'), s = this.score(f), n = s[0] + s[1];
-    const what = f.st !== 'friends' ? '<p class="hint">Связи больше нет. Чтобы играть снова, нужны новые цифры.</p><button type="button" class="btn" data-p="again">Позвать снова</button>'
-      : on ? `<p class="hint">${!f.saw || f.saw.no !== g.no ? `${this.call(f)} зовёт играть. Вы играете ${SIDES[me]}.` : `Партия идёт. ${t.mine ? 'Ваш ход.' : `Ходит ${this.call(f)}.`}`}</p><button type="button" class="btn" data-p="play">${f.saw && f.saw.no === g.no ? 'Продолжить' : 'Играть'}</button>`
-      : g && !t.mayStart ? `<p class="hint">Следующую партию начинает ${this.call(f)}. Мы сразу скажем.</p>`
+    const wait = f.saw && g && f.saw.no === g.no && (on ? !t.mine : !t.mayStart) && Date.now() - f.saw.t > DAY, since = wait ? ` Ждём с ${new Date(f.saw.t).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}.` : '', anew = wait ? '<button type="button" class="btn sec" data-p="renew">Позвать заново</button>' : '';
+    const what = f.st !== 'friends' ? '<p class="hint">Связи больше нет. Чтобы играть снова, нужны новые цифры.</p><button type="button" class="btn" data-p="again">Позвать снова</button><button type="button" class="btn sec" data-p="enter">Ввести цифры друга</button>'
+      : on ? `<p class="hint">${!f.saw || f.saw.no !== g.no ? `${this.call(f)} зовёт играть. Вы играете ${SIDES[me]}.` : `Партия идёт. ${t.mine ? 'Ваш ход.' : `Ходит ${this.call(f)}.`}${since}`}</p><button type="button" class="btn" data-p="play">${f.saw && f.saw.no === g.no ? 'Продолжить' : 'Играть'}</button>${anew}`
+      : g && !t.mayStart ? `<p class="hint">Следующую партию начинает ${this.call(f)}. ${since ? since.trim() : 'Мы сразу скажем.'}</p>${anew}`
       : `<p class="hint">Вы играете</p><div class="seg" role="group" aria-label="За кого играете">${[['w', 'Белые'], ['b', 'Чёрные']].map(([c, x]) => `<button type="button" data-side="${c}" aria-pressed="${c === me}">${x}</button>`).join('')}</div><button type="button" class="btn" data-p="play">Играть</button>`;
     el.innerHTML = `<div class="p-two"><div class="pal">${face(f, other(me))}<span><b>${this.call(f)}</b><em>${n ? `Счёт ${this.total(f)}` : 'Ещё не играли'}</em></span></div><div>${what}${MSG}<div class="p-small"><button type="button" data-p="list">Другой друг</button><button type="button" data-p="one">На одном экране</button></div></div></div>`;
     el.dataset.me = me;
   }
 
   // ---------- знакомство и список друзей: окно #dlgPair ----------
-  meet(f) { // показать цифры и ждать, пока друг введёт их у себя
-    this.cur = f || this.box.l.find((x) => !this.met(x)) || this.add(); this.view = this.msg = this.was = ''; this.typing = this.host = false; this.app.hide();
-    this.app.open('#dlgPair'); const t = this.link(this.cur); if (this.cur.st === 'none') this.invite(); t.watch(true); this.draw();
+  meet(f, typing = false) { // показать цифры и ждать, пока друг введёт их у себя; typing — сразу ввести цифры друга
+    this.cur = f || this.box.l.find((x) => !this.met(x)) || this.add(); this.view = this.msg = this.was = ''; this.typing = typing; this.host = false; this.app.hide();
+    this.app.open('#dlgPair'); const t = this.link(this.cur); if (this.cur.st === 'none' && !typing) this.invite(); t.watch(true); this.draw();
   }
   async invite() { const f = this.cur; this.busy = true; this.msg = ''; this.draw(); const r = await this.link(f).invite(); this.busy = false; if (f !== this.cur) return; if (!r.ok && f.st === 'none') this.msg = why(r); this.draw(); }
   async join(pin) { const f = this.cur; if (this.busy) return; this.busy = true; this.msg = 'Проверяем…'; this.draw(); const r = await this.link(f).join(pin); this.busy = false; if (f !== this.cur) return; this.msg = r.ok ? '' : why(r); if (r.ok) this.typing = false; else if ($('#pairPin')) { $('#pairPin').value = ''; this.pinned(); } this.draw(); }
@@ -143,22 +154,29 @@ export class Pair {
       if (v === 'open') { head('Позвать друга'); el.innerHTML = `<p class="mid">Назовите другу эти цифры</p><div id="pairNum" aria-live="polite"></div><p class="mid"><span class="p-wait">Ждём друга…</span></p>${MSG}${PIN}`; }
       else if (v === 'old') { head('Позвать друга'); el.innerHTML = `<p>Эти цифры больше не действуют.</p><button type="button" class="btn" data-p="digits">Новые цифры</button>${PIN}`; }
       else if (v === 'pin') { head('Цифры друга'); el.innerHTML = `<label class="p-pin"><span id="pairNum"></span><input type="text" id="pairPin" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" aria-label="Шесть цифр друга" enterkeyhint="go"></label>${MSG}<p class="hint mid">Друг видит их у себя: «Вдвоём», «На\u00a0двух\u00a0экранах».</p><button type="button" class="btn sec" data-p="mine">Показать мои цифры</button>`; this.pinned(); $('#pairPin').focus(); }
-      else if (v === 'wait') { head('Друг нашёлся'); el.innerHTML = `<p>Как подписать друга? Имя увидите только вы.</p>${field(f)}<p class="mid"><span class="p-wait">Ждём ответа друга…</span></p><button type="button" class="btn hid" data-p="in">Играть</button>${MSG}<p class="hint mid">Друг появится только на этом устройстве.</p>`; }
-      else if (v === 'who') { head('Кто-то ввёл ваши цифры'); el.innerHTML = `<p>Кто это? Имя увидите только вы.</p>${field(f)}<button type="button" class="btn" data-p="yes">Это друг, играем</button><button type="button" class="btn sec" data-p="no">Не знаю, кто это</button>${MSG}`; }
+      else if (v === 'wait') { head('Друг нашёлся'); el.innerHTML = `<p>Как подписать друга? Имя увидите только вы.</p>${field(f)}<p class="hint mid p-about"></p><p class="mid"><span class="p-wait">Ждём ответа друга…</span></p><button type="button" class="btn hid" data-p="in">Играть</button>${MSG}<p class="hint mid">Друг появится только на этом устройстве.</p>`; }
+      else if (v === 'who') { head('Кто-то ввёл ваши цифры'); el.innerHTML = `<p>Кто это? Имя увидите только вы.</p>${field(f)}<p class="hint mid p-about"></p><button type="button" class="btn" data-p="yes">Это друг, играем</button><button type="button" class="btn sec" data-p="no">Не знаю, кто это</button>${MSG}`; }
       else if (v === 'list') { head('Друзья'); const l = this.box.l.filter((x) => this.met(x)); el.innerHTML = `${l.map((x) => `<div class="p-row"><button type="button" data-f="${x.id}">${face(x)}<b>${this.call(x)}</b></button><button type="button" data-edit="${x.id}" aria-label="Изменить: ${this.call(x)}">Изменить</button></div>`).join('')}<button type="button" class="btn sec" data-p="two">Позвать ещё</button>`; }
-      else if (v === 'edit') { head('Имя друга'); el.innerHTML = `${field(f)}<button type="button" class="btn" data-p="named">Готово</button><button type="button" class="btn sec" data-p="ask">Убрать друга</button>`; }
-      else if (v === 'drop') { head('Убрать друга?'); el.innerHTML = `<p><b>${this.call(f)}</b> пропадёт из списка, начатая партия закончится. Чтобы играть снова, понадобятся новые цифры.</p><button type="button" class="btn" data-p="keep">Оставить</button><button type="button" class="btn sec" data-p="drop">Убрать</button>${MSG}`; }
+      else if (v === 'edit') { head('Имя друга'); el.innerHTML = `${field(f)}<p class="hint mid p-about"></p><button type="button" class="btn" data-p="named">Готово</button>${f.st === 'friends' ? '<button type="button" class="btn sec" data-p="renew">Позвать заново</button>' : ''}<button type="button" class="btn sec" data-p="ask">Убрать друга</button>`; }
+      else if (v === 'drop') { head('Убрать друга?'); el.innerHTML = `<p><b>${this.call(f)}</b> пропадёт из списка, начатая партия закончится. Чтобы играть снова, понадобятся новые цифры, счёт начнётся сначала.</p><button type="button" class="btn" data-p="keep">Оставить</button><button type="button" class="btn sec" data-p="drop">Убрать</button>${MSG}`; }
+      else if (v === 'renew') { const on = f.g && !f.g.over, n = this.sum([f]); head('Позвать заново?'); el.innerHTML = `<p>Прежняя игра закроется${on ? ', начатая партия в счёт не пойдёт' : ''}.${n ? ` Счёт ${n} останется.` : ''} Другу понадобятся новые цифры.</p><button type="button" class="btn" data-p="leave">Новые цифры</button><button type="button" class="btn sec" data-p="stay">Оставить как есть</button>${MSG}`; }
     }
     if (v === 'open') { const n = $('#pairNum'), h = digits(f.pin || ''); if (n.innerHTML !== h) n.innerHTML = h; }
     if (v === 'old') el.querySelector('p').textContent = this.msg || 'Эти цифры больше не действуют.';
     if (v === 'wait') { const on = !!f.g || (f.st === 'friends' && Date.now() - this.since > 4000); el.querySelector('[data-p=in]').classList.toggle('hid', !on); el.querySelector('.p-wait').parentNode.classList.toggle('hid', on); } // партия уже началась, пока писали имя
-    if (v === 'who' || v === 'drop') el.querySelectorAll('button').forEach((b) => { b.disabled = this.busy; });
+    const a = el.querySelector('.p-about'); if (a) a.textContent = this.about(f);
+    if (v === 'who' || v === 'drop' || v === 'renew') el.querySelectorAll('button').forEach((b) => { b.disabled = this.busy; });
     const m = el.querySelector('.p-msg'); if (m) m.textContent = this.msg;
   }
   pinned() { const i = $('#pairPin'), v = i.value = i.value.replace(/\D/g, '').slice(0, 6); $('#pairNum').innerHTML = digits(v, v.length); return v; }
   list() { this.cur = null; this.view = 'list'; this.was = this.msg = ''; this.busy = false; this.app.hide(); this.app.open('#dlgPair'); this.draw(); }
+  named() { this.adopt(this.cur); this.save(); this.list(); this.app.draw(); }
+  async part(f) { // закрыть игру у обоих; не вышло — сказать и ничего не менять
+    if (f.st === 'none') return true; this.busy = true; this.msg = ''; this.draw(); this.leaving = f; const r = await this.link(f).leave(); this.leaving = null; this.busy = false; if (r.ok || f.st === 'none') return true; this.msg = why(r); this.draw(); return false;
+  }
+  async renew() { const f = this.cur; if (this.busy || !(await this.part(f))) return; this.cur = null; if (f === this.pal) this.app.gone(); this.meet(f); } // друг пропал: карточка и счёт остаются, знакомимся по новым цифрам
   async drop() {
-    const f = this.cur; if (this.busy) return; if (f.st !== 'none') { this.busy = true; this.msg = ''; this.draw(); this.leaving = f; const r = await this.link(f).leave(); this.leaving = null; this.busy = false; if (!r.ok && f.st !== 'none') { this.msg = why(r); this.draw(); return; } }
+    const f = this.cur; if (this.busy || !(await this.part(f))) return;
     const on = f === this.pal; if (on) this.app.gone(); this.box.l = this.box.l.filter((x) => x !== f); this.links.delete(f.id); this.save(); this.cur = null; if (!on && this.last) { this.list(); return; } $('#dlgPair').close(); if (!on) this.app.fresh();
   }
   shut() { // окно закрыли
@@ -187,19 +205,19 @@ export class Pair {
   }
 
   bind() {
-    const box = $('#pairBox'), win = $('#pairWin'), name = () => { const i = $('#pairName'), f = this.cur; if (i && f) { f.name = tidy(i.value); this.save(); } };
+    const box = $('#pairBox'), win = $('#pairWin'), name = () => { const i = $('#pairName'), f = this.cur; if (i && f) { f.name = tidy(i.value); this.save(); const a = win.querySelector('.p-about'); if (a) a.textContent = this.about(f); } };
     box.addEventListener('click', async (e) => {
       const b = e.target.closest('button'); if (!b) return; if (b.dataset.side) { this.side = b.dataset.side; this.card(); return; }
-      const k = b.dataset.p, f = this.last; if (k === 'one') this.app.one(); else if (k === 'two') this.meet(); else if (k === 'again') this.meet(f); else if (k === 'list') this.list(); else if (k === 'play') { b.disabled = true; await this.play(f, box.dataset.me); b.disabled = false; }
+      const k = b.dataset.p, f = this.last; if (k === 'one') this.app.one(); else if (k === 'two') this.meet(); else if (k === 'again') this.meet(f); else if (k === 'enter') this.meet(f, true); else if (k === 'renew') { this.cur = f; this.view = 'renew'; this.was = this.msg = ''; this.app.hide(); this.app.open('#dlgPair'); this.draw(); } else if (k === 'list') this.list(); else if (k === 'play') { b.disabled = true; await this.play(f, box.dataset.me); b.disabled = false; }
     });
     win.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return; const k = b.dataset.p, D = b.dataset;
       if (D.f) { this.pick = D.f; $('#dlgPair').close(); this.app.fresh(); } else if (D.edit) { this.cur = this.box.l.find((f) => f.id === D.edit); this.view = 'edit'; this.draw(); }
       else if (k === 'two') this.meet(); else if (k === 'pin') { this.typing = true; this.msg = ''; this.draw(); } else if (k === 'mine') { this.typing = false; this.msg = ''; if (this.cur.st === 'none') this.invite(); this.draw(); } else if (k === 'digits') this.invite();
-      else if (k === 'keep' || k === 'named') { name(); this.list(); this.app.draw(); } else if (k === 'ask') { name(); this.view = 'drop'; this.draw(); } else if (k === 'drop') this.drop(); else if (k === 'yes' || k === 'no') { name(); this.confirm(k === 'yes'); } else if (k === 'in') { name(); if (this.cur.g) this.app.sit(this.cur); else this.play(this.cur, 'b'); }
+      else if (k === 'keep') this.list(); else if (k === 'named') this.named(); else if (k === 'renew') { name(); this.view = 'renew'; this.draw(); } else if (k === 'leave') this.renew(); else if (k === 'stay') { $('#dlgPair').close(); this.app.fresh(); } else if (k === 'ask') { name(); this.view = 'drop'; this.draw(); } else if (k === 'drop') this.drop(); else if (k === 'yes' || k === 'no') { name(); this.confirm(k === 'yes'); } else if (k === 'in') { name(); if (this.cur.g) this.app.sit(this.cur); else this.play(this.cur, 'b'); }
     });
     win.addEventListener('input', (e) => { if (e.target.id === 'pairName') name(); else if (e.target.id === 'pairPin') { this.msg = ''; const v = this.pinned(); this.draw(); if (v.length === 6) this.join(v); } });
-    win.addEventListener('keydown', (e) => { if (e.key !== 'Enter' || e.target.id !== 'pairName') return; name(); e.target.blur(); if (this.view === 'edit') { this.list(); this.app.draw(); } else if (this.cur.g && !this.host) this.app.sit(this.cur); });
+    win.addEventListener('keydown', (e) => { if (e.key !== 'Enter' || e.target.id !== 'pairName') return; name(); e.target.blur(); if (this.view === 'edit') this.named(); else if (this.cur.g && !this.host) this.app.sit(this.cur); });
     $('#dlgPair').addEventListener('close', () => { if (!$('#dlgPair').open) this.shut(); }); $('#askYes').onclick = () => this.reply(true); $('#askNo').onclick = () => this.reply(false);
   }
 }
