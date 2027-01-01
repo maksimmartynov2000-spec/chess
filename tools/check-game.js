@@ -39,6 +39,15 @@ fit: [...['#revSay', '#revText', '#revMain', '#revMore', '#revHead', '#revCap', 
   };
   return { st, tap, rest, words, walk };
 };
+// Игра на двух экранах: два окна с разным хранилищем и подставной сервер. Настоящий адрес из js/two.js перехватывает браузер, до настоящего сервера проверка не доходит
+const TWO = /TWO_URL = '([^']+)'/.exec(fs.readFileSync(path.join(ROOT, 'js/two.js'), 'utf8'))[1];
+const hand = (h) => { // палец: касание настоящее, и то, чего касаемся, ничем не закрыто
+  const tap = async (q) => { const b = await h.p.$eval(q, (e) => { e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2, t = document.elementFromPoint(x, y); return [x, y, !!t && (e === t || e.contains(t)), Math.round(Math.min(r.width, r.height))]; }); if (!b[2]) h.ok(false, `${q} чем-то закрыта`); if (b[3] < 44) h.ok(false, `${q} мала: ${b[3]}`); await h.p.touchscreen.tap(b[0], b[1]); await h.p.waitForTimeout(60); };
+  const see = (q) => h.p.evaluate((x) => { const e = document.querySelector(x); return e && e.offsetHeight && (!e.closest('dialog') || e.closest('dialog').open) ? e.innerText.replace(/\s+/g, ' ').trim() : ''; }, q), wait = (q, t = '') => h.until(`(() => { const e = document.querySelector(${JSON.stringify(q)}); return !!e && !!e.offsetHeight && (!e.closest('dialog') || e.closest('dialog').open) && e.innerText.replace(/\\s+/g, ' ').includes(${JSON.stringify(t)}); })()`);
+  const type = async (q, t) => { await tap(q); await h.p.keyboard.type(t, { delay: 20 }); }, rest = (moves) => h.until(`__app.idle && __app.game.moves.length === ${moves} && !__app.stage.film`), box = () => h.p.evaluate(() => JSON.parse(localStorage.getItem('app--:two'))), past = () => h.p.evaluate(() => __app.shelves.past('').p);
+  const fit = async (t) => { const b = await h.p.evaluate(() => { const d = document.querySelector('dialog[open]'); if (!d) return 'окна нет'; const r = d.getBoundingClientRect(), bad = []; if (r.top < 0 || r.bottom > innerHeight + 1 || r.left < 0 || r.right > innerWidth + 1) bad.push('окно за краем'); if (d.scrollWidth > d.clientWidth + 1) bad.push('вбок'); for (const e of d.querySelectorAll('button, input:not([type=range])')) { const q = e.getBoundingClientRect(); if (q.height && Math.min(q.width, q.height) < 43.5) bad.push(`мала: ${e.textContent || e.id} ${Math.round(q.height)}`); if (e.nodeName === 'BUTTON' && e.scrollWidth > e.clientWidth + 1) bad.push(`не влезло: ${e.textContent}`); } if (d.scrollHeight > d.clientHeight + 1) bad.push(`прокрутка ${d.scrollHeight - d.clientHeight}`); return bad.join('; '); }); h.ok(!b, t + (b ? ' — ' + b : '')); };
+  return { tap, see, wait, type, rest, box, past, fit, move: async (a, b) => { await h.move(a, b); } };
+};
 const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
 
 (async () => {
@@ -49,10 +58,15 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
   // Отдельная вкладка на каждый случай: moves — партия, с которой начинаем
   async function scene(title, o, fn) {
     const log = []; const ok = (c, t) => { if (process.env.LIVE) console.log(c ? '  ✓' : '  ✗', t); log.push((c ? '  ✓ ' : '  ✗ ') + t); if (!c) fails++; };
-    const ctx = await browser.newContext({ viewport: { width: o.w || 393, height: o.h || 852 }, deviceScaleFactor: o.d || +process.env.DPR || 1, hasTouch: true, serviceWorkers: 'block', reducedMotion: o.motion ? 'no-preference' : 'reduce' });
-    const p = await ctx.newPage(); p.setDefaultTimeout(40000); const errs = [];
-    p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
-    try {
+    const all = [], errs = [], srv = o.two ? await (await import('./two-mock.mjs')).start() : null;
+    const open = async (o) => {
+      const ctx = await browser.newContext({ viewport: { width: o.w || 393, height: o.h || 852 }, deviceScaleFactor: o.d || +process.env.DPR || 1, hasTouch: true, serviceWorkers: 'block', reducedMotion: o.motion ? 'no-preference' : 'reduce' }); all.push(ctx);
+      const p = await ctx.newPage(), net = { off: false }; p.setDefaultTimeout(40000);
+      p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !(srv && m.location().url === TWO)) errs.push(m.text()); }); // отказ подставного сервера — часть проверки
+      if (srv) await ctx.route((u) => u.hostname !== '127.0.0.1', async (q) => {
+        if (q.request().url() !== TWO) { errs.push('чужой адрес ' + q.request().url()); await q.abort(); return; } if (net.off) { await q.abort(); return; }
+        try { const a = await fetch(srv.url, { method: 'POST', body: q.request().postData() }); await q.fulfill({ status: a.status, headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' }, body: await a.text() }); } catch (e) { await q.abort().catch(() => {}); }
+      });
       const data = { settings: { effects: 'full', sound: 'on', eco: 'off', spin: 'on', ...o.set }, ...o.store };
       if (o.moves && !o.raw) data.game = { v: 1, mode: o.mode || 'friend', bot: o.bot || 'fitil', me: o.me || 'w', moves: o.moves, over: null };
       await p.addInitScript((d) => { if (sessionStorage.getItem('был')) return; sessionStorage.setItem('был', '1'); for (const k in d) localStorage.setItem('app--:' + k, JSON.stringify(d[k])); }, data);
@@ -84,11 +98,14 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
         same: async (t) => { const b = await p.evaluate(() => same()); ok(!b, t + (b ? ' — ' + b : '')); },
         shot: async (n) => { await p.evaluate(() => shot()); await p.screenshot({ path: path.join(WORK, `game-${n}.png`) }); },
       };
-      await fn(h);
+      return Object.assign(h, { srv, net, other: open });
+    };
+    try {
+      await fn(await open(o));
       ok(!errs.length, 'без ошибок ' + errs.join('; '));
     } catch (e) { ok(false, e.message.split('\n')[0]); }
     out.push(title + ':\n' + log.join('\n')); console.log(out[out.length - 1]);
-    await ctx.close();
+    for (const c of all) await c.close(); if (srv) await srv.close();
   }
 
   const only = process.argv[2];
@@ -1569,6 +1586,20 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       h.ok(o.calm && o.seen.join(' → ') === 'всё полное → мельче точки → мельче точки, проще тени' && o.low[0] >= .55 && o.low[1] === 1024, `не успевает — ${o.seen.join(' → ')}`);
       h.ok(o.back, 'настройка возвращает полную картинку'); h.ok(/50 кадров.*моменты 25/.test(o.text), `в настройках: «${o.text}»`);
       h.ok(o.n > 0 && o.whole, `модель для тени есть у ${o.n} фигур из 6, на экране рисуется основная`); h.ok(o.tri < 520000, `в движении ${Math.round(o.tri / 1000)} тысяч треугольников вместе с тенями`);
+    }],
+    // имена вымышленные; «первый» зовёт, «второй» вводит цифры
+    ['на двух экранах: знакомство и первая партия', { two: 1, store: { game: { v: 1, mode: 'bot', bot: 'moh', rate: 1000, me: 'w', moves: ['d2d4', 'd7d5'], over: null, id: 'partiya1', n: {}, t: 5, b: 4 }, pick: { mode: 'bot', bot: 'moh', rate: 1000, side: 'w' } } }, async (h) => {
+      const g = await h.other({ set: { spin: 'off' } }), A = hand(h), B = hand(g), old = await h.p.evaluate(() => localStorage.getItem('app--:game')), log = h.srv.log;
+      await A.tap('#menu'); await A.tap('#toNew'); await A.tap('#mode [data-v=friend]'); await A.wait('#pairBox', 'На двух экранах'); await A.fit('выбор: на одном экране или на двух'); await h.shot('two-1-vybor'); h.ok(!log.length && await A.box() === null, 'пока не нажали — ни запроса, ни записи');
+      await A.tap('[data-p=two]'); await A.wait('#pairNum .digits i:not(.no)'); const pin = (await A.see('#pairNum')).replace(/\D/g, ''); h.ok(/^\d{6}$/.test(pin), `цифры: ${pin}`); await A.fit('окно с цифрами'); await h.shot('two-2-cifry');
+      await B.wait('#dlgNew'); await B.tap('#mode [data-v=friend]'); h.ok(/не поворачивается/.test(await B.see('#pairBox')), 'на одном экране без поворота: ' + await B.see('#pairBox')); await B.tap('[data-p=two]'); await B.wait('#pairNum .digits i:not(.no)'); await B.tap('[data-p=pin]'); await g.p.keyboard.type(String(999999 - pin)); await B.wait('#pairWin .p-msg', 'Таких цифр нет'); await g.p.keyboard.type(pin.slice(0, 4)); await B.fit('ввод цифр'); await g.shot('two-3-vvod'); await g.p.keyboard.type(pin.slice(4));
+      await B.wait('#pairName'); h.ok(/Ждём ответа друга/.test(await B.see('#pairWin')), 'второй ждёт и пишет имя'); await B.type('#pairName', 'Кирилл'); await B.fit('второй ждёт'); await g.shot('two-4-zhdet');
+      await A.wait('#hPair', 'Кто-то ввёл ваши цифры'); await A.type('#pairName', 'Аня'); await A.fit('кто это'); await h.shot('two-5-kto'); await A.tap('[data-p=yes]'); await h.until("__app.game.mode === 'two' && __app.idle"); h.ok(await A.see('#foeName') === 'Аня' && await A.see('#foeInfo') === 'играет чёрными' && await A.see('#status') === 'Ваш ход', `у первого: ${await A.see('#top')}, ${await A.see('#status')}`); await h.shot('two-6-partiya');
+      await B.wait('[data-p=in]'); h.ok(await g.p.inputValue('#pairName') === 'Кирилл', 'имя ещё пишут — окно не закрылось само, появилась кнопка'); await B.tap('[data-p=in]'); await g.until("__app.game.mode === 'two' && __app.idle && Math.cos(__app.stage.az) < -.99"); h.ok(await B.see('#foeName') === 'Кирилл' && await B.see('#status') === 'Ходит Кирилл' && await g.p.evaluate(() => Math.cos(__app.stage.az) < 0), 'у второго: чёрные снизу, ' + await B.see('#status'));
+      await A.move('f2', 'f3'); await g.until('__app.game.moves.length === 1'); await B.rest(1); h.ok(await B.see('#status') === 'Ваш ход', 'ход пришёл: ' + await B.see('#bottom .who')); await g.shot('two-7-hod'); await B.move('e7', 'e5'); await A.rest(2); await A.move('g2', 'g4'); await B.rest(3); await h.p.waitForTimeout(200); await A.rest(3); h.ok(await A.see('#status') === 'Ходит Аня', 'первый ждёт'); await h.shot('two-8-zhdem'); await B.move('d8', 'h4');
+      await A.wait('#dlgEnd'); await B.wait('#dlgEnd'); h.ok(await A.see('#hEnd') === 'Аня побеждает' && await A.see('#endRate') === 'Счёт 0 : 1', `у первого: ${await A.see('#dlgEnd')}`); h.ok(await B.see('#hEnd') === 'Вы победили!' && await B.see('#endRate') === 'Счёт 1 : 0', `у второго: ${await B.see('#dlgEnd')}`); await A.fit('итог'); await h.shot('two-9-itog');
+      const a = await A.past(), b = await B.past(); h.ok(a.length === 1 && b.length === 1 && [...a, ...b].every((r) => r.m === 'friend' && r.d === 2 && r.r === 'b' && r.y === 'mate' && !/Аня|Кирилл/.test(JSON.stringify(r))) && a[0].c === 'w' && b[0].c === 'b', 'в записях по одной партии, без имён'); h.ok(await h.p.evaluate(() => localStorage.getItem('app--:game')) === old, 'партия с соперником не тронута');
+      await B.tap('#again'); await B.wait('#dlgEnd .p-msg', 'Начнём, когда Кирилл'); await g.shot('two-10-gotov'); await A.tap('#again'); await h.until("__app.game.mode === 'two' && !__app.game.moves.length && __app.idle"); await g.until("!__app.game.moves.length && __app.idle"); h.ok(await A.see('#foeInfo') === 'играет белыми' && await B.see('#foeInfo') === 'играет чёрными' && !await B.see('#dlgEnd'), '«Сыграть ещё»: цвета поменялись, у второго партия открылась сама'); await h.same('фигуры на местах'); await g.same('и у второго');
     }],
   ].filter((s, i) => { const part = /^(\d+)\/(\d+)$/.exec(only || ''); return part ? i % part[2] === part[1] - 1 : !only || s[0].includes(only); }); // «1/3» — каждый третий случай, начиная с первого: три таких прогона рядом — это весь набор
   const run = async () => { for (let s; (s = S.shift());) await scene(...s); };
