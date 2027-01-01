@@ -38,7 +38,7 @@ const MSG = '<p class="hint p-msg" role="status"></p>', PIN = '<div class="p-or"
 // app: { follow() — с другом на доске что-то новое, draw() — поменялась связь, sit(друг) — открыть его партию, gone() — друга больше нет, toast(текст, мс),
 //   past(друг, партия) — записать итог, которого сервер уже не покажет, open(окно), free() — человеку не мешаем, ready() — на экране итог или наши окна: новую партию можно открыть сразу, one() — партия на одном экране, fresh() — окно новой партии, hide() — закрыть его, left() — знакомство закрыли, spin() — поворачивается ли доска }
 export class Pair {
-  constructor(shelves, app) { this.T = shelves; this.app = app; this.links = new Map(); this.sent = this.tm = this.kt = 0; this.wish = this.side = this.pick = this.view = this.msg = this.was = ''; this.typing = this.host = this.busy = false; this.cur = this.rung = this.leaving = this.going = null; this.load(); this.bind(); }
+  constructor(shelves, app) { this.T = shelves; this.app = app; this.links = new Map(); this.sent = this.tm = this.kt = 0; this.wish = this.side = this.pick = this.view = this.msg = this.was = ''; this.typing = this.host = this.busy = false; this.cur = this.rung = this.leaving = this.going = this.joining = null; this.load(); this.bind(); }
   met(f) { return f.st === 'friends' || !!f.saw || !!f.era; } // знакомы: сейчас или раньше
   load() { // открыта полка; у прежней связи молчат, а опоздавший ответ ляжет на свою полку
     for (const t of this.links.values()) t.watch(false); this.links = new Map();
@@ -136,8 +136,11 @@ export class Pair {
     this.cur = f || this.box.l.find((x) => !this.met(x)) || this.add(); this.view = this.msg = this.was = ''; this.typing = typing; this.host = false; this.app.hide();
     this.app.open('#dlgPair'); const t = this.link(this.cur); if (this.cur.st === 'none' && !typing) this.invite(); t.watch(true); this.draw();
   }
-  async invite() { const f = this.cur; this.busy = true; this.msg = ''; this.draw(); const r = await this.link(f).invite(); this.busy = false; if (f !== this.cur) return; if (!r.ok && f.st === 'none') this.msg = why(r); this.draw(); }
-  async join(pin) { const f = this.cur; if (this.busy) return; this.busy = true; this.msg = 'Проверяем…'; this.draw(); const r = await this.link(f).join(pin); this.busy = false; if (f !== this.cur) return; this.msg = r.ok ? '' : why(r); if (r.ok) this.typing = false; else if ($('#pairPin')) { $('#pairPin').value = ''; this.pinned(); } this.draw(); }
+  async invite() { const f = this.cur; this.busy = true; this.msg = ''; this.draw(); const r = await this.link(f).invite(); if (this.joining) return; /* тем временем набрали цифры друга: дальше решает join */ this.busy = false; if (f !== this.cur) return; if (!r.ok && f.st === 'none') this.msg = why(r); this.draw(); }
+  async join(pin) { // свои цифры могли ещё не прийти — связь спросит по очереди. Поправили, пока проверяли, — следом проверим то, что набрано теперь
+    this.msg = 'Проверяем…'; this.draw(); if (this.joining) return; const f = this.cur, my = this.joining = {}; this.busy = true; const r = await this.link(f).join(pin); if (my !== this.joining) return; /* окно закрыли */ this.joining = null; this.busy = false;
+    const i = $('#pairPin'), now = i ? i.value : ''; if (!r.ok && now.length === 6 && now !== pin) { this.join(now); return; } this.msg = r.ok || (i && now !== pin) ? '' : why(r); if (r.ok) this.typing = false; else if (i && now === pin) { i.value = ''; this.pinned(); } this.draw();
+  }
   async confirm(yes) {
     const f = this.cur; if (this.busy) return; this.busy = this.host = yes; this.msg = ''; this.draw(); const r = await this.link(f).confirm(yes); if (f !== this.cur) return;
     if (!yes && !this.met(f)) { f.name = ''; this.save(); } /* имя незнакомца следующему не достанется */ if (yes && f.st === 'friends') await this.play(f, 'w'); this.busy = false; if (f !== this.cur) return; if (!r.ok) this.msg = why(r); this.draw(); // позвавший — белыми, первая партия сразу
@@ -170,7 +173,7 @@ export class Pair {
     const m = el.querySelector('.p-msg'); if (m) m.textContent = this.msg;
   }
   pinned() { const i = $('#pairPin'), v = i.value = i.value.replace(/\D/g, '').slice(0, 6); $('#pairNum').innerHTML = digits(v, v.length); return v; }
-  list() { this.cur = null; this.view = 'list'; this.was = this.msg = ''; this.busy = false; this.app.hide(); this.app.open('#dlgPair'); this.draw(); }
+  list() { this.cur = this.joining = null; this.view = 'list'; this.was = this.msg = ''; this.busy = false; this.app.hide(); this.app.open('#dlgPair'); this.draw(); }
   named() { this.adopt(this.cur); this.save(); this.list(); this.app.draw(); }
   async part(f) { // закрыть игру у обоих; не вышло — сказать и ничего не менять
     if (f.st === 'none') return true; this.busy = true; this.msg = ''; this.draw(); this.leaving = f; const r = await this.link(f).leave(); this.leaving = null; this.busy = false; if (r.ok || f.st === 'none') { if (this.going === f) this.going = null; return true; } this.msg = why(r); this.draw(); return false;
@@ -181,7 +184,7 @@ export class Pair {
     const on = f === this.pal; if (on) this.app.gone(); this.box.l = this.box.l.filter((x) => x !== f); this.links.delete(f.id); this.save(); this.cur = null; if (!on && this.last) { this.list(); return; } $('#dlgPair').close(); if (!on) this.app.fresh();
   }
   shut() { // окно закрыли
-    const f = this.cur; this.cur = null; this.view = this.was = this.msg = ''; this.typing = this.host = this.busy = false; if (!f) return;
+    const f = this.cur; this.cur = this.joining = null; this.view = this.was = this.msg = ''; this.typing = this.host = this.busy = false; if (!f) return;
     if (f !== this.pal) { this.link(f).watch(false); if (f.st === 'asked') f.told = 'who'; if (f.st === 'none' && !this.met(f)) { this.box.l = this.box.l.filter((x) => x !== f); this.links.delete(f.id); } this.save(); this.app.left(); }
   }
 
