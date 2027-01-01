@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2027-01-01·c706ef9e">
+<meta name="app-build" content="2027-01-01·5e503246">
 <meta name="app-version" content="32">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
@@ -102,7 +102,7 @@
   /* посмотреть партию: сцена та же, сверху — чья партия, снизу — карточка; высота карточки не меняется, иначе прыгала бы доска */
   #rev { position: fixed; inset: 0; z-index: 4; display: none; pointer-events: none; } .rev #rev { display: block; } .rev .bar, .rev #call, .rev #say { visibility: hidden; } #rev > * { pointer-events: auto; }
   #revTop { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 8px calc(16px + env(safe-area-inset-left)); background: linear-gradient(rgba(3, 6, 16, .82), rgba(3, 6, 16, .6) 70%, transparent); }
-  #revTop .who { flex: 1; max-width: none; } #revTop .who b { outline: none; } #revTop .icon { background: var(--panel); }
+  #revTop .who { flex: 1; max-width: none; } #revTop .who b { outline: none; } #revInfo i { font-style: normal; white-space: nowrap; } #revInfo .dot { white-space: pre-wrap; } #revTop .icon { background: var(--panel); }
   #revCard { position: absolute; left: calc(10px + env(safe-area-inset-left)); right: calc(10px + env(safe-area-inset-right)); bottom: calc(10px + env(safe-area-inset-bottom)); max-width: 620px; margin: 0 auto; padding: 14px 16px 10px; border: 1px solid var(--gold); border-radius: 18px; background: rgba(11, 18, 38, .94); box-shadow: 0 8px 30px rgba(0, 0, 0, .5); }
   #revSay { min-height: 90px; } #revSteps { display: flex; gap: 6px; height: 7px; margin-bottom: 9px; } #revSteps i { flex: 1; border-radius: 4px; background: #24315c; transition: background .25s; } #revSteps .s-own.on, #revMark.s-own { background: #ffc64d; } #revSteps .s-foe.on, #revMark.s-foe { background: #ff5a34; } #revSteps .s-best.on, #revMark.s-best { background: #35b4ff; } /* три шага, тех же цветов, что стрелки на доске */
   #revRow { display: flex; gap: 11px; } #revRow > div { flex: 1; min-width: 0; } #revMark { flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin-top: 5px; border-radius: 50%; color: #0b1226; font: 800 24px/1 system-ui, sans-serif; } #revMark:empty { display: none; } /* ? — слабый ход, ! — ответ, галочка — как сильнее: понятно и без чтения */
@@ -223,7 +223,7 @@
     #shade { background: linear-gradient(90deg, rgba(3, 6, 16, .8), transparent 27%, transparent 73%, rgba(3, 6, 16, .8)); }
     :root { --edge: max(14px, env(safe-area-inset-left), env(safe-area-inset-right)); }
     #revTop, #revCard { left: auto; right: var(--edge); width: clamp(236px, 28vw, 330px); margin: 0; } #revTop { top: calc(6px + env(safe-area-inset-top)); padding: 0; background: none; } /* лёжа: всё справа, доска слева во всю высоту */
-    #revCard { bottom: calc(8px + env(safe-area-inset-bottom)); padding: 12px 12px 8px; } #rev { padding-left: env(safe-area-inset-left); } #revTop .who b, #revTop .who span { white-space: normal; line-height: 1.15; } #revSay { min-height: 110px; } #revHead { font-size: 20px; line-height: 24px; } #revBtn .btn { font-size: 16px; padding: 4px; } #revNav { gap: 6px; } #revNav .rnd { width: 46px; height: 46px; }
+    #revCard { bottom: calc(8px + env(safe-area-inset-bottom)); padding: 12px 12px 8px; } #rev { padding-left: env(safe-area-inset-left); } #revTop .who b, #revTop .who span { white-space: normal; line-height: 1.15; } #revInfo i { display: block; } #revInfo .dot { display: none; } #revSay { min-height: 110px; } #revHead { font-size: 20px; line-height: 24px; } #revBtn .btn { font-size: 16px; padding: 4px; } #revNav { gap: 6px; } #revNav .rnd { width: 46px; height: 46px; }
     @media (max-height: 380px) { #revTop { gap: 3px; } #revTop .who b { font-size: 17px; } #revTop .who span { font-size: 15px; } } /* маленький телефон: имя и итог — в две-три строки над карточкой */
     .bar { width: calc(150px + var(--edge)); margin: 0; }
     .bar .who { flex: none; width: 100%; max-width: none; } .bar .who b, .bar .who span { white-space: normal; } .won { flex-wrap: wrap; }

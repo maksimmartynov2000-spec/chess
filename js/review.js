@@ -30,7 +30,7 @@ export class Review {
     for (const u of o.moves) { this.mv.push(go(c, u)); this.maps.push(mapOf(c)); }
     this.on = true; this.n = this.mv.length; this.items = []; this.res = null; this.focus = null; this.k = 0; this.moved = false; this.pct = 0; this.fail = false; this.seen = new Set(); this.t0 = performance.now(); this.more = this.a.more(o);
     this.fx = this.s.effects; this.beat = this.s.tempo; this.kino = this.s.kino; this.s.kino = 'off';
-    $('#revName').textContent = o.title; $('#revInfo').textContent = o.info; $('#revAt').max = this.n; $('#revMore').textContent = this.more.text; document.body.classList.add('rev'); $('#revName').focus({ preventScroll: true });
+    $('#revName').textContent = o.title; $('#revInfo').innerHTML = o.info.split(' · ').map((t) => `<i>${t}</i>`).join('<i class="dot"> · </i>'); $('#revAt').max = this.n; $('#revMore').textContent = this.more.text; document.body.classList.add('rev'); $('#revName').focus({ preventScroll: true });
     this.stand(at === undefined ? this.n : Math.min(this.n, Math.max(0, at))); if (at !== undefined) this.moved = true;
     if (o.won !== null) this.study(); this.draw();
   }
@@ -50,8 +50,8 @@ export class Review {
       this.a.notes.set([...this.a.notes.get().filter((x) => x.i !== o.id), { v: RULES, i: o.id, r }].slice(-KEEP)); this.done(r);
     } catch (err) { if (this.stop !== stop) return; e.stop(); this.stop = this.eng = null; if (old) { this.done(old.r); return; } this.fail = true; this.draw(); } // движок отказал: листать ходы это не мешает
   }
-  found(l) { // слабые ходы — по порядку партии; первый показываем сразу, если человек ещё не листает сам. Ход, который почти не уступал лучшему, слабым не зовём
-    this.items = l.filter((m) => m && !(m.loss < LIMIT)).sort((a, b) => b.loss - a.loss).slice(0, MOST).sort((a, b) => a.ply - b.ply).map((m) => ({ ...m, steps: this.steps(m) })).filter((x) => x.steps.length); if (this.focus) { this.focus = this.items.find((x) => x.ply === this.focus.ply) || null; if (this.focus) this.k = Math.min(this.k, this.focus.steps.length - 1); else { this.k = 0; this.stand(this.at); } } // перепроверка могла ход и отменить: тогда показ прерываем
+  found(l) { // слабые ходы — по порядку партии; первый показываем сразу, если человек ещё не листает сам. Ход, который почти не уступал лучшему, слабым не зовём; drop — шансы упали мало (стояли уже плохо), но отдана фигура: такие — на свободные места
+    this.items = l.filter((m) => m && (m.drop || !(m.loss < LIMIT))).sort((a, b) => !!a.drop - !!b.drop || b.loss - a.loss).slice(0, MOST).sort((a, b) => a.ply - b.ply).map((m) => ({ ...m, steps: this.steps(m) })).filter((x) => x.steps.length); if (this.focus) { this.focus = this.items.find((x) => x.ply === this.focus.ply) || null; if (this.focus) this.k = Math.min(this.k, this.focus.steps.length - 1); else { this.k = 0; this.stand(this.at); } } // перепроверка могла ход и отменить: тогда показ прерываем
     if (!this.moved && !this.focus && this.items.length) { // короткая партия считается за секунды: немного подождём, чтобы показать по порядку, а долгую начнём с самого слабого
       const ms = 8000 - (performance.now() - this.t0), g = this.run; if (this.res || ms < 0) this.show(this.items[0]); else { clearTimeout(this.tm); this.tm = setTimeout(() => { if (this.on && g === this.run && !this.res && !this.moved && !this.focus && this.items.length) this.show(this.items[0]); }, ms); this.draw(); }
     } else this.draw();
