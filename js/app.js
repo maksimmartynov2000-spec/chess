@@ -93,7 +93,7 @@ function render() {
   for (let i = 0; i < h.length; i += 2) s += `<span>${i / 2 + 1}.&nbsp;<b${i === h.length - 1 ? ' class="now"' : ''}>${ruSan(h[i])}</b>${h[i + 1] ? ` <b${i + 1 === h.length - 1 ? ' class="now"' : ''}>${ruSan(h[i + 1])}</b>` : ''}</span> `;
   $('#moves').innerHTML = s.trim();
   const n = h.length - 1 >> 1; $('#myInfo').textContent = h.length ? `${n + 1}. ` + h.slice(n * 2).map(ruSan).join(' ') : friend ? 'Партия вдвоём' : `Вы играете за ${me === 'w' ? 'белых' : 'чёрных'}`;
-  $('#undo').disabled = !canUndo(); document.body.classList.toggle('end', !!end && !playing); if (end) { $('#anew span').textContent = won(result()); $('#anew b').textContent = $('#again').textContent = again(); }
+  $('#undo').disabled = !canUndo(); document.body.classList.toggle('end', !!end && !playing); document.body.classList.toggle('fin', ending.g === gen); /* окно итога вот-вот откроется: кнопка под ним не мелькает */ if (end) { $('#anew span').textContent = won(result()); $('#anew b').textContent = $('#again').textContent = again(); }
   if (stage) { viewName(stage.isHome); layout(); }
   M.sayTop(); marks(); // ряд взятых мог перейти на строку ниже — реплика под ним
 }
@@ -384,7 +384,7 @@ async function finish() {
   count(); save(); if (ending.g !== g || !ending.fast) ending = { g }; const show = async () => { if (ending.g !== g || ending.shown) return; ending.shown = true; await figs.shut; if (g === gen) showEnd(); };
   let told = false; const say = () => { if (!told && g === gen) { told = true; if (!$('#dlgEnd').open) call(chess.isCheckmate() ? 'Мат' : r.win ? 'Партия окончена' : 'Ничья', 1900); sound.play(chess.isCheckmate() ? 'mate' : 'end'); } };
   render(); if (stage && r.win) { const k = chess.board().flat().find((p) => p && p.type === 'k' && p.color !== r.win); if (k) await stage.fall(k.square, chess.isCheckmate() ? danger().by : null, say, { how: grade(r), side: r.win, open: show }); say(); } else { say(); if (stage) await stage.bow(); }
-  if (g !== gen || looked === g) return; if (stage) stage.hurry = false; await show(); if (ending.g === g) ending.g = -1;
+  if (g !== gen || looked === g) return; if (stage) stage.hurry = false; await show(); if (ending.g === g) { ending.g = -1; document.body.classList.remove('fin'); }
 }
 // ---------- подсказка и ничья ----------
 // tip.line — вариант движка. Словами, почему ход хорош, пока не говорим: причину будет считать одна функция на двоих — подсказку и разбор партий (docs/razbor.md), из f и line
