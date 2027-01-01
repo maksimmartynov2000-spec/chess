@@ -40,7 +40,7 @@ fit: [...['#revSay', '#revText', '#revMain', '#revMore', '#revHead', '#revCap', 
   };
   return { st, tap, rest, words, walk };
 };
-// Игра на двух экранах: два окна с разным хранилищем и подставной сервер. Настоящий адрес из js/two.js перехватывает браузер, до настоящего сервера проверка не доходит
+// Игра на двух экранах: два окна с разным хранилищем и подставной сервер. LAG=800 — сервер отвечает за 0,8 секунды: так видны ошибки, которых не видно, когда он отвечает сразу. Настоящий адрес из js/two.js перехватывает браузер, до настоящего сервера проверка не доходит
 const TWO = /TWO_URL = '([^']+)'/.exec(fs.readFileSync(path.join(ROOT, 'js/two.js'), 'utf8'))[1];
 // Два друга, которые уже играют: moves — что сыграно; на полках — то же, что на сервере. Первый — белые, «Аня» у него чёрные; у второго друг — «Кирилл»
 async function pals(srv, moves, { over = false, seen = [moves.length, moves.length], ago = 0 } = {}) { // ago — сколько дней на доске ничего не менялось
@@ -67,7 +67,7 @@ const hand = (h) => { // палец: касание настоящее, и то,
     const all = [], errs = [], srv = o.two ? await (await import('./two-mock.mjs')).start() : null, duel = srv && o.moves2 ? await pals(srv, o.moves2.split(' ').filter(Boolean), o.pals) : null;
     const open = async (o) => {
       let net = null; const ctx = await browser.newContext({ viewport: { width: o.w || 393, height: o.h || 852 }, deviceScaleFactor: o.d || +process.env.DPR || 1, hasTouch: true, serviceWorkers: o.net ? 'allow' : 'block', reducedMotion: o.motion ? 'no-preference' : 'reduce' }); all.push(async () => { await ctx.close(); if (net) net.site.close(); });
-      const p = await ctx.newPage(), line = { off: false, lag: 0 }, asked = [], born = Date.now(); p.setDefaultTimeout(40000);
+      const p = await ctx.newPage(), line = { off: false, lag: +process.env.LAG || 0 }, asked = [], born = Date.now(); p.setDefaultTimeout(40000);
       p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !(srv && m.location().url === TWO)) errs.push(m.text()); }); // отказ подставного сервера — часть проверки
       if (srv) await ctx.route((u) => u.hostname !== '127.0.0.1', async (q) => {
         if (q.request().url() !== TWO) { errs.push('чужой адрес ' + q.request().url()); await q.abort(); return; } if (line.off) { await q.abort(); return; }
@@ -1854,8 +1854,23 @@ const hand = (h) => { // палец: касание настоящее, и то,
       await h.p.evaluate(() => { __app.stage.manual = true; }); await A.move('b1', 'c3'); await A.rest(5); h.ok(await A.see('#status') === 'Ходит Аня', 'играем дальше');
     }]),
     ['на двух экранах: ход не сошёлся', { two: 1, moves2: 'e2e4 e7e5' }, async (h) => {
-      const A = hand(h); await A.rest(2); await A.move('g1', 'f3'); await A.rest(3); await h.p.waitForTimeout(300); await h.duel.ask(1, { do: 'move', game: 1, n: 3, move: 'a8a1' }); await h.until("/Ход не сошёлся/.test(document.querySelector('#say').textContent)"); await A.rest(3); h.ok(h.srv.log.some((x) => x.do === 'refuse') && await h.moves() === 'e2e4 e7e5 g1f3', 'невозможный ход снят, партия цела'); await h.same('фигуры на местах');
+      const A = hand(h); await A.rest(2); await A.move('g1', 'f3'); await A.rest(3); await h.until('!__app.pair.live.late'); /* ход дошёл — теперь очередь друга */ await h.duel.ask(1, { do: 'move', game: 1, n: 3, move: 'a8a1' }); await h.until("/Ход не сошёлся/.test(document.querySelector('#say').textContent)"); await A.rest(3); for (let i = 0; i < 100 && !h.srv.log.some((x) => x.do === 'refuse'); i++) await h.p.waitForTimeout(50); /* отказ доходит не сразу */ h.ok(h.srv.log.some((x) => x.do === 'refuse') && await h.moves() === 'e2e4 e7e5 g1f3', 'невозможный ход снят, партия цела'); await h.same('фигуры на местах');
       await h.p.waitForTimeout(300); await h.duel.ask(1, { do: 'move', game: 1, n: 3, move: 'b8c6' }); await A.rest(4); h.ok(await A.see('#status') === 'Ваш ход', 'друг сходил заново');
+    }],
+    ['на двух экранах: два быстрых касания и окно, закрытое посреди ответа', { two: 1, moves2: 'e2e4 e7e5 f1c4' }, async (h) => { // ответ идёт 0,8 секунды: за это время человек успевает многое
+      const g = await h.other(), A = hand(h), B = hand(g), n = (d) => h.srv.log.filter((x) => x.do === d).length, twice = async (p, q) => { const [x, y] = await p.evaluate((q) => { const r = [...document.querySelectorAll(q)].find((e) => e.offsetHeight).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, q); await p.touchscreen.tap(x, y); await p.waitForTimeout(90); await p.touchscreen.tap(x, y); }, card = async (X) => { await X.tap('#menu'); await X.tap('#toNew'); await X.tap('#mode [data-v=friend]'); };
+      await A.rest(3); await B.rest(3); h.line.lag = g.line.lag = 800;
+      // попросили вернуть ход — и тут же ответили на доске: ход друга важнее просьбы
+      await A.tap('#undo'); await B.move('b8', 'c6'); await A.rest(4); await B.rest(4); await h.p.waitForTimeout(2600); h.ok(!await B.see('#dlgAsk') && await A.see('#status') === 'Ваш ход' && await h.moves() === await g.moves(), 'друг сходил, пока шла просьба вернуть, — ходы у обоих одни: ' + await h.moves());
+      // попросили вернуть и сразу сходили сами
+      await A.tap('#undo'); await A.move('g1', 'f3'); await h.until('!__app.pair.live.late && __app.idle'); await h.p.waitForTimeout(3600); if (await B.see('#dlgAsk')) await B.tap('#askNo'); await h.p.waitForTimeout(3600); await A.rest(5); await B.rest(5); h.ok(await h.moves() === await g.moves() && !await B.see('#dlgAsk'), 'сходили сразу после просьбы — ходы у обоих одни: ' + await h.moves()); await h.same('фигуры первого'); await g.same('фигуры второго');
+      // сдаёмся двойным касанием, «Играть» в карточке — тоже
+      const turn = await h.p.evaluate(() => __app.game.moves.length); await B.tap('#menu'); await B.tap('#resign'); await twice(g.p, '#quit'); await A.wait('#dlgEnd', 'Вы победили'); await B.wait('#dlgEnd', 'Кирилл побеждает'); await h.p.waitForTimeout(450); await A.tap('#dlgEnd [data-close]'); await h.p.waitForTimeout(150); await card(A); await A.wait('[data-p=play]'); await twice(h.p, '[data-p=play]');
+      await h.until('__app.game.no === 2 && !__app.game.moves.length && __app.idle'); await h.p.waitForTimeout(2600); h.ok(n('start') === 1 && await h.p.evaluate(() => __app.game.no === 2 && !document.querySelector('dialog[open]')), `«Играть» дважды — партия одна (${n('start')})`); h.ok(n('resign') === 1 && turn > 3, `сдались один раз (${n('resign')})`);
+      await B.wait('#dlgEnd', 'Кирилл зовёт играть'); await twice(g.p, '#again'); await g.until('__app.game.no === 2 && !__app.game.moves.length && __app.idle'); h.ok(n('start') === 1 && await h.p.evaluate(() => __app.game.me) !== await g.p.evaluate(() => __app.game.me), 'приглашение приняли двойным касанием — партия та же');
+      // закрыли окно посреди ответа, потом всё приложение
+      await card(A); await A.tap('[data-p=list]'); await A.tap('[data-edit]'); await A.tap('[data-p=ask]'); await A.tap('[data-p=keep]'); await A.tap('#dlgPair [data-close]'); await h.p.waitForTimeout(200); if (await A.see('#dlgNew')) await A.tap('#dlgNew [data-close]'); const first = await h.p.evaluate(() => __app.game.me) === 'w' ? [A, B, h] : [B, A, g]; await first[0].move('e2', 'e4'); await first[2].again(); await first[0].rest(1); await first[1].rest(1); await first[2].until('!__app.pair.live.late'); h.ok(await h.moves() === 'e2e4' && await g.moves() === 'e2e4' && h.srv.log.filter((x) => x.do === 'move' && x.game === 2).every((x) => x.move === 'e2e4'), 'сходили и сразу закрыли приложение — ход дошёл, он один');
+      h.ok((await A.past()).length === 1 && (await B.past()).length === 1, 'в записях — по одной партии');
     }],
     ['на двух экранах: список друзей', { two: 1, moves2: 'e2e4 e7e5' }, async (h) => {
       const g = await h.other(), A = hand(h), B = hand(g); await A.rest(2); await B.rest(2); const list = async (X) => { await X.tap('#menu'); await X.tap('#toNew'); await X.tap('#mode [data-v=friend]'); await X.tap('[data-p=list]'); await X.wait('#hPair', 'Друзья'); };
