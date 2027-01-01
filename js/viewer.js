@@ -21,7 +21,7 @@ export class Viewer {
     this.mesh = new T.Mesh(); this.mesh.castShadow = this.mesh.receiveShadow = true; this.g.add(this.mesh);
     // одна статуя — вся карта теней ей: тени втрое точнее, чем на доске
     const k = s.hall.key, c = k.shadow.camera;
-    this.was = { pos: k.position.clone(), to: k.target.position.clone(), cam: [c.left, c.right, c.top, c.bottom], nb: k.shadow.normalBias, hid: [s.marks, s.ruin].filter((x) => x && x.visible) };
+    this.was = { pos: k.position.clone(), to: k.target.position.clone(), cam: [c.left, c.right, c.top, c.bottom], nb: k.shadow.normalBias, hid: [s.marks, s.ruin, ...[...s.fallen].flatMap((d) => d.list.map((x) => x.m))].filter((x) => x && x.visible) };
     k.position.set(-4.6, 8.4, 6.6).add(SPOT); k.target.position.copy(SPOT).setY(.8); k.target.updateMatrixWorld();
     Object.assign(c, { left: -1.9, right: 1.9, top: 1.9, bottom: -1.9 }); c.updateProjectionMatrix(); k.shadow.normalBias = .012;
     for (const x of this.was.hid) x.visible = false;
