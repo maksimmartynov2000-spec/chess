@@ -97,7 +97,7 @@ function render() {
   if (reviewing()) return; // экран занят другой партией: закроют её — нарисуем
   const friend = game.mode === 'friend', two = duo(), me = friend ? low() : game.me, foe = other(me), turn = chess.turn(), end = over();
   $('#foeFace').className = 'face ' + foe; $('#foeFace').innerHTML = two ? letter(foeName()) : svg(friend ? 'king' : game.bot);
-  $('#foeName').textContent = friend ? NAME[foe] : foeName(); for (const [k, on] of [['two-me', turn === me && !playing], ['two-foe', turn === foe && !playing]]) document.body.classList.toggle(k, two && !end && on); // чей ход — видно сразу: плашка или свет вокруг герба
+  $('#foeName').textContent = friend ? NAME[foe] : foeName(); document.body.classList.toggle('two', two); for (const [k, on] of [['two-me', turn === me && !playing], ['two-foe', turn === foe && !playing]]) document.body.classList.toggle(k, two && !end && on); // чей ход — видно сразу: плашка или свет вокруг герба
   $('#foeInfo').innerHTML = two ? `играет ${foe === 'w' ? 'белыми' : 'чёрными'}` : !friend && thinking && !end ? 'думает…' : friend ? (turn === foe && !end ? 'сейчас их ход' : 'ждут') : `${bot().title}<i> · </i><u>${game.rate}</u>`; // лёжа сила — своей строкой, без точки
   const check = !end && chess.isCheck();
   $('#status').innerHTML = end ? won(result()) : friend ? (check ? `Шах ${turn === 'w' ? 'белым' : 'чёрным'}!<s> Их ход</s>` : `Ход: ${NAME[turn].toLowerCase()}`) : turn === game.me && (!playing || greeting()) ? (check ? 'Вам шах!<s> Ваш ход</s>' : 'Ваш ход') : `Ходит ${foeName()}`;
@@ -243,7 +243,7 @@ function onPick({ x, y, floor, bodies, off, twice }) {
   const was = hole; hole = idle() && ![...bodies, floor].some((q) => q && chess.get(q)) ? [x, y] : null;
   if (twice && was && hole && bare(was) && bare(hole)) { hole = null; swap(); return; }
   if (playing || (stage.film && !stage.film.greet)) { later = [x, y]; stage.skip(); if (!playing) useLater(); return; } // показ или камера ещё возвращается
-  if (over()) { showEnd(); return; }
+  if (over()) { showEnd(); return; } if (stage.spinning) return; // под пальцем уже не та клетка, в которую целились
   const own = (sq) => { const p = sq && chess.get(sq); return !!p && p.color === mine(); };
   if (sel && myTurn()) {
     const to = new Set(chess.moves({ square: sel, verbose: true }).map((m) => m.to));
@@ -259,7 +259,7 @@ function onPick({ x, y, floor, bodies, off, twice }) {
 }
 // Фигура в руке: повели от своей — поднимается (grab), клетка под ней — ближайшая из возможных (near)
 function grab({ floor, bodies }) {
-  if (playing || over() || reviewing()) return null; const own = (sq) => { const p = sq && chess.get(sq); return !!p && p.color === mine(); }, l = [...bodies, floor].filter(own);
+  if (playing || over() || reviewing() || stage.spinning) return null; const own = (sq) => { const p = sq && chess.get(sq); return !!p && p.color === mine(); }, l = [...bodies, floor].filter(own);
   return l.includes(sel) ? sel : l.find((q) => legal(q).length) || l[0] || null;
 }
 function near(from, p) {
@@ -459,12 +459,13 @@ let endGen = -1;
 
 // ---------- окна ----------
 // Доска отвечает, когда палец поднят, а браузер следом шлёт click в ту же точку. Окно, которое за это мгновение открылось, такой click закрыл бы или нажал бы в нём кнопку.
-// Поэтому в окне считается только нажатие, начатое после его открытия; а если окно открыла доска — не раньше чем через треть секунды: второй удар двойного касания тоже не для него
-let press = { t: 0, up: 0, board: false, out: false }, opened = 0;
-addEventListener('pointerdown', (e) => { press = { t: performance.now(), up: 0, board: e.target.id === 'hall', out: e.target.nodeName === 'DIALOG' }; }, true);
-addEventListener('pointerup', () => { press.up = performance.now(); }, true);
-addEventListener('click', (e) => { if (e.detail && press.t < opened && performance.now() - press.up < 700) { e.stopPropagation(); e.preventDefault(); } }, true); // detail 0 — с клавиатуры; давно не касались — нажал голосовой помощник
-const open_ = (id) => { const d = $(id); if (!d.open) { const now = performance.now(); opened = now + (press.board && (!press.up || now - press.up < 400) ? 350 : 0); d.showModal(); } };
+// Поэтому в окне считается только нажатие, начатое после его открытия; а если окно открыла доска — не раньше чем через треть секунды: второй удар двойного касания тоже не для него.
+// Время берём у самого касания (timeStamp): страница могла задуматься и заметить второй удар позже, чем он был
+let press = { t: 0, up: -1e9, board: false, out: false }, opened = 0; // up: 0 — палец ещё на экране
+addEventListener('pointerdown', (e) => { press = { t: Math.min(e.timeStamp || Infinity, performance.now()), up: 0, board: e.target.id === 'hall', out: e.target.nodeName === 'DIALOG' }; }, true);
+for (const q of ['pointerup', 'pointercancel']) addEventListener(q, () => { press.up = performance.now(); }, true);
+addEventListener('click', (e) => { if (e.detail && press.t < opened && (!press.up || Math.min(e.timeStamp || Infinity, performance.now()) - press.up < 700)) { e.stopPropagation(); e.preventDefault(); } }, true); // detail 0 — с клавиатуры; палец ещё на экране — это click от прошлого касания; давно не касались — нажал голосовой помощник
+const open_ = (id) => { const d = $(id); if (!d.open) { const now = performance.now(); opened = now + (press.board && (!press.up || now - press.up < 400) ? 350 : 0); d.showModal(); if (now - press.up < 400) press.up = performance.now(); /* окно открывалось долго — click от того же касания ещё впереди */ } };
 document.querySelectorAll('dialog').forEach((d) => {
   d.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => d.close()));
   d.addEventListener('click', (e) => { if (e.target === d && press.out && !d.hasAttribute('data-firm') /* на вопрос друга отвечают кнопкой */ && !(d.id === 'dlgEnd' && performance.now() - came < 800)) { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } });

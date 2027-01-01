@@ -945,7 +945,7 @@ export class Stage {
     this.puff(base, .5, 1.0, 9, 1.1); this.puff(base.clone().setY(K.height * .5), .35, .8, 6, 1); this.spray(point, dir, v.side, 34);
     for (const p of this.all) (p.was || (p.was = new V3())).copy(p.g.position);
     for (const d of this.debris) for (const x of d.list) x.f = Math.min(x.f, d.t); // прежние обломки уступают место новым
-    const top = trail && list.find((x) => x.c === K.crown), way = top && trail(top.m.position), D = new Rubble(this, way ? list.filter((x) => x !== top) : list, { rate: R, from: g.position.clone(), height: K.height, side: v.side, kind: v.kind, wave: heavy, keep }); if (heavy) this.heft.split(v, list, point, () => D.apart); if (way) D.crown = new Crown(D, top.c, top.m, way); if (this.easy) D.ease(); this.debris.add(D); this.wake();
+    const top = trail && list.find((x) => x.c === K.crown), way = top && trail(top.m.position), D = new Rubble(this, way ? list.filter((x) => x !== top) : list, { rate: R, from: g.position.clone(), height: K.height, side: v.side, kind: v.kind, wave: heavy, keep }); if (heavy) this.heft.split(v, list, point, () => D.apart); if (way) D.crown = new Crown(D, top.c, top.m, way); if (this.easy) D.ease(); if (eye && !this.film.solo) D.seen = 0; this.debris.add(D); this.wake();
   }
 
   // Миг касания: всё замирает на три кадра, из-под оружия бьёт пыль, плиты и соседи вздрагивают — в тот же кадр, что и звук
@@ -1318,17 +1318,18 @@ export class Stage {
     let a1 = az === undefined ? a0 : az; a1 = a0 + Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0));
     if (Math.abs(Math.abs(a1 - a0) - Math.PI) < .01) a1 = a0 + Math.PI;
     this.vAz = this.vPol = 0;
-    const id = this.lookId = {};
-    const put = (t) => { if (this.lookId !== id) return; const k = ease(t); this.pol = lerp(p0, p1, k); this.az = lerp(a0, a1, k); this.zoom = lerp(z0, zoom, k); };
+    const id = this.lookId = {}, far = sec > 0 && Math.abs(a1 - a0) > .5; this.spin = null;
+    const put = (t) => { if (this.lookId !== id) return; const k = ease(t); this.pol = lerp(p0, p1, k); this.az = lerp(a0, a1, k); this.zoom = lerp(z0, zoom, k); this.spin = far && Math.abs(this.az - a0) > .03 && Math.abs(a1 - this.az) > .06 ? id : null; };
     if (!sec) { put(1); this.wake(); return Promise.resolve(); }
     return this.tween(sec + late, (t) => put(clamp((t * (sec + late) - late) / sec, 0, 1)), true);
   }
+  get spinning() { return !!this.spin && this.spin === this.lookId; } // доска разворачивается и ещё едет: прицелиться в клетку нельзя
   fly(v, sec) { // плавно к запомненному виду
     const a = this.view(), id = this.lookId = {}; this.vAz = this.vPol = 0;
     return this.tween(sec, (t) => { if (this.lookId !== id) return; const k = ease(t); this.az = lerp(a.az, v.az, k); this.pol = lerp(a.pol, v.pol, k); this.zoom = lerp(a.zoom, v.zoom, k); }, true);
   }
   view() { return { az: this.az, pol: this.pol, zoom: this.zoom }; }
-  setView(v) { if (v && [v.az, v.pol, v.zoom].every(Number.isFinite)) { this.az = v.az; this.pol = clamp(v.pol, POL_MIN, POL_MAX); this.zoom = clamp(v.zoom, .75, 3); this.wake(); } }
+  setView(v) { if (v && [v.az, v.pol, v.zoom].every(Number.isFinite)) { this.lookId = null; /* прежний поворот дальше не едет */ this.az = v.az; this.pol = clamp(v.pol, POL_MIN, POL_MAX); this.zoom = clamp(v.zoom, .75, 3); this.wake(); } }
 
   // Двойное касание: второе начато через 40–300 мс после первого и рядом с ним, оба короткие, между ними ни поворота, ни щипка, ни фигуры в руке, ни пропуска показа, а до первого экран 400 мс не трогали:
   // в череде быстрых касаний — выбрал, пошёл, коснулся ещё — пары не бывает.
@@ -1454,7 +1455,7 @@ export class Stage {
     for (const a of [...this.anims]) { a.t = Math.min(1, a.t + (a.cam === true ? wall * Math.max(1, beat) : dt * rush) / a.sec); a.fn(a.t); if (a.t >= 1) { this.anims.delete(a); a.res(); } if (!a.cam) this.shadows = true; }
     for (const p of [...this.limbs]) this.flush(p); if (this.held) this.sway(wall);
     if (this.heft.busy) { if (this.heft.stirs) this.shadows = true; this.heft.step(rush > 1 ? 9 : real); } // качка и дрожь замедления не ждут
-    if (this.debris.size) { const t0 = performance.now(); for (const d of [...this.debris]) d.step(dt); this.cost = performance.now() - t0; for (const p of this.all) (p.was || (p.was = new V3())).copy(p.g.position); } // was — где статуя была в прошлом кадре: обломкам важно, кто и куда едет
+    if (this.debris.size) { const t0 = performance.now(); for (const d of [...this.debris]) { d.step(dt); if (this.film) this.film.tidy(d, dt); } this.cost = performance.now() - t0; for (const p of this.all) (p.was || (p.was = new V3())).copy(p.g.position); } // was — где статуя была в прошлом кадре: обломкам важно, кто и куда едет
     if (this.film) { this.film.step(real); this.dark(this.film.fade); if (this.film.over) this.film = null; } else if (!this.debris.size) { this.easy = false; this.late = 0; }
     if (Math.abs(this.vAz) + Math.abs(this.vPol) > .01) { const g = dt / beat; this.az += this.vAz * g; this.pol = clamp(this.pol + this.vPol * g, POL_MIN, POL_MAX); const k = Math.exp(-g * 5.5); this.vAz *= k; this.vPol *= k; }
     else if (this.moved && !this.fingers) { this.moved = false; if (this.pol > LOW + .01) this.fly({ ...this.view(), pol: LOW }, .5).then(() => { if (!this.fingers && this.onView) { this.onView(); this.glass(); } }); else { if (this.onView) this.onView(); this.glass(); } } // вид повернули пальцем, и он успокоился
