@@ -186,6 +186,7 @@ function saidLost(P, m, Q, r, best = '', ask = false) { // best — лучший
   if (r.kind === 'pass') { // держали ли её до хода: тот же вопрос на доске, где ходит соперник
     const end = r.now ? 'становится ферзём' : 'проходит в ферзи', F = P.isCheck() ? null : flip(P), was = F && runs(F, h.sq, { n: 9000 }), is = was === false && runs(Q, h.sq, { n: 9000 }), far = (s) => Math.max(Math.abs(X(s) - X(r.to)), Math.abs(Y(s) - Y(r.to)));
     const left = is && (m.t === 'k' ? far(m.to) > far(m.from) : (F.remove(m.from), runs(F, h.sq, { n: 9000 }))), mv = { t: m.t, sq: m.from }, go = [h.sq, r.to];
+    if (r.now && r.to === m.to) { const x = { t: m.up || m.t, sq: m.to }; return res('pass', `${Up(who(x))} встал${a_(x)} на ${m.to} под удар: ${by(h)} возьмёт ${it(x)} и станет ферзём`, [m.to, h.sq], go); }
     if (left && (m.t === 'k' || X(m.from) === X(h.sq) || !Q.attackers(r.to, P.turn()).includes(m.to))) return res('pass', `${Up(who(mv))} ${went(mv)} с ${m.from} и больше не держит ${on(h)}: она ${end}`, [m.from, h.sq], go);
     return res('pass', r.slow ? `Пешка соперника с ${h.sq} идёт в ферзи` : was ? `${Up(on(h))} не остановили: она ${end}` : is ? `Теперь ${by(h)} ${end}` : `Пешка соперника с ${h.sq} ${end}`, [h.sq], go);
   }
