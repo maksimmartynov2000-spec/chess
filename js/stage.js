@@ -943,7 +943,7 @@ export class Stage {
     this.puff(base, .5, 1.0, 9, 1.1); this.puff(base.clone().setY(K.height * .5), .35, .8, 6, 1); this.spray(point, dir, v.side, 34);
     for (const p of this.all) (p.was || (p.was = new V3())).copy(p.g.position);
     for (const d of this.debris) for (const x of d.list) x.f = Math.min(x.f, d.t); // прежние обломки уступают место новым
-    const top = trail && list.find((x) => x.c === K.crown), way = top && trail(top.m.position), D = new Rubble(this, way ? list.filter((x) => x !== top) : list, { rate: R, from: g.position.clone(), height: K.height, side: v.side, kind: v.kind, wave: heavy, keep }); if (heavy) this.heft.split(v, list, point, () => D.apart); if (way) D.crown = new Crown(D, top.c, top.m, way); if (this.easy) D.ease(); this.debris.add(D); this.wake();
+    const top = trail && list.find((x) => x.c === K.crown), way = top && trail(top.m.position), D = new Rubble(this, way ? list.filter((x) => x !== top) : list, { rate: R, from: g.position.clone(), height: K.height, side: v.side, kind: v.kind, wave: heavy, keep }); if (heavy) this.heft.split(v, list, point, () => D.apart); if (way) D.crown = new Crown(D, top.c, top.m, way); if (this.easy) D.ease(); if (eye && !this.film.solo) D.seen = 0; this.debris.add(D); this.wake();
   }
 
   // Миг касания: всё замирает на три кадра, из-под оружия бьёт пыль, плиты и соседи вздрагивают — в тот же кадр, что и звук
@@ -1452,7 +1452,7 @@ export class Stage {
     for (const a of [...this.anims]) { a.t = Math.min(1, a.t + (a.cam === true ? wall * Math.max(1, beat) : dt * rush) / a.sec); a.fn(a.t); if (a.t >= 1) { this.anims.delete(a); a.res(); } if (!a.cam) this.shadows = true; }
     for (const p of [...this.limbs]) this.flush(p); if (this.held) this.sway(wall);
     if (this.heft.busy) { if (this.heft.stirs) this.shadows = true; this.heft.step(rush > 1 ? 9 : real); } // качка и дрожь замедления не ждут
-    if (this.debris.size) { const t0 = performance.now(); for (const d of [...this.debris]) d.step(dt); this.cost = performance.now() - t0; for (const p of this.all) (p.was || (p.was = new V3())).copy(p.g.position); } // was — где статуя была в прошлом кадре: обломкам важно, кто и куда едет
+    if (this.debris.size) { const t0 = performance.now(); for (const d of [...this.debris]) { d.step(dt); if (this.film) this.film.tidy(d); } this.cost = performance.now() - t0; for (const p of this.all) (p.was || (p.was = new V3())).copy(p.g.position); } // was — где статуя была в прошлом кадре: обломкам важно, кто и куда едет
     if (this.film) { this.film.step(real); this.dark(this.film.fade); if (this.film.over) this.film = null; } else if (!this.debris.size) { this.easy = false; this.late = 0; }
     if (Math.abs(this.vAz) + Math.abs(this.vPol) > .01) { const g = dt / beat; this.az += this.vAz * g; this.pol = clamp(this.pol + this.vPol * g, POL_MIN, POL_MAX); const k = Math.exp(-g * 5.5); this.vAz *= k; this.vPol *= k; }
     else if (this.moved && !this.fingers) { this.moved = false; if (this.pol > LOW + .01) this.fly({ ...this.view(), pol: LOW }, .5).then(() => { if (!this.fingers && this.onView) { this.onView(); this.glass(); } }); else { if (this.onView) this.onView(); this.glass(); } } // вид повернули пальцем, и он успокоился
