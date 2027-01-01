@@ -322,6 +322,19 @@ export class Film {
     const L = this.look, C = new V3(), P = new V3(), g = Object.create(this.p, { g: { value: { position: new V3() } } }); L.ride = this.p.g.position.clone(); L.by = by; L.lean = this.stage.head(this.p).sub(L.ride);
     if (this.v) for (const e of [.25, .5, .75, 1]) { P.copy(L.tgt).addScaledVector(by, e); C.copy(P).addScaledVector(ray(L.pol, L.az + L.turn * e, new V3()), -L.size / Math.tan(L.fov * Math.PI / 360)); g.g.position.copy(L.ride).addScaledVector(by, e); if (this.spoils(this.v, C, P, L.size) || this.halo(this.v, C, g)) L.alone = true; } // доедет — и жертва окажется у самой головы: до склейки её нет
   }
+  // Крупный обломок не закрывает победителя, не улетает за край кадра, не лезет в самую камеру и не ложится на край доски: at — где он, vel — его скорость, r — размер. Если помешает — чуть меняем разлёт вбок и на зрителя
+  steer(at, vel, r) {
+    const c = this.stage.camera, t = Math.tan(c.fov * Math.PI / 360), p = this.p, g = p.g.position, M = c.matrixWorldInverse, ax = new V3(1, 0, 0).applyQuaternion(c.quaternion).setY(0).normalize(), az = new V3(ax.z, 0, -ax.x).negate(), q = new V3(), A = [.45, .97].map((k) => new V3(g.x, p.K.height * k, g.z).applyMatrix4(M)), D = -A[1].z, w = p.K.radius * .8 / D, x0 = A[1].x / D; let best = null;
+    for (const [sx, sz] of [[0, 0], [.5, 0], [-.5, 0], [0, -.9], [1, 0], [-1, 0], [.6, -.9], [-.6, -.9], [1.1, -1.6], [-1.1, -1.6], [1.9, -.8], [-1.9, -.8]]) {
+      let cost = .25 * Math.abs(sx) + .12 * Math.abs(sz); for (let u = .06; u < .9; u += .06) {
+        q.copy(at).addScaledVector(vel, u).addScaledVector(ax, sx * u).addScaledVector(az, sz * u); q.y -= 4.5 * u * u; if (q.y < r * .5) { if (Math.abs(Math.max(Math.abs(q.x), Math.abs(q.z)) - 4.5) < r) cost += .3; break; } q.applyMatrix4(M); const z = -q.z; if (z < .9) { cost += 1; continue; } const x = q.x / z, y = q.y / z, e = r * .8 / z;
+        if (z < D + .1 && Math.abs(x - x0) < w + e && y + e > A[0].y / D && y - e < A[1].y / D) cost += 1; if (Math.abs(x) + e > t * this.asp) cost += .35;
+      }
+      if (!best || cost < best.cost) best = { cost, sx, sz }; if (!cost) break;
+    }
+    if (best.sx || best.sz) vel.addScaledVector(ax, best.sx).addScaledVector(az, best.sz);
+  }
+
   // Кадр скоро переедет сюда: убрать и тех, кто помешает там
   expect(tgt, size) { const L = this.look; if (!L) return; L.next = { tgt, size }; if (this.k === 1) this.veil(9, this.off); }
 
