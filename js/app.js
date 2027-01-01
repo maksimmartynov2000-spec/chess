@@ -660,10 +660,10 @@ render(); M.opened();
 
 async function opening(intro) {
   try {
-    intro.set(); intro.root.querySelector('.low').style.opacity = 0; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    stage.pace.trial(true); intro.set(); intro.root.querySelector('.low').style.opacity = 0; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     await intro.play();
   } catch (e) { console.error(e); intro.end(); intro.root.remove(); } // что бы ни случилось с заставкой, партия откроется
-  const b = document.body.classList; b.remove('opening'); render();
+  stage.pace.trial(false); const b = document.body.classList; b.remove('opening'); render();
 }
 const SPLASH = $('#splash').cloneNode(true); // чтобы показать заставку ещё раз: для проверок и роликов
 async function replay(name, hold) {

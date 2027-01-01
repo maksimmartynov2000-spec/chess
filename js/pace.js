@@ -23,11 +23,14 @@ export class Pace {
   // Новая партия: сколько раз понижали и можно ли ещё пробовать выше — считаем заново
   reset() { this.tried = this.risen = this.fell = false; this.ease = 0; this.ask = 0; this.work = []; this.frames.length = 0; this.saver = false; }
 
+  // Заставка: под неё подстраиваемся, чтобы шла ровно, но об устройстве по ней не судим — видеокарта ещё холодная, всё собирается впервые. Кончилась — снова та ступень, что запомнена
+  trial(on) { this.loose = on; this.reset(); this.next = !on && this.mode === 'auto' && this.mem ? this.mem.rung : null; }
+
   // ---------- что запомнено ----------
   // saved: { v: версия, rung, by: 'probe' | 'play', ms: сколько длился кадр замера, bad: сколько партий подряд не успевала }
   recall(saved, version) { this.version = version; const o = saved && Number.isInteger(saved.rung) && saved.rung >= 0 && saved.rung <= LAST ? saved : null; this.mem = o; if (o && this.mode === 'auto') this.rung = o.rung; }
   get due() { const m = this.mem; return this.mode === 'auto' && (!m || m.v !== this.version || m.bad >= 2); } // пора мерить
-  note(o) { this.mem = { v: this.version, rung: this.rung, by: 'play', ms: 0, bad: 0, ...this.mem, ...o }; this.keep(this.mem); }
+  note(o) { /* v: 0 — понизили раньше, чем успели померить: замер всё ещё нужен */ this.mem = { v: 0, rung: this.rung, by: 'play', ms: 0, bad: 0, ...this.mem, ...o }; this.keep(this.mem); }
   // Партия кончилась или началась другая
   round() { const m = this.mem; if (this.mode === 'auto' && m && !this.fell && m.bad && this.log.length > MANY * 4) this.note({ bad: 0 }); this.reset(); }
 
@@ -50,7 +53,7 @@ export class Pace {
   // ---------- во время игры ----------
   // ms — от кадра до кадра, пока на доске что-то движется. Возвращает true, если следующие кадры надо мерить целиком (weigh)
   frame(ms) {
-    if (ms > 1000) return; this.log.push(ms); if (this.log.length > 900) this.log.shift(); if (this.fight) this.fight.push(ms);
+    if (ms > 1000) return; if (!this.loose) this.log.push(ms); if (this.log.length > 900) this.log.shift(); if (this.fight) this.fight.push(ms);
     if (this.mode !== 'auto' || ms > 200 || this.ask) return; this.frames.push(ms); if (this.frames.length < MANY) return;
     const m = at(up(this.frames), .6); this.frames.length = 0; this.slow = m > LATE; if (!this.slow) this.saver = false;
     if (this.slow ? this.rung < LAST : this.rung > 0 && !this.tried) { this.ask = PROBES; this.work = []; }
@@ -63,7 +66,7 @@ export class Pace {
   }
   // Ступень меняется, только когда этого не видно: сцена стоит или кадр сменился. Сообщает, что поменялась
   turn() {
-    if (this.next === null) return false; const r = this.next, down = r > this.rung; this.next = null; if (r === this.rung || this.mode !== 'auto') return false; this.rung = r;
+    if (this.next === null) return false; const r = this.next, down = r > this.rung; this.next = null; if (r === this.rung || this.mode !== 'auto') return false; this.rung = r; if (this.loose || (this.mem && r === this.mem.rung)) return true;
     const bad = down && !this.fell ? ((this.mem && this.mem.bad) || 0) + 1 : (this.mem && this.mem.bad) || 0; if (down) this.fell = true; this.note({ rung: r, by: 'play', bad }); return true;
   }
 

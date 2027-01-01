@@ -22,12 +22,12 @@ export class Prep {
   tick() { this.timer = 0; if (this.s.hushed) return; const ms = this.free ? this.next() : WAIT; if (ms) this.later(ms); }
   // Один шаг. Возвращает, сколько ждать до следующего; 0 — готово
   next() {
-    if (!this.plan) { if (!this.more) return 0; this.more = false; this.plan = this.steps(); }
+    if (!this.plan) { if (!this.more) return 0; this.more = false; this.what = 'сверка'; this.plan = this.steps(); }
     const t = performance.now(), r = this.plan.next(); this.log.push([this.what, performance.now() - t]); if (!r.done) return r.value || GAP; this.plan = null; return this.more ? GAP : 0;
   }
   async rush() { this.more = true; while (this.next()) await new Promise((r) => setTimeout(r)); } // всё сразу — для проверок
 
-  first(what) { this.what = what; if (this.did.has(what)) return false; this.did.add(what); return true; }
+  first(what) { if (this.did.has(what)) return false; this.what = what; this.did.add(what); return true; }
   *steps() {
     const s = this.s, r = s.renderer, kino = s.kino !== 'off' && !s.still, kinds = new Map(); if (s.effects === 'off') return; // не разбиваются — и готовить нечего
     for (const p of s.pieces.values()) kinds.set(p.K.letter, p.K);
