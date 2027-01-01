@@ -140,6 +140,7 @@ function fork(m) { // пошедшая фигура напала сразу на
 }
 
 function layout() { // сколько места занято: сверху и снизу, а на широком экране — по бокам
+  if (!stage) return; // зал ещё грузится или его нет совсем, а партия уже кончилась
   const e = $('#dlgEnd').open && $('#dlgEnd');
   const t = $('#top').getBoundingClientRect(), b = $('#bottom').getBoundingClientRect(), side = t.right < innerWidth / 2, i = stage.inset;
   const n = side ? { top: 4, bottom: 4, left: t.right + 2, right: innerWidth - b.left + 2 } : { top: $('#foeFace').getBoundingClientRect().bottom + 8, bottom: innerHeight - b.top + 4, left: 0, right: 0 };
