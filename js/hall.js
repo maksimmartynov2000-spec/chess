@@ -8,6 +8,7 @@ const { Vector3: V3 } = T;
 const POWER = 28;
 export const FLOOR = -.42; // пол зала; доска стоит на помосте, её верх — y = 0
 export const EDGE = 4.5;   // край каймы доски от середины; поле кончается на 4
+export const NUMS = 4.2; // стоящий телефон: досюда от середины доски занимают цифры рядов, дальше — край экрана
 
 // ---- размеры (клетка — единица)
 const NAVE = 7, CROSS = 6.5;             // колонны средокрестия стоят на x = ±NAVE; стены с арками — на z = ±CROSS
@@ -542,17 +543,18 @@ export function buildHall(scene, tex, renderer) {
     x.fillStyle = '#1a2234'; x.fillRect(0, 0, N, N);
     for (let i = 0; i < 9000; i++) { x.fillStyle = rnd() < .5 ? 'rgba(120,145,190,.10)' : 'rgba(0,0,10,.16)'; const r = rnd() * 7; x.fillRect(rnd() * N, rnd() * N, r, r * rnd()); }
     const box = (o, w, c) => { x.strokeStyle = c; x.lineWidth = w; x.strokeRect(o * u, o * u, N - 2 * o * u, N - 2 * o * u); };
-    box(.02, 8, '#0a0f1c'); box(.07, 4, '#b98a45'); box(.445, 4, '#b98a45'); box(.49, 5, '#05080f');
+    box(.02, 8, '#0a0f1c'); box(.07, 4, '#b98a45'); if (nums === 2) box(.485, 3, '#b98a45'); else { box(.445, 4, '#b98a45'); box(.49, 5, '#05080f'); } // на телефоне кромка у самого поля уже: каждая точка нужна цифрам
     x.fillStyle = '#d3a55a'; x.font = `600 ${Math.round(u * .36)}px Georgia, "Times New Roman", serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
     for (let i = 0; i < 8; i++) {
       const p = (EDGE - 4 + .5 + i) * u, e = .295 * u; // ближе к полю: на телефоне внешний край каймы уходит за экран, а буквы видны
-      const put = (t, a, b, r) => { x.save(); x.translate(a, b); x.rotate(r); x.fillText(t, 0, 2); x.restore(); };
-      for (const q of [e, N - e]) { put('abcdefgh'[i], p, q, turn); if (nums) put(String(8 - i), q, p, turn); } // и ближние, и дальние — лицом к игроку: перевёрнутая b читается как q
+      const put = (t, a, b, r, w = 1) => { x.save(); x.translate(a, b); x.rotate(r); x.fillText(t, 0, 2, w * u); x.restore(); }; // w — шире не бывает: шрифты на устройствах разные
+      for (const q of [e, N - e]) { put('abcdefgh'[i], p, q, turn); if (nums === 1) put(String(8 - i), q, p, turn); } // и ближние, и дальние — лицом к игроку: перевёрнутая b читается как q
+      if (nums === 2) { const q = (EDGE - NUMS + .0775) * u; put(String(8 - i), turn ? N - q : q, p, turn, .155); }
     } };
   const R = EDGE, fg = [], Z0 = 3.97, SH = Math.ceil((R + .01 - Z0) * u);
   const lay4 = () => { const sc = document.createElement('canvas'); sc.width = N; sc.height = 4 * SH; const x = sc.getContext('2d');
     for (let i = 0; i < 4; i++) { x.save(); x.beginPath(); x.rect(0, i * SH, N, SH); x.clip(); x.translate(N / 2, i * SH - Z0 * u); x.rotate(i * Math.PI / 2); x.drawImage(fc, -N / 2, -N / 2); x.restore(); } const ft = new T.CanvasTexture(sc); ft.colorSpace = T.SRGBColorSpace; ft.anisotropy = 4; return ft; };
-  const numbers = (on, white) => { const k = (on ? 'n' : '-') + (white ? 'w' : 'b'); if (!sides[k]) { face(on, white ? 0 : Math.PI); sides[k] = lay4(); } fm.material.map = sides[k]; }; // цифры на кайме: на стоящем телефоне её края за экраном, там они в клетках. Кайма рисуется один раз на каждую сторону, потом только меняется
+  const numbers = (kind, white) => { const k = kind + (white ? 'w' : 'b'); if (!sides[k]) { face(kind, white ? 0 : Math.PI); sides[k] = lay4(); } fm.material.map = sides[k]; }; // цифры на кайме: 1 — с двух сторон, 2 — стоящий телефон: только слева от игрока и вплотную к полю, 0 — их там нет (узкий экран, coords в js/stage.js). Кайма рисуется один раз на каждую сторону, потом только меняется
   for (let i = 0; i < 4; i++) { // четыре планки, скошенные углы
     const g = new T.BufferGeometry(), y = .015, o = R, n = 4;
     g.setAttribute('position', new T.Float32BufferAttribute([-o, y, o, o, y, o, n, y, n, -n, y, n, -o, y, o, -o, FLOOR + .26, o + .06, o, FLOOR + .26, o + .06, o, y, o, -n, y, n, n, y, n, n, -.02, n, -n, -.02, n], 3));
@@ -560,7 +562,7 @@ export function buildHall(scene, tex, renderer) {
     const p = g.attributes.position, uv = []; for (let k = 0; k < p.count; k++) uv.push(p.getX(k) / (2 * R) + .5, 1 - (i * SH + Math.min(SH - 1, Math.max(1, (p.getZ(k) - Z0) * u))) / (4 * SH));
     g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.rotateY(i * Math.PI / 2); g.computeVertexNormals(); fg.push(g);
   }
-  const fm = new T.Mesh(T.mergeGeometries(fg), new T.MeshStandardMaterial({ roughness: .5, metalness: .25, envMapIntensity: .9 })); lunar(fm.material, 'float roughnessFactor = .74;'); fm.receiveShadow = true; scene.add(fm); numbers(true, true);
+  const fm = new T.Mesh(T.mergeGeometries(fg), new T.MeshStandardMaterial({ roughness: .5, metalness: .25, envMapIntensity: .9 })); lunar(fm.material, 'float roughnessFactor = .74;'); fm.receiveShadow = true; scene.add(fm); numbers(1, true);
 
   // ---- факелы: огонь
   const flames = torches.map((t, i) => {

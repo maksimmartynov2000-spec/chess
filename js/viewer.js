@@ -54,11 +54,11 @@ export class Viewer {
   get moving() { return this.spin > 0 || !!this.go || Math.abs(this.vYaw) + Math.abs(this.vPol) > .01; }
   // клеток в одной точке экрана: статуя целиком в свободном месте, делённая на приближение
   unit(zoom = this.zoom) {
-    const s = this.stage, H = this.K.height * Math.sin(POL) + 2 * R * Math.cos(POL);
+    const s = this.stage, H = this.K.top * Math.sin(POL) + 2 * R * Math.cos(POL);
     return Math.max(H / Math.max(80, s.h - this.room.top - this.room.bottom) / .93, 2 * R / s.w / .9) / zoom;
   }
   // взгляд не уходит со статуи: чем крупнее, тем дальше от середины можно отойти
-  hold() { const k = Math.min(1, (1 - 1 / this.zoom) * 1.3); this.x = clamp(this.x, -R * k, R * k); this.y = clamp(this.y, -this.K.height / 2 * k, this.K.height / 2 * k); }
+  hold() { const k = Math.min(1, (1 - 1 / this.zoom) * 1.3); this.x = clamp(this.x, -R * k, R * k); this.y = clamp(this.y, -this.K.top / 2 * k, this.K.top / 2 * k); }
 
   step(dt) {
     if (this.go) { const g = this.go; g.t = Math.min(1, g.t + dt / .38); const k = ease(g.t); for (const n of ['x', 'y']) this[n] = lerp(g.a[n], g.b[n], k); this.zoom = Math.exp(lerp(Math.log(g.a.zoom), Math.log(g.b.zoom), k)); if (g.t === 1) this.go = null; }
@@ -69,7 +69,7 @@ export class Viewer {
 
   place() {
     const s = this.stage, c = s.camera, { w, h } = s, tall = clamp((h / w - 1.2) / .7, 0, 1); this.hold();
-    const half = this.unit() * h / 2, d = Math.max(half / Math.tan(lerp(15, 21, tall) * Math.PI / 180), CLOSE), to = new V3(this.x, this.K.height / 2 + this.y, 0).add(SPOT);
+    const half = this.unit() * h / 2, d = Math.max(half / Math.tan(lerp(15, 21, tall) * Math.PI / 180), CLOSE), to = new V3(this.x, this.K.top / 2 + this.y, 0).add(SPOT);
     c.fov = 2 * Math.atan(half / d) * 180 / Math.PI; c.near = .1; c.far = 60;
     c.position.set(0, Math.cos(this.pol), Math.sin(this.pol)).multiplyScalar(d).add(to); c.position.y = Math.max(.06, c.position.y); c.up.set(0, 1, 0); c.lookAt(to);
     c.setViewOffset(w, h, 0, (this.room.bottom - this.room.top) / 2, w, h);
@@ -119,7 +119,7 @@ export class Viewer {
   }
 
   jump(px, py) {
-    const s = this.stage, u = this.unit(), H = this.K.height / 2, b = this.zoom > 1.5 ? { zoom: 1, x: 0, y: 0 } // показанное место — в середину
+    const s = this.stage, u = this.unit(), H = this.K.top / 2, b = this.zoom > 1.5 ? { zoom: 1, x: 0, y: 0 } // показанное место — в середину
       : { zoom: 3.4, x: clamp(this.x + (px - s.w / 2) * u, -R, R) * .8, y: clamp(this.y - (py - (this.room.top + s.h - this.room.bottom) / 2) * u, -H, H) };
     this.go = { t: 0, a: { zoom: this.zoom, x: this.x, y: this.y }, b }; this.spin = 0; s.touch();
   }
