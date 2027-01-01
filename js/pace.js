@@ -38,11 +38,11 @@ export class Pace {
   // draw(ступень) рисует тяжёлый кадр. Идёт по шагам, серия за серией: между ними успевает касание (js/prep.js). Первый кадр серии не считаем: видеокарта просыпается.
   // Время серии делим на число кадров, берём лучшую. Не вышло — null, и ступень прежняя
   *probe(draw) {
-    const run = (r, n) => { draw(r); this.finish(); const t = now(); for (let i = 0; i < n; i++) draw(r); this.finish(); return (now() - t) / n; }, good = (x) => Number.isFinite(x) && x > 0;
-    const one = run(0, 1); yield; const n = one > 60 ? 1 : one > 20 ? 2 : 4, L = n === 1 ? [one] : []; while (L.length < 3) { if (this.away()) return null; L.push(run(0, n)); yield; }
-    if (this.away() || !L.every(good) || Math.max(...L) > Math.min(...L) * SPREAD) return null;
+    const run = (r, n) => { draw(r); this.finish(); const t = now(); for (let i = 0; i < n; i++) draw(r); this.finish(); return (now() - t) / n; }, good = (x) => Number.isFinite(x) && x > 0, off = () => this.away() || this.mode !== 'auto'; // off — свернули, или тем временем выбрали другую картинку
+    const one = run(0, 1); yield; const n = one > 60 ? 1 : one > 20 ? 2 : 4, L = n === 1 ? [one] : []; while (L.length < 3) { if (off()) return null; L.push(run(0, n)); yield; }
+    if (off() || !L.every(good) || Math.max(...L) > Math.min(...L) * SPREAD) return null;
     const ms = Math.min(...L); let rung = RUNGS.findIndex((r) => ms * r.cost <= FIT); if (rung < 0) rung = LAST;
-    if (rung && rung < LAST) { const x = run(rung, n); yield; if (this.away() || !good(x)) return null; if (x > FIT * 1.2) rung++; } // сверяем расчёт с делом
+    if (rung && rung < LAST) { const x = run(rung, n); yield; if (off() || !good(x)) return null; if (x > FIT * 1.2) rung++; } // сверяем расчёт с делом
     if (this.mem && this.mem.bad >= 2) rung = Math.max(rung, this.mem.rung); // замер говорит «успеет», а в двух партиях не успевала: верим партиям
     this.rung = rung; this.next = null; this.mem = { v: this.version, rung, by: 'probe', ms: Math.round(ms * 10) / 10, bad: 0 }; this.keep(this.mem); return this.mem;
   }
