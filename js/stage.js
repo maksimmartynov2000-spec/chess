@@ -1318,18 +1318,18 @@ export class Stage {
     let a1 = az === undefined ? a0 : az; a1 = a0 + Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0));
     if (Math.abs(Math.abs(a1 - a0) - Math.PI) < .01) a1 = a0 + Math.PI;
     this.vAz = this.vPol = 0;
-    const id = this.lookId = {}; this.spin = Math.abs(a1 - a0) > .5 ? { id, a0, a1 } : null;
-    const put = (t) => { if (this.lookId !== id) return; const k = ease(t); this.pol = lerp(p0, p1, k); this.az = lerp(a0, a1, k); this.zoom = lerp(z0, zoom, k); };
+    const id = this.lookId = {}, far = sec > 0 && Math.abs(a1 - a0) > .5; this.spin = null;
+    const put = (t) => { if (this.lookId !== id) return; const k = ease(t); this.pol = lerp(p0, p1, k); this.az = lerp(a0, a1, k); this.zoom = lerp(z0, zoom, k); this.spin = far && Math.abs(this.az - a0) > .03 && Math.abs(a1 - this.az) > .06 ? id : null; };
     if (!sec) { put(1); this.wake(); return Promise.resolve(); }
     return this.tween(sec + late, (t) => put(clamp((t * (sec + late) - late) / sec, 0, 1)), true);
   }
-  get spinning() { const s = this.spin; return !!s && this.lookId === s.id && Math.abs(this.az - s.a0) > .03 && Math.abs(s.a1 - this.az) > .06; } // доска разворачивается и ещё едет: прицелиться в клетку нельзя
+  get spinning() { return !!this.spin && this.spin === this.lookId; } // доска разворачивается и ещё едет: прицелиться в клетку нельзя
   fly(v, sec) { // плавно к запомненному виду
     const a = this.view(), id = this.lookId = {}; this.vAz = this.vPol = 0;
     return this.tween(sec, (t) => { if (this.lookId !== id) return; const k = ease(t); this.az = lerp(a.az, v.az, k); this.pol = lerp(a.pol, v.pol, k); this.zoom = lerp(a.zoom, v.zoom, k); }, true);
   }
   view() { return { az: this.az, pol: this.pol, zoom: this.zoom }; }
-  setView(v) { if (v && [v.az, v.pol, v.zoom].every(Number.isFinite)) { this.az = v.az; this.pol = clamp(v.pol, POL_MIN, POL_MAX); this.zoom = clamp(v.zoom, .75, 3); this.wake(); } }
+  setView(v) { if (v && [v.az, v.pol, v.zoom].every(Number.isFinite)) { this.lookId = null; /* прежний поворот дальше не едет */ this.az = v.az; this.pol = clamp(v.pol, POL_MIN, POL_MAX); this.zoom = clamp(v.zoom, .75, 3); this.wake(); } }
 
   // Двойное касание: второе начато через 40–300 мс после первого и рядом с ним, оба короткие, между ними ни поворота, ни щипка, ни фигуры в руке, ни пропуска показа, а до первого экран 400 мс не трогали:
   // в череде быстрых касаний — выбрал, пошёл, коснулся ещё — пары не бывает.
