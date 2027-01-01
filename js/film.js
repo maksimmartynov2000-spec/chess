@@ -162,7 +162,7 @@ export class Film {
   blend(p, P, C) {
     const X = P.x - C.x, Z = P.z - C.z, d = Math.hypot(X, Z) || 1e-6, fx = X / d, fz = Z / d; let n = 0;
     for (const q of this.stage.all) { if (q === this.p || q === this.v || q.side !== p.side || q.gone) continue; const g = q.g.position, x = g.x - C.x, z = g.z - C.z, far = x * fx + z * fz; if (far < d + .3) continue; n += .5 * clamp(1.5 - Math.abs(x * fz - z * fx) * d / far / (p.K.radius * .8), 0, 1) * d / far; }
-    return Math.min(1, n) * (this.fatal && p === this.v ? 3 : p.side === 'w' ? 1 : .3); // тёмные тонут в полутьме зала и мешают меньше. Мат снят от пола: кто стоит за жертвой, встаёт над ней во весь рост
+    return Math.min(1, n) * (this.fatal ? (p === this.v ? 3 : 2) : p.side === 'w' ? 1 : .3); // тёмные тонут в полутьме зала и мешают меньше. Мат снят от пола: кто стоит позади, встаёт во весь рост
   }
   // Факел за самой головой p или прямо над ней: на картинке он растёт из короны. 1 — ровно за ней, 0 — рядом. P — где p стоит
   fire(p, P, C) {
