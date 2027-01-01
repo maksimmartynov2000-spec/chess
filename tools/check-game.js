@@ -80,7 +80,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       const run = (uci, how) => h.p.evaluate(async ([u, how]) => {
         const s = __app.stage, nap = (ms) => new Promise((r) => setTimeout(r, ms)), rest = async () => { for (let i = 0; i < 150 && s.raf; i++) await nap(100); return !s.raf; };
         s.manual = false; s.wake(); const o = { calm: await rest() }, step = s.step.bind(s), at = []; s.step = (t) => { at.push(performance.now()); return step(t); };
-        if (how === 'hide') { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); s.wake(); await nap(200); delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange')); await nap(300); o.back = at.length; }
+        if (how === 'hide') { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); s.wake(); await nap(200); delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange')); for (let i = 0; i < 60 && !at.length; i++) await nap(50); /* на занятой машине один кадр бывает дольше 300 мс */ o.back = at.length; }
         let done = false; __app.go(u).then(() => { done = true; }); for (let i = 0; i < 200 && !done; i++) await nap(100);
         const gap = at.slice(1).map((t, i) => t - at[i]).sort((a, b) => a - b); o.done = done; o.frames = at.length; o.gap = gap[gap.length >> 1]; o.end = await rest(); s.step = step; return o;
       }, [uci, how]);
