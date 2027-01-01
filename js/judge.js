@@ -213,11 +213,11 @@ function saidLost(P, m, Q, r, best = '', ask = false) { // best — лучший
   }
   if (moved && m.got) return shut('trade', `Взяли ${WORD[m.got][3]} на ${p.sq}, но отдали ${whom(p)}: ${hits}`, r.out);
   if (moved) return shut('into', F && F.attackers(m.from, Q.turn()).length && swap(F, m.from) >= 80 ? `${Up(who(p))} ${went(p)} из-под боя, но и на ${p.sq} ${it(p)} бьёт ${by(h)}` : `${Up(who(p))} встал${a_(p)} на ${p.sq} под удар: ${hits}`, r.out);
-  if (was && r.bare) { const b = find(P, best), x = b && play(P, b, () => { const y = find(P, h.sq + p.sq) || find(P, h.sq + p.sq + 'q'); return !!y && play(P, y, () => !P.attackers(p.sq, P.turn()).length); }); return x ? null : res('left', `${Up(on(p))} не защитили: ${hits}`); } // после лучшего хода её взяли бы так же даром: дело не в защите
+  if (was && r.bare) { const b = find(P, best), x = b && play(P, b, () => { const y = find(P, h.sq + p.sq) || find(P, h.sq + p.sq + 'q'); return !!y && play(P, y, () => !P.attackers(p.sq, P.turn()).length); }); return x ? null : { ...res('left', `${Up(on(p))} не защитили: ${hits}`), t: p.t }; } // после лучшего хода её взяли бы так же даром: дело не в защите
   if (was && mv.t !== p.t && mv.t !== 'k' && swap(F, m.from) >= 80 && swap(Q, m.to) < 80 && ((x) => x.loose || !x.out.length)(flee(P, p.sq, r.v, h.sq))) return res('both', `Под боем были и ${who(mv)}, и ${who(p)} на ${p.sq}: ${who(mv)} ${went(mv)}, а ${whom(p)} возьмёт ${by(h)}`);
   if (was) {
     const eat = best.slice(2, 4) === h.sq && find(P, best); if (eat && take(P, eat) > -50 && (eat.from === p.sq || play(P, eat, () => swap(P, p.sq)) < 80)) return { ...res('leftFoe', `Не взяли ${on(h)}: ${they(h)} бил${a_(h)} ${on(p)} и теперь возьмёт ${it(p)}`), need: p.sq };
-    const f = flee(P, p.sq, r.v, h.sq); return f.out.length && (!f.loose || f.out.includes(best) || ask) ? { ...res('left', `${Up(who(p))} на ${p.sq} был${a_(p)} под боем и остал${she(p.t) ? 'ась' : 'ся'} там: ${hits}`), out: f.out } : null; // уйти было нельзя или незачем — не в этом дело
+    const f = flee(P, p.sq, r.v, h.sq); return f.out.length && (!f.loose || f.out.includes(best) || ask) ? { ...res('left', `${Up(who(p))} на ${p.sq} был${a_(p)} под боем и остал${she(p.t) ? 'ась' : 'ся'} там: ${hits}`), t: p.t, out: f.out } : null; // уйти было нельзя или незачем — не в этом дело
   }
   if (F && LONG.has(h.t) && between(h.sq, m.from, p.sq) && !P.attackers(p.sq, Q.turn()).includes(h.sq)) return res('open', `${Up(who(mv))} ${went(mv)} с ${m.from} и открыл${a_(mv)} дорогу: ${by(h)} бьёт ${on(p)}${chk ? ' с шахом' : ''}`, [h.sq, m.from]);
   if (!low && P.attackers(p.sq, P.turn()).includes(m.from) && !Q.attackers(p.sq, P.turn()).includes(m.to)) return res('unguard', r.free ? `${Up(who(mv))} ${went(mv)} с ${m.from}, и ${who(p)} на ${p.sq} остал${she(p.t) ? 'ась' : 'ся'} без защиты: ${hits}` : `${Up(who(mv))} ${went(mv)} с ${m.from} и больше не защищает ${on(p)}: ${hits}`, [h.sq, m.from]);
@@ -379,15 +379,18 @@ function near(c, x, pv) {
   const me = c.turn(), hers = (z) => pv.slice(2, 8).some((u, i) => (i % 2 ? u.slice(2, 4) === z : !i && u.slice(0, 2) === z)), c0 = men(c, other(me)).map((p) => p.sq).filter((z) => hit(c, x.from, z) >= 80);
   return play(c, x, () => { const a = flip(c); return a && men(a, other(me)).filter((p) => p.t !== 'p' && p.t !== 'k' && hers(p.sq) && !(c0.includes(p.sq)) && a.attackers(p.sq, me).includes(x.to) && hit(a, x.to, p.sq) >= 200).sort((p, q) => COST[q.t] - COST[p.t])[0]; }) || null;
 }
+// Только ход соперника: чем и куда
+const stride = (c, x) => `Соперник ответит ${x.t === 'k' && Math.abs(X(x.from) - X(x.to)) === 2 ? 'рокировкой' : `${WORD[x.t][4]} на ${x.to}`}${play(c, x, () => (c.isCheckmate() ? ' и поставит мат' : c.isCheck() ? ' с шахом' : ''))}`;
 // Ответ соперника словами: кого берёт, чем ходит и куда
 function reply(c, x, was = '', next = '', pv = []) { // was — куда только что взял сам игрок, next — его следующий ход: «возьмёт в ответ» и «разменяет» — не то же, что «отдали»
   const chk = play(c, x, () => (c.isCheckmate() ? ' и поставит мат' : c.isCheck() ? ' с шахом' : '')), z = x.got && !c.get(x.to) ? x.to[0] + x.from[1] : x.to; // z — взятая на проходе стоит не там, куда приходит пешка
   if (x.got && x.got !== 'p' && x.got === x.t && next.slice(2, 4) === x.to) return `Соперник разменяет ${{ n: 'коней', b: 'слонов', r: 'ладьи', q: 'ферзей' }[x.t]} на ${x.to}${chk}`;
   if (x.got) return `Соперник возьмёт ${was === x.to ? 'в ответ ' : ''}${on({ t: x.got, sq: z })} ${WORD[x.t][4]}${chk}`; if (x.up) return `Соперник проведёт пешку в ${{ q: 'ферзи', r: 'ладьи', b: 'слоны', n: 'кони' }[x.up]} на ${x.to}${chk}`;
   const p = !chk && near(c, x, pv);
-  return `Соперник ответит ${x.t === 'k' && Math.abs(X(x.from) - X(x.to)) === 2 ? 'рокировкой' : `${WORD[x.t][4]} на ${x.to}`}${chk}${p ? ` и нападёт на ${whom(p)} ${p.sq}` : ''}`;
+  return `${stride(c, x)}${p ? ` и нападёт на ${whom(p)} ${p.sq}` : ''}`;
 }
-// Причина не доказана: говорим только то, что видно на доске, — ответ соперника и, если фигур к спокойному концу варианта стало меньше, а при лучшем ходе не стало, чего не хватит
+// Причина не доказана: говорим только ход соперника. Больше — если потеря названа: что он берёт (размен поровну — не потеря), чего не хватит к спокойному концу варианта (а при лучшем ходе хватало), или напал на фигуру, а ей некуда уйти: её ходы перебраны все.
+// «Нападёт на ферзя» без потери не говорим: фигура уйдёт, а пропадёт другая (чтение 60f). queen — в ответе замешан ферзь: от этого зависит выбор причины (weak)
 function tale(fen, Q, line, best, till = 9) { // till — потерю ищем раньше этого полухода: дальше движок её не подтвердил
   const u = line.pv[1], x = u && find(Q, u); if (!x) return null; const B0 = new Chess(fen), mine = find(B0, line.pv[0]), first = reply(Q, x, mine && mine.got ? mine.to : '', line.pv[2]), even_ = /разменяет/.test(first);
   const calm = walk(fen, line.pv, 12).filter((w) => w.calm && w.k > 1), last = calm.filter((w) => w.k < till).pop(), end = last && calm.find((w) => w.k < till && Math.abs(w.net - last.net) <= 50 && calm.every((x) => x.k < w.k || x.net <= w.net + 50)), B = walk(fen, best.pv, 8), b = B.filter((w) => w.calm).pop() || B[B.length - 1];
@@ -396,9 +399,12 @@ function tale(fen, Q, line, best, till = 9) { // till — потерю ищем 
   const bare = !told && till > 0 && x.got && u === best.pv[1] && (best.pv[2] || '').slice(2, 4) === x.to && !play(Q, x, () => all(Q).some((y) => y.to === x.to)); // то же взятие есть и при лучшем ходе, но там берут в ответ
   const p = !x.got && !x.up && !/ с шахом|рокировкой/.test(first) && near(Q, x, line.pv), from = p && (p.sq === mine.to ? mine.from : p.sq), L = p ? run(B0, line.pv) : null, j = p ? L.s.findIndex((y, i) => i > 2 && i < 7 && i % 2 && y.got === p.t && y.src === x.from && (y.o || y.to) === from) : -1, then = j > 0 && walk(fen, line.pv, 12)[j];
   const grip = !!then && j + 1 < till && chain(L.s, j) >= COST[p.t] * .6 && then.net <= -COST[p.t] * .6 && b && b.net >= then.net + 150 && !(told && COST[top] > COST[p.t]); // ответом напал на фигуру и дальше забрал её даром
-  if (grip) { const stuck = play(Q, x, () => all(Q).filter((y) => y.from === p.sq).every((y) => play(Q, y, () => swap(Q, y.to) - worth(y)) >= 80)), text = `${Up(who(x))} соперника ${x.t === 'p' ? 'пойдёт' : 'встанет'} на ${x.to}${stuck ? ` и нападёт на ${whom(p)} ${p.sq}, а ${she(p.t) ? 'той' : 'тому'} некуда уйти` : `, нападёт на ${whom(p)} ${p.sq} и потом заберёт ${she(p.t) ? 'её' : 'его'}`}`; if (text.length <= MAX) return { x, text, k: j + 1, cost: COST[p.t], need: p.sq === mine.to ? mine.from : p.sq }; }
-  return { x, text: told && !twice ? full_ : bare ? `${first}, а взять в ответ нечем` : told || x.got ? first : reply(Q, x, '', '', line.pv), k: told ? end.k : 0, cost: said ? Math.max(0, ...'pnbrq'.split('').filter((t) => end.d[t] < 0).map((t) => COST[t])) : 0, ...(told ? { net: end.net } : bare ? { need: x.to === mine.to ? mine.from : x.to } : {}) }; // cost — самая дорогая из потерянных фигур; need и net — что потеряно: эту потерю проверяет holds
+  if (grip) { const stuck = play(Q, x, () => all(Q).filter((y) => y.from === p.sq).every((y) => play(Q, y, () => swap(Q, y.to) - worth(y)) >= 80)), text = `${Up(who(x))} соперника ${x.t === 'p' ? 'пойдёт' : 'встанет'} на ${x.to}${stuck ? ` и нападёт на ${whom(p)} ${p.sq}, а ${she(p.t) ? 'той' : 'тому'} некуда уйти` : `, нападёт на ${whom(p)} ${p.sq} и потом заберёт ${she(p.t) ? 'её' : 'его'}`}`; if (text.length <= MAX) return { x, queen: queen_(text), cost: COST[p.t], ...(stuck ? { text, k: j + 1, need: p.sq === mine.to ? mine.from : p.sq } : { text: stride(Q, x), k: 0 }) }; }
+  const text = told && !twice ? full_ : bare ? `${first}, а взять в ответ нечем` : told || x.got ? first : reply(Q, x, '', '', line.pv), flat = x.got && ((mine.got && mine.to === x.to && COST[x.got] - COST[mine.got] <= 50) || ((line.pv[2] || '').slice(2, 4) === x.to && COST[x.got] - COST[x.t] <= 50)); // flat — берёт он то, что вы уже взяли или тут же отобьёте: размен поровну
+  const only = (!x.got && !x.up && !(told && !twice)) || (flat && !(told && !twice)); // потеря не названа: остаётся один ход
+  return { x, queen: queen_(text), text: only ? stride(Q, x) : text, k: told && !only ? end.k : 0, cost: said ? Math.max(0, ...'pnbrq'.split('').filter((t) => end.d[t] < 0).map((t) => COST[t])) : 0, ...(only ? {} : told ? { net: end.net } : bare ? { need: x.to === mine.to ? mine.from : x.to } : {}) }; // cost — самая дорогая из потерянных фигур; need и net — что потеряно: эту потерю проверяет holds
 }
+const queen_ = (text) => /ферз[яе]/.test(text.replace(/ ферзём/g, ''));
 const MAX = 84; // длиннее фраза не помещается в три строки на телефоне
 const SHOW = 5, FAR = 7; // столько полуходов варианта вместе с самим ходом показываем статуями, не больше; FAR — когда причина не доказана: «через три хода» досматриваем до потери
 // Сколько полуходов варианта проиграть: до спокойной доски, где видна выгода (up — своя, иначе соперника); варианта нет — 0
@@ -414,23 +420,24 @@ const cut = (cp) => Math.max(-1000, Math.min(1000, cp));
 // → { kind, text, by, from — стрелка: кто ходит и куда (взятие, мат, клетка, где встанет); равны — стрелки нет, squares — только фигуры и клетки из текста, on: 'before' | 'after' — на доске до хода или после него }
 export function why(fen, line, { best = null, prev = null, plain = false, wait = 4, only = '' } = {}) {
   let P; try { P = new Chess(fen); } catch (e) { return null; } line = line_(line); const m = find(P, line.pv[0]); if (!m) return null;
-  if (best) { const C = causes(fen, line, { best, prev, wait, only }); if (!C) return null; if (!plain) for (const x of [...C.list.filter((x) => x.must || (full(x) >= C.need && !x.twin && !x.calm)), ...C.list.filter((x) => weak(C, x) && !x.calm)]) { const w = x.say(), d = w && !mute(w, false) && doom(fen, w, !!x.own, line, line_(best)); if (d) return clean(d); } return C.edge(); }
-  const l = hints(P, m, line, prev); return l.length ? clean(l[0]) : null;
+  if (best) { const C = causes(fen, line, { best, prev, wait, only }); if (!C) return null; if (!plain) for (const x of [...C.list.filter((x) => x.must || (full(x) >= C.need && !x.twin && !x.calm)), ...C.list.filter((x) => weak(C, x) && !x.calm)]) { const w = x.say(), d = w && doom(fen, w, !!x.own, line, line_(best)); if (d && mute(d, false)) break; if (d) return clean(d); } return clean(C.edge()); }
+  const l = hints(P, m, line, prev); return l.length && !mute(l[0], true) ? clean(l[0]) : null;
 }
 // Чем хорош ход m: всё, что доказано на доске, от главного к второстепенному. Без движка говорим первое, в разборе — первое, что прошло проверку holds
 function hints(P, m, line, prev) {
-  const mate = line.cp > 9000 && saidMyMate(P, line, true); if (mate) return mute(mate, true) ? [] : [mate];
+  const mate = line.cp > 9000 && saidMyMate(P, line, true); if (mate) return [mate];
   const R = run(P, line.pv, 8), big = Math.min(R.end, prize(R.s, 0)) * .6, pay = play(P, m, () => settle(P)), paid = play(P, m, () => swap(P, m.to)), l = []; let t = null, v = 0; // big — выигрыш крупнее того, что можем назвать; pay — что соперник возьмёт в ответ: «возьмите пешку», когда под боем ладья, — не совет
   const T = tricks(P, line.pv, 0, 0, [], false, true, line.cp), forks = T.find((x) => x.kind === 'fork'); const soon = (x) => x.kind === 'pass' && !x.now && T.some((y) => y.kind === 'take' && COST[y.prey[0].t] >= 500); // этим ходом берут ладью или ферзя, а пешка пройдёт потом
   for (const x of T) { const w = !soon(x) && (x.v >= big || T.some(soon)) && (x.v >= pay - 50 || (x.kind === 'take' && pay <= paid + 50)) && saidHint(P, x, prev); if (w && !t) { t = w; v = x.v; } if (w) l.push(w); }
   const u = saidCalm(P, m.got && !P.get(m.to) ? { ...m, got: '' } : m, line.pv, forks), first = u && (!t || u.v >= 2 * v || (u.eat && u.v > v) || (u.kind === 'stopPass' && t.kind === 'missPass' && !T.some((x) => x.kind === 'pass' && x.now)) || (u.kind === 'save' && u.v >= 200 && u.v >= COST[m.got] * .6 && /уходит( с шахом)? и берёт /.test(u.text) && /^(free|cheap|gain|back)$/.test(t.kind))); // что он выигрывает — раньше, чем что спасает, если это не мелочь рядом
   const F = t && flip(P), risk = F ? Math.max(0, ...men(P, P.turn()).filter((p) => p.t !== 'k').map((p) => swap(F, p.sq))) : 0; // под боем стояло куда более дорогое, а как ход его спасает, не сказать: промолчим
-  return (risk > 2 * v ? (first ? [u] : []) : first ? [u, ...l] : u ? [...l, u] : l).filter((w) => !mute(w, true));
+  return risk > 2 * v ? (first ? [u] : []) : first ? [u, ...l] : u ? [...l, u] : l;
 }
 // ---------- главная ли это причина ----------
-// Виды причин, о которых молчим: '-вид' — в причине ошибки, '+вид' — в словах о лучшем ходе. Вид, где чужие глаза нашли ошибки, выключается одной строкой
-export const OFF = new Set([]);
-const mute = (w, hint) => OFF.has((hint ? '+' : '-') + w.kind), PROVEN = /^(mate|missMate|back-rank|stale|repeat|stopMate)/; // мат проверен перебором
+// Виды причин, о которых молчим: '-вид' — в причине ошибки, '+вид' — в словах о лучшем ходе, '-вид:p' — только если речь о пешке. Вид, где чужие глаза нашли ошибки, выключается одной строкой
+// Выбор причины от этого не меняется: главной вышла выключенная — следующую по списку не берём, остаётся ответ соперника, а у лучшего хода — ничего
+export const OFF = new Set(['-unguard', '-left:p', '+free']);
+const mute = (w, hint) => [w.kind, `${w.kind}:${w.t}`].some((k) => OFF.has((hint ? '+' : '-') + k)), PROVEN = /^(mate|missMate|back-rank|stale|repeat|stopMate)/; // мат проверен перебором
 // Случается ли названное и при другом ходе? pv → [сколько на этом теряют (для «не взяли» и добычи лучшего хода, gains, — берут), сделан ли тот самый удар]
 const gains = (w, hint) => (hint ? !/^(save|stop)/.test(w.kind) : w.on === 'before' && w.kind !== 'leftFoe');
 function seen(P, w, m, hint) {
@@ -475,14 +482,14 @@ function doom(fen, w, own, l, a) {
   if (/мат/i.test(w.text)) return w; const ends = (x) => !!x && x.pv.length > 1 && run(new Chess(fen), x.pv, 60).mate, t = l.cp < -9000 && ends(l) ? (own ? ', а теперь вам мат' : ', а дальше мат') : own && a.cp > 9000 && ends(a) ? ', а дальше был мат' : '';
   return !t ? w : w.text.length + t.length > MAX ? null : { ...w, text: w.text + t };
 }
-const clean = ({ v, out, eat, need, net, ...w }) => w, full = (x) => Math.max(x.v, x.real || 0, x.top || 0); // full — сколько названное стоит на деле: в варианте могли и не отбить
+const clean = ({ v, out, eat, need, net, queen, t, ...w }) => w, full = (x) => Math.max(x.v, x.real || 0, x.top || 0); // full — сколько названное стоит на деле: в варианте могли и не отбить
 // Лучший ход — просто взять коня, слона, ладью или ферзя. Потеряли в итоге больше, но сказать об этом нечего — скажем хотя бы, что не взяли; ферзя в ответе соперника это не заслоняет
-const weak = (C, x) => !!x.last && full(x) < C.need && !/ферз[яе]/.test(C.edge().text.replace(/ ферзём/g, ''));
+const weak = (C, x) => !!x.last && full(x) < C.need && !C.edge().queen;
 // Всё, чем ход хуже лучшего: list — доказанные причины от дорогих к дешёвым ({ v, at, own — «не взяли», r — приём, say — словами }), need — причина дешевле — мелочь рядом с крупным, edge — причина не доказана
 function causes(fen, line, { best, prev = null, wait = 4, only = '' }) {
   const P = new Chess(fen), Q = new Chess(fen), m = find(P, line.pv[0]); best = line_(best); Q._makeMove(m.m); const one = (w) => ({ list: [{ v: 1e5, at: 0, w, say: () => w }], need: 0, P, Q, m, edge });
   const edge = (till) => {
-    const t = tale(fen, Q, line, best, till), a = chance(best.cp), z = chance(line.cp); if (t) return { kind: 'edge', text: t.text, from: t.x.to, by: t.x.from, squares: [...new Set([t.x.from, ...(t.text.match(/[a-h][1-8]/g) || [])])], on: 'after', ...(t.k ? { show: Math.min(t.k, FAR) } : {}), ...(t.need ? { need: t.need } : t.net !== undefined ? { net: t.net } : {}) };
+    const t = tale(fen, Q, line, best, till), a = chance(best.cp), z = chance(line.cp); if (t) return { kind: 'edge', text: t.text, from: t.x.to, by: t.x.from, squares: [...new Set([t.x.from, ...(t.text.match(/[a-h][1-8]/g) || [])])], on: 'after', queen: t.queen, ...(t.k ? { show: Math.min(t.k, FAR) } : {}), ...(t.need ? { need: t.need } : t.net !== undefined ? { net: t.net } : {}) };
     return { kind: 'edge', text: a <= 42 ? 'Соперник и так стоял лучше, а после этого хода — намного лучше' : z <= 42 ? 'После этого хода у соперника перевес' : a >= 60 && z <= 58 ? 'После этого хода перевес пропал: силы равны' : a >= 60 ? 'После этого хода перевес стал меньше' : 'После этого хода играть стало труднее', from: m.to, by: m.to, squares: [m.to], on: 'after' }; // ответа в варианте нет
   };
   if (Q.isStalemate()) return one({ kind: 'stale', text: 'Это пат: король не под шахом, а ходить сопернику нечем. Вместо победы — ничья', from: m.to, by: m.to, squares: [kingOf(Q, Q.turn())], on: 'after' });
@@ -588,18 +595,19 @@ export async function review(engine, { moves, me = 'w', mode = 'bot', won, z }, 
       if (x.twin && x.r.v < 200) continue; if (x.twin) { const y = find(P, a.uci), c = y && new Chess(play(P, y, () => P.fen())), d = c && await after(c, act + (find(c, act) ? '' : 'q')); if (!d || a0 - chance(-d.cp) > loss * .5) continue; } // а после лучшего хода это взятие уже не страшно?
       if (x.own && x.ask) { const d = await after(P, act); if (!d || a0 - chance(d.cp) > Math.min(loss * .4, 12)) continue; a = { uci: act, ...d }; }
       if (x.w.out && !x.w.out.includes(a.uci)) { let ok = false; for (const y of x.w.out.slice(0, 2)) { const d = await after(P, y); if (d && chance(d.cp) - z0 >= loss * .5) { ok = true; break; } } if (!ok) continue; } // «остался под боем» — только если уйти и правда помогало
-      if ((l !== x.l || a !== x.a) && full(x) < causes(fens[i], line_(l), { best: a }).need) continue; const s_ = act && (x.own ? run(P, a.pv) : run(Q, l.pv.slice(1))).s; if (s_ && s_[0] && s_[0].from + s_[0].to === act && even(s_, 0)) continue; const w = !mute(x.w, false) && doom(fens[i], x.w, !!x.own, l, a); if (w && /fork|double/i.test(w.kind) && !await pair(x, x.own ? a.pv : l.pv.slice(1))) continue; if (w && await main(w, l, a)) top = { l, a, w: clean(w) };
+      if ((l !== x.l || a !== x.a) && full(x) < causes(fens[i], line_(l), { best: a }).need) continue; const s_ = act && (x.own ? run(P, a.pv) : run(Q, l.pv.slice(1))).s; if (s_ && s_[0] && s_[0].from + s_[0].to === act && even(s_, 0)) continue; const w = doom(fens[i], x.w, !!x.own, l, a); if (w && /fork|double/i.test(w.kind) && !await pair(x, x.own ? a.pv : l.pv.slice(1))) continue; if (w && await main(w, l, a)) top = { l, a, w };
     }
     if (!top) for (const x of C.maybe || []) { // удар доказан на доске, а в варианте ответили так, что названных не взяли сразу: возьмём после того же ответа — не стало ли хуже
       const pv = x.own ? b0.pv : l0.pv.slice(1), c = new Chess(x.own ? fens[i] : Q.fen()), [f, g] = pv; for (const y of [f, g]) { const k = y && find(c, y); if (k) c._makeMove(k.m); } if (!g || c.turn() !== x.r.color) continue;
       const y = all(c).filter((k) => k.got && x.r.prey.some((p) => (g.slice(0, 2) === p.sq ? g.slice(2, 4) : p.sq) === k.to)).map((k) => [take(c, k), k]).sort((p, q) => q[0] - p[0])[0], d = y && y[0] >= 200 && await after(c, y[1].from + y[1].to + y[1].up), slack = Math.max(6, loss * .25); if (!d) continue;
-      if (x.own ? chance(d.cp) < a0 - slack : 100 - chance(d.cp) > z0 + slack) continue; const l = x.own ? l0 : { ...l0, pv: [u, f, g, ...d.pv] }, a = x.own ? { ...b0, pv: [f, g, ...d.pv] } : b0, w = x.say(), t = w && !mute(w, false) && doom(fens[i], w, !!x.own, l, a); if (t && await main(t, l, a)) { top = { l, a, w: clean(t) }; break; }
+      if (x.own ? chance(d.cp) < a0 - slack : 100 - chance(d.cp) > z0 + slack) continue; const l = x.own ? l0 : { ...l0, pv: [u, f, g, ...d.pv] }, a = x.own ? { ...b0, pv: [f, g, ...d.pv] } : b0, w = x.say(), t = w && doom(fens[i], w, !!x.own, l, a); if (t && await main(t, l, a)) { top = { l, a, w: t }; break; }
     }
+    if (top && mute(top.w, false)) top = null; if (top) top.w = clean(top.w); // вид выключен — остаётся ответ соперника, а не следующая по списку причина
     if (!top) { // не доказано. Потерю в фигурах называем, только если движок согласен с ней в конце показа: хвост варианта он считает мельком
       let w = C.edge(); for (let k; (k = w.show);) { const c = new Chess(fens[i]); for (const y of l0.pv.slice(0, k)) c._makeMove(find(c, y).m); const d = (await think(c.fen(), { depth: 12, ms: 500 })).lines[0], v = d && cut(k % 2 ? -d.cp : d.cp); if (d && v >= cut(l0.cp) - 120 && chance(v) <= z0 + 10) break; w = C.edge(k); } if (!await main(w, l0, b0)) w = C.edge(0); top = { l: l0, a: b0, w: clean(w) };
     }
-    let aid = null; for (const w of hints(P, find(P, top.a.uci), top.a, prev)) if (await main(w, l0, top.a, true)) { aid = clean(w); break; } // чем помогал лучший ход: первое, что проходит ту же проверку
-    const F = aid ? null : flip(P); if (F && !P.isCheck() && all(F).length) { const d = (await think(F.fen(), { depth: 12, ms: 500 })).lines[0], w = d && loom(P, find(P, top.a.uci), F, d.pv, d.cp); if (w && !mute(w, true) && await main(w, l0, top.a, true)) aid = clean(w); } // …или угроза, которую он снимал: что сделал бы соперник, если бы ход пропустили. Ничего — промолчим
+    let aid = null, off = false; for (const w of hints(P, find(P, top.a.uci), top.a, prev)) if (await main(w, l0, top.a, true)) { off = mute(w, true); aid = off ? null : clean(w); break; } // чем помогал лучший ход: первое, что проходит ту же проверку
+    const F = aid || off ? null : flip(P); if (F && !P.isCheck() && all(F).length) { const d = (await think(F.fen(), { depth: 12, ms: 500 })).lines[0], w = d && loom(P, find(P, top.a.uci), F, d.pv, d.cp); if (w && !mute(w, true) && await main(w, l0, top.a, true)) aid = clean(w); } // …или угроза, которую он снимал: что сделал бы соперник, если бы ход пропустили. Ничего — промолчим
     top.w.show = top.w.show || reel(fens[i], top.l.pv); return (deep[i] = { ply: i, side: step[i].side, uci: u, before: Math.round(a0), after: Math.round(z0), loss: Math.round(loss), why: top.w, line: top.l.pv, best: { uci: top.a.uci, line: top.a.pv, show: reel(fens[i], top.a.pv, true), why: aid } });
   };
   const small = (m) => m.why.kind === 'edge' && m.loss < BIG; // мелкую без доказанной причины не показываем: сказать о ней нечего
@@ -631,6 +639,6 @@ export async function review(engine, { moves, me = 'w', mode = 'bot', won, z }, 
   // сильный ход: единственный, который выигрывал или спасал, и не само собой разумеется — не взятие даром, не ответное взятие
   let good = null; const strong = [];
   for (const i of open) if (mine(i) && i > 7 && S[i].lines[0] && S[i].lines[0].uci === step[i].uci && chance(S[i].cp) >= 40 && !(step[i].captured && step[i - 1].to === step[i].to)) { const c = new Chess(fens[i]), a = find(c, step[i].uci); if (a && all(c).length > 3 && !(a.got && take(c, a) >= 80)) strong.push(i); }
-  for (const i of strong) { const r = await think(fens[i], { depth: 9, pv: 2, ms: 500 }), l = r.lines; if (l.length > 1 && l[0].uci === step[i].uci && chance(l[0].cp) - chance(l[1].cp) >= 25) { const d = await think(fens[i], { depth: 14, pv: 2, ms: 1000 }), [x, y] = d.lines; if (!y || x.uci !== step[i].uci) continue; const a = chance(x.cp), z = chance(y.cp); if (a - z < 25 || a < 40 || (good && good.gap >= a - z)) continue; good = { ply: i, side: step[i].side, uci: step[i].uci, gap: Math.round(a - z), text: a >= 70 ? 'Единственный ход, который вёл к победе' : z <= 30 ? 'Единственный ход, который спасал партию' : 'Единственный ход, который держал равновесие', line: x.pv, show: reel(fens[i], x.pv, true), why: null }; if (y) { const P = new Chess(fens[i]), m = find(P, x.uci); for (const w of hints(P, m, x, i ? step[i - 1] : null)) if (await holds(P, w, m, true, x, y, others(i))) { good.why = clean(w); break; } } } }
+  for (const i of strong) { const r = await think(fens[i], { depth: 9, pv: 2, ms: 500 }), l = r.lines; if (l.length > 1 && l[0].uci === step[i].uci && chance(l[0].cp) - chance(l[1].cp) >= 25) { const d = await think(fens[i], { depth: 14, pv: 2, ms: 1000 }), [x, y] = d.lines; if (!y || x.uci !== step[i].uci) continue; const a = chance(x.cp), z = chance(y.cp); if (a - z < 25 || a < 40 || (good && good.gap >= a - z)) continue; good = { ply: i, side: step[i].side, uci: step[i].uci, gap: Math.round(a - z), text: a >= 70 ? 'Единственный ход, который вёл к победе' : z <= 30 ? 'Единственный ход, который спасал партию' : 'Единственный ход, который держал равновесие', line: x.pv, show: reel(fens[i], x.pv, true), why: null }; if (y) { const P = new Chess(fens[i]), m = find(P, x.uci); for (const w of hints(P, m, x, i ? step[i - 1] : null)) if (await holds(P, w, m, true, x, y, others(i))) { good.why = mute(w, true) ? null : clean(w); break; } } } }
   onProgress(1); return { turning, mistakes: main, count, good };
 }
