@@ -550,7 +550,7 @@ async function ask(engine, fen, o, signal) {
 // Остались места — ходы, после которых оценка упала на DROP (drop: true, loss у них меньше LIMIT): партия уже клонилась, и шансы изменились мало, а фигура потеряна. Проигранной она ещё не была (до хода не хуже −9), а всё, что выше +9, считаем за +9: там отдать фигуру не страшно
 // Ошибка: { ply, side, uci, before, after, loss, drop, even — второй ход почти равен лучшему, reply — сильнейший ответ на сделанный, null — партия кончилась, end — чем: '', 'stale', 'repeat', 'draw', line, show — сколько полуходов line показать, вместе с самим ходом, why — мат или null, best: { uci, line, show, why — мат или null } }
 async function falls(think, { fens, step, over, again, mine }, onProgress, onFirst) {
-  const n = step.length, key = (f) => f.split(' ').slice(0, 4).join(' '), pos = fens.map((f) => new Chess(f)), est = [], rest = [], later = [], cost = {}, more = {}, known = {}; let fresh = true;
+  const n = step.length, key = (f) => f.split(' ').slice(0, 4).join(' '), pos = fens.map((f) => new Chess(f)), est = [], rest = [], later = [], val = [], now = [], cost = {}, more = {}, known = {}; let fresh = true;
   const cap = (cp) => Math.min(cp, 900), sank = (a, b) => (a < -900 || Math.abs(a) > 9000 || Math.abs(b) > 9000 ? 0 : cap(a) - b); // мат сюда не входит: он решается шансами
   const last = (i) => i === n - 1 && !!over, end = (i) => (!last(i) || over === 'mate' ? '' : again ? 'repeat' : pos[n].isStalemate() ? 'stale' : 'draw');
   const third = (i) => { const c = pos[i], l = fens.slice(0, i + 1).map(key), two = l.filter((f, k) => l.indexOf(f) !== k); return two.length ? all(c).filter((x) => two.includes(key(play(c, x, () => c.fen())))).map((x) => x.from + x.to + x.up) : []; }; // ходы, после которых позиция повторится в третий раз: это ничья, а движок партию не помнит
@@ -562,12 +562,12 @@ async function falls(think, { fens, step, over, again, mine }, onProgress, onFir
     const a = A[0], own = last(i) ? { uci: u, cp: over === 'mate' ? 10000 : 0, pv: [u] } : A.find((x) => x.uci === u), r = own ? gone(a, own) : await pair(i, a, 14, 800);
     return r && { ...r, even: A.some((x) => x !== a && x.uci !== u && (r.loss < LIMIT ? cap(a.cp) - cap(x.cp) <= 50 : chance(x.cp) >= chance(a.cp) - EVEN)) }; // в проигранной и в выигранной партии шансы стоят на месте — там «почти равны» меряем пешками
   };
-  const deeper = async (i, r) => { const q = last(i) ? r : await pair(i, r.a, 16, 1000); return q && { ...q, even: r.even }; }; // у порога — те же два хода глубже
+  const deeper = async (i, r, depth = 16, ms = 1000) => { const q = last(i) ? r : await pair(i, r.a, depth, ms); return q && { ...q, even: r.even }; }; // у порога — те же два хода глубже
   const rate = async (i) => { let r = await weigh(i); if (r && Math.abs(r.loss - LIMIT) < 5 && top().length < 3) r = await deeper(i, r); return (cost[i] = r && r.loss >= LIMIT ? r : null); };
   for (let i = 0, S = null; i < n; i++) { // первый проход: быстро по всем своим ходам. Ход один, партия проиграна или сделан лучший — дальше не смотрим
     onProgress(.7 * i / n); if (!mine(i) || all(pos[i]).length < 2) { S = null; continue; }
-    let a = S || (await think(fens[i], { depth: 12, ms: 500, fresh })).lines[0]; S = null; fresh = false; if (a && a.cp < 0 && third(i).length) a = { uci: '', cp: 0 }; if (!a || a.uci === step[i].uci) continue; if (chance(a.cp) < LIMIT - 4) { if (a.cp > -950) later.push([a.cp, i]); continue; }
-    const z = last(i) ? { cp: over === 'mate' ? -10000 : 0 } : (await think(fens[i + 1], { depth: 12, ms: 500 })).lines[0]; if (!z) continue; if (!last(i) && i + 1 < n && mine(i + 1)) S = z; est.push([chance(a.cp) - chance(-z.cp), i]); rest.push([sank(a.cp, -z.cp), i]);
+    let a = S || (await think(fens[i], { depth: 12, ms: 500, fresh })).lines[0]; S = null; fresh = false; if (a && a.cp < 0 && third(i).length) a = { uci: '', cp: 0 }; if (a) val[i] = a.cp; if (!a || a.uci === step[i].uci) continue; if (chance(a.cp) < LIMIT - 4) { if (a.cp > -950) later.push([a.cp, i]); continue; }
+    const z = last(i) ? { cp: over === 'mate' ? -10000 : 0 } : (await think(fens[i + 1], { depth: 12, ms: 500 })).lines[0]; if (!z) continue; if (!last(i) && i + 1 < n && mine(i + 1)) S = z; est.push([chance(a.cp) - chance(-z.cp), i]); rest.push([sank(a.cp, -z.cp), i]); now[i] = -z.cp;
   }
   const doubt = est.filter((x) => x[0] >= LIMIT - 4).sort((x, y) => y[0] - x[0]), card = {}, made = async (i) => {
     if (card[i]) return card[i]; const { a, l, loss, even } = cost[i] || more[i], u = l.uci; let line = l.pv; if (line.length < 2 && !last(i)) line = [u, ...((await think(fens[i + 1], { depth: 13, ms: 800 })).lines[0] || { pv: [] }).pv];
@@ -586,6 +586,10 @@ async function falls(think, { fens, step, over, again, mine }, onProgress, onFir
     for (const [v, i] of rest.filter((x) => x[0] >= DROP - 70 && !cost[x[1]]).sort((x, y) => y[0] - x[0])) {
       const t = add(); if (t.length >= free && more[t[free - 1]].drop >= v + 150) break; const r = await weigh(i), q = r && r.drop >= DROP - 70 ? await deeper(i, r) : null; if (q && q.drop >= DROP) more[i] = q;
     }
+  }
+  if (!l.length && !add().length) { // пусто — значит, «хорошая игра»: сперва глубже смотрим три самых подозрительных хода. Подозрителен тот, после которого оценка просела сразу или к следующему своему ходу, когда соперник уже ответил: там видно дальше. Порог здесь 2,5 пешки: выше его подняли только затем, чтобы не показывать по три хода слишком часто
+    const fell = (a, b) => (b === undefined ? 0 : Math.max(sank(a, b), (chance(a) - chance(b)) * 12)), odd = val.map((a, i) => [Math.max(fell(a, now[i]), fell(a, val[i + 2])), i]).filter((x) => x && x[0] >= 120).sort((x, y) => y[0] - x[0]).slice(0, 3); // 12 сотых за шанс: столько он стоит при равной игре
+    for (const [, i] of odd) { const r = await weigh(i), q = r && (r.drop >= 150 || r.loss >= 10) ? await deeper(i, r, 18, 1500) : null; if (q && (q.drop >= DROP - 50 || q.loss >= LIMIT)) more[i] = q; }
   }
   const extra = add().slice(0, Math.max(0, free)); for (const i of [...l.slice(0, 3), ...extra].sort((x, y) => x - y)) mistakes.push(await made(i)); onProgress(1); return { mistakes, count: l.length + less + extra.length };
 }

@@ -424,7 +424,8 @@ if (process.argv[1] !== fileURLToPath(import.meta.url)) { /* только фун
   ];
   QUIET.push(
     ['партия клонится: слон отдан', 'e2e4 e7e5 g1f3 b8c6 f1a6 b7a6 f3g5 h7h6 d1h5 g8f6 h5f7', 'w', '', { ply: 4, reply: 'b7a6', kind: '', drop: false }],
-    ['партия клонится: конь под ферзём', 'e2e4 e7e5 g1f3 b8c6 f1a6 b7a6 f3g5 h7h6 d1h5 g8f6 h5f7', 'w', '', { ply: 6, reply: 'd8g5', kind: '', drop: true }]);
+    ['партия клонится: конь под ферзём', 'e2e4 e7e5 g1f3 b8c6 f1a6 b7a6 f3g5 h7h6 d1h5 g8f6 h5f7', 'w', '', { ply: 6, reply: 'd8g5', kind: '', drop: true }],
+    ['больше ничего нет, а слон отдан', 'e2e4 e7e5 g1f3 g8f6 c2c3 f8e7 d1b3 b8c6 f1c4 e8g8 d2d4 d7d6 d4e5 c6e5 b3b4 c8h3 h1g1 h3g2 f3e5 d6e5 c4d3 e7b4', 'b', '', { ply: 15, reply: 'f3e5', kind: '', drop: true }]);
   const calm = e.think; e.think = (f, o) => calm.call(e, f, { ...o, ms: (o.ms || 500) * 10 }); // на загруженной машине решает глубина, а не время
   for (const [name, moves, me, z, want] of QUIET) { if (only && !`без слов, ${name}`.includes(only)) continue;
     const r = await J.review(e, { moves, me, z: z || undefined, words: false }), m = r.mistakes.find((x) => x.ply === want.ply), got = m && { ply: m.ply, reply: m.reply, end: m.end, best: m.best.uci, even: m.even, drop: m.drop, kind: m.why ? m.why.kind : '', hint: m.best.why ? m.best.why.kind : '' }, no = !m ? 'не показан' : Object.keys(want).filter((k) => got[k] !== want[k]).map((k) => `${k}: ${got[k]}, а ждали ${want[k]}`).join('; ') || (r.turning || r.good ? 'лишнее поле' : '') || plain({ h: split(moves), z }, m);
@@ -720,7 +721,7 @@ if (process.argv[1] !== fileURLToPath(import.meta.url)) { /* только фун
   // 2. Партии без ошибок — пусто; пустая и оборванная — тоже
   if (!only) {
     const CLEAN = [['испанская', 'e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 e8g8 d2d4 d7d6 c2c3 c8g4 c1e3 g4h5 h2h3 c6a5 d4e5 d6e5 b1d2 a5b3 d1b3 f6d7 b3d5 e7d6 a2a4 a8b8 a4b5 b8b5 d5a2 a6a5 e1b1 h5f3 d2f3 d8b8 b2b3 f8d8 c3c4 b5b7 a2a5 c7c5 b1d1 d6c7 a5a4 b7b4 a4a2 b4b3 e3g5 f7f6 g5e3 b3b2 a2a4 b2b4 a4c6 b4b6 c6d5 g8f8 f3h4 b6d6'], ['ферзевый гамбит', 'd2d4 d7d5 c2c4 e7e6 b1c3 g8f6 c1g5 f8e7 e2e3 h7h6 g5h4 e8g8 g1f3 f6e4 h4e7 d8e7 d1d3 e4c3 d3c3 d5c4 c3c4 c7c6 f1e2 b8d7 e1g1 e6e5 c4c3 f8e8 c3c2 e5d4 f3d4 d7f6 f1d1 c8e6 d4e6 e7e6 a2a4 a8d8 a4a5 a7a6 d1d8 e8d8 a1d1 d8d1 c2d1 e6e7 g2g3 g7g6 d1d4 h6h5 e2c4 g8g7 c4b3 e7c7'], ['ход туда-обратно', 'e2e4'], ['ни одного хода', '']];
-    for (const [t, h] of CLEAN) { const r = await review(e, { moves: h, mode: 'friend' }); ok(!r.mistakes.length && !r.count && !r.turning, `без ошибок — пусто: ${t}, полуходов ${split(h).length}, ошибок ${r.count}`); }
+    for (const [t, h] of CLEAN) { const r = await review(e, { moves: h, mode: 'friend' }); ok(!r.mistakes.length && !r.count && !r.turning, `без ошибок — пусто: ${t}, полуходов ${split(h).length}, ошибок ${r.count}`); const q = await J.review(e, { moves: h, mode: 'friend', words: false }); ok(!q.mistakes.length && !q.count, `без ошибок и без слов — пусто: ${t}`); }
     const two = await review(e, { moves: 'e2e4 e7e5 g1f3 d8g5 b1c3 g5g6', mode: 'friend' }), own = await review(e, { moves: 'e2e4 e7e5 g1f3 d8g5 b1c3 g5g6', me: 'w' }); ok(new Set(two.mistakes.map((m) => m.side)).size === 2 && own.mistakes.length && own.mistakes.every((m) => m.side === 'w'), 'вдвоём — ошибки обеих сторон, с соперником — только свои');
   }
   e.think = quick;
