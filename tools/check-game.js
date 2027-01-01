@@ -697,7 +697,7 @@ const hand = (h) => { // палец: касание настоящее, и то,
         window.where = (sq, y) => { const [x, z] = s.screen(sq, y), k = s.ruins; return { x, y: z, up: s.pieces.get(sq) ? s.pieces.get(sq).g.position.y : 0 }; };
         window.now = () => ({ sel: s.sel && s.sel.sq, n: __app.game.moves.join(' '), me: __app.game.me, king: [...s.pieces.values()].filter((p) => p.kind === 'k').map((p) => p.g.visible) });
       });
-      const king = line.endsWith('d8h4') ? 'e1' : 'e8', bad = [], K = { early: 0, twice: 0 }; let n = 0;
+      const king = line.endsWith('d8h4') ? 'e1' : 'e8', bad = [], K = { early: 0, twice: 0, spun: 0 }; let n = 0;
       for (let t = .03; t < 2.4; t += 1 / 6) {
         const no = (x, v) => bad.push(`${t.toFixed(2)}: ${x} ${JSON.stringify(v)}`), m = await h.p.evaluate(([me, line]) => mated(me, line), [me, line]); if (!m.o || !m.ruin) { no('мата нет', m); continue; } n++;
         await h.p.touchscreen.tap(m.x, m.y); let q = await h.p.evaluate(() => now()); if (q.me === me || q.n) { no('партия не началась', q); continue; } if (await h.p.evaluate(() => !!__app.stage.film)) no('пошёл показ', q);
@@ -705,12 +705,13 @@ const hand = (h) => { // палец: касание настоящее, и то,
         const touch = async (sq, y) => { const a = await h.p.evaluate(([sq, y]) => where(sq, y), [sq, y]); await h.p.touchscreen.tap(a.x, a.y); return h.p.evaluate(() => now()); };
         if (n % 2 === 0) { q = await touch(king, .5); await h.p.evaluate(() => tick(.1)); if (q.n && own === 'e2') no('ход от касания короля', q); } // сперва тронули самого короля
         if (own === 'e7' && n % 3 === 0) { q = await touch(to, .02); await h.p.evaluate(() => tick(.1)); } // и пустую клетку
+        if (await h.p.evaluate(() => __app.stage.spinning)) { K.spun++; q = await touch(own, .45); if (q.sel) no('выбрана, пока доска крутится', q); await h.p.evaluate(() => tick(2, () => !__app.stage.spinning)); } // прицелиться в летящую доску нельзя
         q = await touch(own, .45); const wait = own === 'e7' && q.n; /* соперник как раз ходит: касание запомнится и сработает сразу после его хода */ if (q.sel !== own && !wait) { K.twice++; q = await touch(own, .45); } if (q.sel !== own && !wait) no('своя не выбрана', q);
         if (own === 'e7') { const ok = await h.p.evaluate(() => tick(8, () => __app.game.moves.length === 1 && __app.idle)); q = await h.p.evaluate(() => now()); if (!ok || q.n !== 'e2e4') { no('соперник не сходил', q); continue; } if (q.sel !== own) no('выбор пропал', q); } else await h.p.evaluate(() => tick(.2));
         q = await touch(to, .02); await h.p.evaluate(() => tick(1 / 60)); q = await h.p.evaluate(() => now()); if (!q.n.endsWith(own + to)) { no('ход не сделан', q); continue; }
         const e = await h.p.evaluate(async ([own, to]) => { const s = __app.stage, want = __app.game.moves.length + 1, ok = await tick(9, () => __app.game.moves.length === want && __app.idle); await tick(1.5); return { ok, same: same(), ruin: !!s.ruins, bits: s.scene.children.filter((m) => m.isMesh && Array.isArray(m.material) && m !== s.ruin).length, crack: s.heft.crack.visible, hid: [...s.pieces.values()].filter((p) => !p.g.visible || p.due).length, plumb: s.plumb.w + s.plumb.b, film: !!s.film, az: +Math.cos(s.az).toFixed(3) }; }, [own, to]);
         if (!e.ok || e.same || e.ruin || e.bits || e.crack || e.hid || e.plumb || e.film || e.az !== (own === 'e2' ? 1 : -1)) no('после', e); }
-      h.ok(!bad.length, `${n} раз: своя фигура выбрана, ход сделан, король целый, все на местах, соперник ответил ${bad.join('; ')}`); h.ok(K.early >= 5, `король ещё не собран — ${K.early} раз; пришлось коснуться дважды — ${K.twice}`);
+      h.ok(!bad.length, `${n} раз: своя фигура выбрана, ход сделан, король целый, все на местах, соперник ответил ${bad.join('; ')}`); h.ok(K.early >= 5, `король ещё не собран — ${K.early} раз; пришлось коснуться дважды — ${K.twice}`); h.ok(K.spun >= 3, `доска крутилась, касание никого не выбрало — ${K.spun} раз`);
     }]),
     ['Пат', { moves: 'e2e3 a7a5 d1h5 a8a6 h5a5 h7h5 h2h4 a6h6 a5c7 f7f6 c7d7 e8f7 d7b7 d8d3 b7b8 d3h7 b8c8 f7g6'.split(' '), set: { effects: 'fast' } }, async (h) => {
       await h.p.evaluate(() => { __app.go('c8e6'); }); h.ok(await h.until("document.querySelector('#dlgEnd').open"), 'пат замечен'); h.ok(await h.text('#hEnd') === 'Ничья' && /Пат/.test(await h.text('#endText')), await h.text('#endText'));

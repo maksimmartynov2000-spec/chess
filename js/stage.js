@@ -1318,11 +1318,12 @@ export class Stage {
     let a1 = az === undefined ? a0 : az; a1 = a0 + Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0));
     if (Math.abs(Math.abs(a1 - a0) - Math.PI) < .01) a1 = a0 + Math.PI;
     this.vAz = this.vPol = 0;
-    const id = this.lookId = {};
+    const id = this.lookId = {}; this.spin = Math.abs(a1 - a0) > .5 ? { id, a0, a1 } : null;
     const put = (t) => { if (this.lookId !== id) return; const k = ease(t); this.pol = lerp(p0, p1, k); this.az = lerp(a0, a1, k); this.zoom = lerp(z0, zoom, k); };
     if (!sec) { put(1); this.wake(); return Promise.resolve(); }
     return this.tween(sec + late, (t) => put(clamp((t * (sec + late) - late) / sec, 0, 1)), true);
   }
+  get spinning() { const s = this.spin; return !!s && this.lookId === s.id && Math.abs(this.az - s.a0) > .03 && Math.abs(s.a1 - this.az) > .06; } // доска разворачивается и ещё едет: прицелиться в клетку нельзя
   fly(v, sec) { // плавно к запомненному виду
     const a = this.view(), id = this.lookId = {}; this.vAz = this.vPol = 0;
     return this.tween(sec, (t) => { if (this.lookId !== id) return; const k = ease(t); this.az = lerp(a.az, v.az, k); this.pol = lerp(a.pol, v.pol, k); this.zoom = lerp(a.zoom, v.zoom, k); }, true);

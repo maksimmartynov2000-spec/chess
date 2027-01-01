@@ -243,7 +243,7 @@ function onPick({ x, y, floor, bodies, off, twice }) {
   const was = hole; hole = idle() && ![...bodies, floor].some((q) => q && chess.get(q)) ? [x, y] : null;
   if (twice && was && hole && bare(was) && bare(hole)) { hole = null; swap(); return; }
   if (playing || (stage.film && !stage.film.greet)) { later = [x, y]; stage.skip(); if (!playing) useLater(); return; } // показ или камера ещё возвращается
-  if (over()) { showEnd(); return; }
+  if (over()) { showEnd(); return; } if (stage.spinning) return; // под пальцем уже не та клетка, в которую целились
   const own = (sq) => { const p = sq && chess.get(sq); return !!p && p.color === mine(); };
   if (sel && myTurn()) {
     const to = new Set(chess.moves({ square: sel, verbose: true }).map((m) => m.to));
@@ -259,7 +259,7 @@ function onPick({ x, y, floor, bodies, off, twice }) {
 }
 // Фигура в руке: повели от своей — поднимается (grab), клетка под ней — ближайшая из возможных (near)
 function grab({ floor, bodies }) {
-  if (playing || over() || reviewing()) return null; const own = (sq) => { const p = sq && chess.get(sq); return !!p && p.color === mine(); }, l = [...bodies, floor].filter(own);
+  if (playing || over() || reviewing() || stage.spinning) return null; const own = (sq) => { const p = sq && chess.get(sq); return !!p && p.color === mine(); }, l = [...bodies, floor].filter(own);
   return l.includes(sel) ? sel : l.find((q) => legal(q).length) || l[0] || null;
 }
 function near(from, p) {
