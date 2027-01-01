@@ -540,6 +540,245 @@
     }
   },
   {
+    "что": "Версия 28: разбор партии запомнен на устройстве (notes), партия закончена и лежит в прошлых",
+    "данные": {
+      "settings": {
+        "effects": "full",
+        "sound": "on",
+        "music": "off",
+        "spin": "off",
+        "kino": "hits"
+      },
+      "tips": [
+        "skip",
+        "home"
+      ],
+      "past": {
+        "v": 1,
+        "o": {},
+        "p": [
+          {
+            "i": "kkkk7777ll",
+            "b": 1798900000000,
+            "e": 1798900900000,
+            "m": "bot",
+            "f": "skrip",
+            "c": "w",
+            "r": "b",
+            "y": "mate",
+            "q": 800,
+            "k": 4,
+            "a": 28,
+            "h": "f2f3 e7e5 g2g4 d8h4"
+          }
+        ]
+      },
+      "notes": {
+        "v": 1,
+        "l": [
+          {
+            "v": 1,
+            "i": "kkkk7777ll",
+            "r": {
+              "mistakes": [
+                {
+                  "ply": 2,
+                  "side": "w",
+                  "uci": "g2g4",
+                  "before": 45,
+                  "after": 0,
+                  "loss": 45,
+                  "why": {
+                    "kind": "mate1",
+                    "text": "Теперь ферзь с d8 ставит мат на h4",
+                    "from": "h4",
+                    "by": "d8",
+                    "squares": [
+                      "d8"
+                    ],
+                    "on": "after",
+                    "show": 2
+                  },
+                  "line": [
+                    "g2g4",
+                    "d8h4"
+                  ],
+                  "best": {
+                    "uci": "e2e4",
+                    "line": [
+                      "e2e4"
+                    ],
+                    "show": 0,
+                    "why": null
+                  }
+                }
+              ],
+              "count": 1,
+              "turning": null,
+              "good": null
+            }
+          }
+        ]
+      },
+      "game": {
+        "v": 1,
+        "mode": "bot",
+        "bot": "skrip",
+        "rate": 800,
+        "u": false,
+        "me": "w",
+        "moves": [
+          "f2f3",
+          "e7e5",
+          "g2g4",
+          "d8h4"
+        ],
+        "over": null,
+        "counted": true,
+        "id": "kkkk7777ll",
+        "n": {
+          "dev1dev1dev1dev1": 4
+        },
+        "t": 1798900900000,
+        "b": 1798900000000
+      }
+    },
+    "видно": {
+      "#moves": "1. f3 e5 2. g4 Фh4#",
+      "#foeName": "Скрип",
+      "#anew": "Скрип побеждаетСыграть ещё чёрными"
+    }
+  },
+  {
+    "что": "Версия 32: партия просмотрена, слабые ходы запомнены на устройстве (notes, запись 2: причины нет, есть ответ соперника)",
+    "данные": {
+      "settings": {
+        "effects": "full",
+        "sound": "on",
+        "music": "off",
+        "spin": "off",
+        "kino": "hits"
+      },
+      "tips": [
+        "skip",
+        "home"
+      ],
+      "past": {
+        "v": 1,
+        "o": {},
+        "p": [
+          {
+            "i": "kkkk7777ll",
+            "b": 1798900000000,
+            "e": 1798900900000,
+            "m": "bot",
+            "f": "skrip",
+            "c": "w",
+            "r": "b",
+            "y": "mate",
+            "q": 800,
+            "k": 4,
+            "a": 28,
+            "h": "f2f3 e7e5 g2g4 d8h4"
+          }
+        ]
+      },
+      "notes": {
+        "v": 1,
+        "l": [
+          {
+            "v": 2,
+            "i": "kkkk7777ll",
+            "r": {
+              "turning": null,
+              "mistakes": [
+                {
+                  "ply": 2,
+                  "side": "w",
+                  "uci": "g2g4",
+                  "before": 45,
+                  "after": 0,
+                  "loss": 45,
+                  "even": true,
+                  "reply": "d8h4",
+                  "end": "",
+                  "line": [
+                    "g2g4",
+                    "d8h4"
+                  ],
+                  "show": 2,
+                  "why": {
+                    "kind": "mate1",
+                    "text": "Пешка ушла с g2, и теперь ферзь с d8 ставит мат на h4",
+                    "from": "h4",
+                    "by": "d8",
+                    "squares": [
+                      "d8",
+                      "h4",
+                      "g2"
+                    ],
+                    "on": "after"
+                  },
+                  "best": {
+                    "uci": "e2e4",
+                    "line": [
+                      "e2e4",
+                      "f8c5",
+                      "c2c3",
+                      "d7d5",
+                      "d2d4",
+                      "e5d4",
+                      "c3d4",
+                      "c5b6",
+                      "e4d5",
+                      "d8d5",
+                      "b1c3",
+                      "d5d4",
+                      "d1d4",
+                      "b6d4",
+                      "c3d5"
+                    ],
+                    "show": 5,
+                    "why": null
+                  }
+                }
+              ],
+              "count": 1,
+              "good": null
+            }
+          }
+        ]
+      },
+      "game": {
+        "v": 1,
+        "mode": "bot",
+        "bot": "skrip",
+        "rate": 800,
+        "u": false,
+        "me": "w",
+        "moves": [
+          "f2f3",
+          "e7e5",
+          "g2g4",
+          "d8h4"
+        ],
+        "over": null,
+        "counted": true,
+        "id": "kkkk7777ll",
+        "n": {
+          "dev1dev1dev1dev1": 4
+        },
+        "t": 1798900900000,
+        "b": 1798900000000
+      }
+    },
+    "видно": {
+      "#moves": "1. f3 e5 2. g4 Фh4#",
+      "#foeName": "Скрип",
+      "#anew": "Скрип побеждаетСыграть ещё чёрными"
+    }
+  },
+  {
     "что": "версия 33: картинка «Красиво» и ступень, которую выбрал замер на этом устройстве",
     "данные": {
       "settings": { "effects": "full", "sound": "on", "music": "off", "eco": "off", "pic": "full", "spin": "on", "kino": "hits", "tempo": "norm" },
