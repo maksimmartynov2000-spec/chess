@@ -160,7 +160,7 @@ export class Stage {
     this.pieces = new Map(); this.all = new Set(); this.brushed = new Set(); this.hurry = false; this.debris = new Set();
     this.awake = 0; this.live = 0; this.last = 0; this.shake = 0; this.frames = [];
     this.manual = false; this.lost = false; this.sharp = false; this.quiet = 0; this.turned = 0;
-    this.sound = () => {}; this.onPick = () => {}; this.onGrab = () => null; this.onLift = this.onDrop = this.onOver = () => {}; this.onCarry = () => null; this.held = null; this.tall = 0; this.onFilm = () => {}; this.film = null; this.slow = 9; this.shown = -1e9; this.gloom = this.night = 0; this.took = {}; this.still = false; this.kino = 'hits'; this.tempo = 1; this.easy = false; this.late = 0; this.cost = 0; this.freeze = 0;
+    this.sound = () => {}; this.onPick = () => {}; this.onGrab = () => null; this.onLift = this.onDrop = this.onOver = () => {}; this.onCarry = () => null; this.held = null; this.tall = 0; this.onFilm = () => {}; this.film = null; this.slow = 9; this.shown = -1e9; this.gloom = this.night = this.mood = this.tint = 0; this.took = {}; this.still = false; this.kino = 'hits'; this.tempo = 1; this.easy = false; this.late = 0; this.cost = 0; this.freeze = 0;
     this.show = null; this.lens = null; // show — открыт просмотр одной фигуры (js/viewer.js)
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
     canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.scene.environment = makeEnv(this.renderer); this.shadows = true; this.wake(); });
@@ -369,7 +369,7 @@ export class Stage {
     for (const a of [...this.anims]) if (a.cam !== true) this.anims.delete(a); // и фигура в руке: дальше она встанет на свою клетку
     for (const d of [...this.debris, ...this.fallen]) d.kill(); for (const p of this.all) { this.arrive(p); this.stand(p); } this.blaze(0); this.rare = 0;
     this.held = null; this.aim.visible = false; for (const p of this.all) p.air = false; this.heft.reset(); this.freeze = 0; this.gapers = []; this.plumb = { w: 0, b: 0 };
-    for (const q of [...this.brushed || [], ...this.clear || []]) this.unveil(q); this.clear = new Set(); this.brushed = new Set(); this.flash.visible = false; this.hurry = false; this.sel = null; this.slow = 9; this.darken(0); if (this.film) this.film.stop(true); this.sound('cut');
+    for (const q of [...this.brushed || [], ...this.clear || []]) this.unveil(q); this.clear = new Set(); this.brushed = new Set(); this.flash.visible = false; this.hurry = false; this.sel = null; this.slow = 9; this.darken(0); this.warmth(0); if (this.film) this.film.stop(true); this.sound('cut');
     const kept = new Set(this.pieces.values());
     for (const p of [...this.all]) {
       if (!kept.has(p)) { this.drop(p); continue; }
@@ -1011,6 +1011,8 @@ export class Stage {
   }
 
   // Мат: зал темнеет уже на последнем ходу, остаются лунный свет и глаза
+  // Свет по итогу партии, см. tone в js/hall.js: 1 — теплеет, −1 — холоднеет, 0 — обычный
+  warmth(to, sec = .5) { if (to === this.mood && !this.turning) return; const from = this.mood, me = this.turning = {}; this.tween(sec, (t) => { if (this.turning !== me) return; this.mood = lerp(from, to, ease(t)); if (t === 1) this.turning = null; }, true); }
   darken(to, sec) { const from = this.gloom, me = this.dusking = {}; if (!sec) { this.gloom = to; this.wake(); } else this.tween(sec, (t) => { if (this.dusking === me) this.gloom = lerp(from, to, t); }, true); }
 
   // Шах не первый за партию: крупно лицо не показываем — король вспыхивает изнутри, глаза горят. Ждать этого никому не нужно
@@ -1079,6 +1081,7 @@ export class Stage {
 
   // Король опрокидывается через край постамента, во весь рост, и разбивается о доску. Падает лицом вниз, к ногам победителя foe, но не на него самого; лучше туда, где доска свободна. Кто стоит на пути, растворяется
   async topple(film, p, foe, end = {}) {
+    if (this.pomp && end.how) this.warmth(end.how === 'grim' ? -1 : 1, 1.2); // король падает — и по свету уже видно, чья это была партия
     const g = p.g.position.clone(), H = p.K.height, r = p.K.radius * .92, d = new V3(), face = p.g.quaternion.clone(), q = new Q4(), v = new V3(), fwd = new V3(0, 0, -1).applyAxisAngle(UP, p.face + p.turn); let best = null;
     const path = (e) => [...this.all].filter((x) => { if (x === p) return false; const X = x.g.position.x - g.x, Z = x.g.position.z - g.z, s = clamp(X * e.x + Z * e.z, 0, H * 1.05); return Math.hypot(X - e.x * s, Z - e.z * s) < x.K.radius + .42; });
     for (let i = 0; i < 16; i++) { const e = new V3(Math.sin(i * Math.PI / 8), 0, Math.cos(i * Math.PI / 8)), near = path(e), out = Math.max(Math.abs(g.x + e.x * H), Math.abs(g.z + e.z * H)) - 4; const cost = .9 * (1 - e.dot(fwd)) + .35 * near.length + (near.includes(foe) ? 1.5 : 0) + (out > 0 ? .6 + out : 0); if (!best || cost < best.cost) best = { cost, e, near }; }
@@ -1098,7 +1101,7 @@ export class Stage {
   // Чем кончается партия, пока вид возвращается к доске. how: full — победа целиком: строй победителей поднимает оружие, факелы разгораются; brief — у победителей вспыхивают глаза, окно уже открыто; grim — поражение: у победителей глаза гаснут, зал темнеет.
   // Показываем только с кино и не в экономном режиме (pomp), иначе сразу окно. Прервать можно в любой миг: finish ставит всё на место
   curtain({ how, side, now, open = () => {} }) { // now — окно сразу: человек сдался сам
-    this.rare = 0; this.shadows = true;
+    this.rare = 0; this.shadows = true; if (this.pomp && how) this.warmth(how === 'grim' ? -1 : 1, .6);
     if (!this.pomp || !how || this.hurry) { if (how === 'grim' && this.pomp) this.darken(GRIM, .3); if (this.blazed) this.blaze(0); open(); return null; }
     if (how === 'full') { this.tween(.9, (t) => { if (this.blazed) this.blaze(1 - ease(t)); }, 'soft'); open(); return null; }
     const host = [...this.pieces.values()].filter((p) => p.side === side);
@@ -1261,6 +1264,7 @@ export class Stage {
     for (const k in this.badgeMat) this.badgeMat[k].opacity = o;
     this.markKind.last.mat.opacity = this.markKind.last.lit.opacity = this.markKind.check.mat.opacity = 1 - v.k; const fk = this.film ? Math.max(this.film.bars ?? v.k, this.film.fade) : v.k; if (fk !== this.filmK) { this.filmK = fk; this.onFilm(fk); } const g = this.gloom, n = this.night, H = this.hall, w = this.lamps || (this.lamps = [H.warm.intensity, H.fill.intensity, H.key.intensity]); H.dusk(v.k + g + .6 * n); H.warm.intensity = w[0] * (1 - .75 * g) * (1 - n); H.fill.intensity = w[1] * (1 - .65 * g) * (1 - .9 * n); H.key.intensity = w[2] * (1 - .5 * g * (1 - v.k)) * (1 - .74 * n); this.scene.environmentIntensity = 1 - .72 * n; // над доской гаснет и луна, а крупно лица остаются видны
     shared.fire.value = (1 - .5 * topK) * (1 - .6 * g) * (1 - n); if (this.blazed) { shared.fire.value *= 1 + .9 * this.blazed; H.warm.intensity *= 1 + .6 * this.blazed; }
+    const m = this.mood; if (m !== this.tint) { this.tint = m; H.tone(m); } if (m) { shared.fire.value *= m > 0 ? 1 + .5 * m : 1 + .7 * m; H.warm.intensity *= m > 0 ? 1 + .5 * m : 1 + .35 * m; H.key.intensity *= 1 - .08 * m; }
     // отблеск огня всегда за доской от зрителя: за чёрных стороны видны так же ясно, как за белых
     const ca = Math.cos(az), sa = Math.sin(az), turn = (x, y, z, to) => to.set(x * ca + z * sa, y, z * ca - x * sa);
     turn(8, 5, -5, this.hall.warm.position); turn(-3, 7, 9, this.hall.fill.position); turn(.85, .25, -.45, shared.fireDir.value).normalize(); this.scene.environmentRotation.y = az;
