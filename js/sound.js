@@ -96,6 +96,7 @@ export class Sound {
       // статуя ожила: a — длительность пробуждения. Жертву слышно тише и выше: это она заметила
       case 'wake': S(side === 'b' ? 'wakeB' : 'wakeW', .22, { rate: lerp(1.16, .88, m), wet: .9, cut: true }); S('dust', .12, { after: .08, rate: rnd(.08), wet: .5, cut: true }); break;
       case 'notice': S(side === 'b' ? 'wakeB' : 'wakeW', .12, { rate: lerp(1.42, 1.16, m), wet: 1, cut: true }); break;
+      case 'kindle': S('gust', .14, { rate: rnd(.08), wet: 1, cut: true }); break; // вспыхнули факелы
       case 'snort': S('snort', .33, { rate: rnd(.05), wet: .7, cut: true }); break;
       // взмах: a — через сколько секунд оружие коснётся; свист громче всего именно тогда
       case 'swing': { const r = rnd(.03), p = PEAK[kind] / r; S('swing' + kind.toUpperCase(), .27, { rate: r, after: Math.max(0, a - p), skip: Math.max(0, p - a) * r, wet: .6, cut: true }); break; }
@@ -108,6 +109,11 @@ export class Sound {
       case 'crush': S('dust', .10 + .14 * a, { rate: lerp(1.3, .95, a) * rnd(.08), wet: .5 }); S('chipS', .10 + .22 * a, { rate: .8 * rnd(.10), wet: .5 }); break; // раздавил в пыль
       case 'magic': S('magic', .40, { skip: Math.max(0, RAISE - a), after: Math.max(0, a - RAISE), cut: true }); break; // a — через сколько пешка расколется
       case 'rise': S('rise', .23, { wet: 1.2 }); this.drag('grindL', a, .24 * vol, .8, pan); break;
+      case 'gather': this.drag('turnL', a, .22 * vol, .82 * rnd(.03), pan, .8); S('dust', .12, { rate: .8 * rnd(.06), wet: .6 }); break; // павший король собирается: куски сдвинулись с пола
+      case 'seat': S(a > .5 ? 'chipM' : 'chipS', .08 + .10 * a, { rate: .84 * rnd(.10), wet: .5 }); break; // кусок встал на место
+      case 'muster': this.drag('grindL', a, .17 * vol, .78, pan); break; // остальные поднимаются из пола, все разом
+      case 'ring': S('crown', .05 + .17 * a, { rate: rnd(.08) * (1 + .12 * (1 - a)), wet: .9, cut: true }); if (a > .5) S('chipS', .10, { rate: .9 * rnd(.06), wet: .5 }); break; // корона павшего короля: прыгает, катится, ложится
+      case 'hail': this.drag('turnL', .55, .16 * vol, .9 * rnd(.03), 0, .8); S('hail', .14, { pan: 0, wet: 1, cut: true }); break; // строй победителей поднял оружие
       case 'check': S('check', .48, { pan: 0 }); this.duck(.3, 1); break;
       case 'mate': S('mate', .50, { pan: 0 }); this.duck(.2, 2.5); break;
       case 'dim': S('dim', .17, { cut: true }); break;

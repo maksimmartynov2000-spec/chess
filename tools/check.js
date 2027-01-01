@@ -113,7 +113,7 @@ const ok = (cond, what) => { console.log((cond ? '  ✓ ' : '  ✗ ') + what); i
         ok(sw <= w, `${name} ${scheme}, ${part}: нет прокрутки вбок (${sw} ≤ ${w})`);
         ok(small === 0, `${name} ${scheme}, ${part}: нет текста мельче 15px`);
         await page.screenshot({ path: path.join(WORK, `${name}-${scheme}${part === 'окно' ? '-new' : ''}.png`), fullPage: true });
-        if (part === 'окно') await page.evaluate(() => document.querySelector('dialog[open]').close());
+        if (part === 'окно') await page.evaluate(() => new Promise((done) => { const d = document.querySelector('dialog[open]'); d.addEventListener('close', done, { once: true }); d.close(); })); // ждём само событие: партию начинает оно, а на занятой машине приходит не сразу
       }
       ok(errs.length === 0, `${name} ${scheme}: без ошибок JS ${errs.join('; ')}`);
       await ctx.close();
