@@ -122,7 +122,7 @@ const WAKE = {
 // Первая встреча с героем, кадр по фигуре: far — размер первого кадра (король — 1), wide и tall — размер крупного на лежащем и стоящем экране, pol — наклон (больше 1,57 — смотрим снизу), side — насколько статуя повёрнута от камеры, left — середина кадра левее лица: там посох
 const GREET = {
   k: { far: 1, wide: 1, tall: 1, pol: 1.53 }, q: { far: 1, wide: 1, tall: 1, pol: 1.53 }, b: { far: .95, wide: 1, tall: 1.4, pol: 1.53, left: .05 },
-  r: { far: .85, wide: 1.1, tall: 1.35, pol: 1.58 }, n: { far: .9, wide: 1.2, tall: 1.75, pol: 1.56, side: .75 }, p: { far: .75, wide: .75, tall: .75, pol: 1.74 }
+  r: { far: .85, wide: 1.1, tall: 1.35, pol: 1.58 }, n: { far: .9, wide: 1.2, tall: 1.75, pol: 1.56, side: .75, aside: .34 }, p: { far: .75, wide: .75, tall: .75, pol: 1.74 }
 };
 // Салют победителя: плечо, локоть, кисть и торс, пока оружие поднято
 const HAIL = {
@@ -1169,7 +1169,7 @@ export class Stage {
     this.tween(.95, (t) => { if (!film.goal && film.cut) return; const to = lerp(-26, 26, clamp((t - .08) / .92, 0, 1)); hall.kindle(to, seat); this.night = 1 - .6 * ease(t); if (due.length && to > due[0][0]) this.emit('kindle', k, 1, due.shift()[1] / .2); });
     await this.wait(.85);
     // лицо. Держимся за глаза, а не за рост: короны разной высоты. Камера чуть сбоку — с той стороны, откуда за короной окно, а не факел; в нижней части кадра — место для имени
-    const size = Math.max(.33, .17 / film.asp) * lerp(1.4 * W.wide, 1.3 * W.tall, tall), P = g.clone().setY(k.K.bend.eyes[0][1] - .017 - size * lerp(.16, .2, tall)); if (W.left) P.addScaledVector(new V3(-Math.cos(seat + off), 0, Math.sin(seat + off)), W.left);
+    const size = Math.max(.33, .17 / film.asp) * lerp(1.4 * W.wide, 1.3 * W.tall, tall), P = g.clone().setY(k.K.bend.eyes[0][1] - .017 - size * lerp(.16, .2, tall)); const left = W.left || (W.aside || 0) * (1 - tall) * size; if (left) P.addScaledVector(new V3(-Math.cos(seat + off), 0, Math.sin(seat + off)), left); // aside — лёжа отойти вправо: слева слова
     if (film.single({ p: k, at: P, size, head: seat + Math.PI, offs: [off], fov: 28, pol: W.pol, sec: 1.4 })) {
       const E = film.eye(); here(); this.tween(1, (t) => { if (film.goal) this.night = lerp(.9, k.side === 'w' ? .45 : .2, ease(clamp((t - .15) / .7, 0, 1))); });
       this.rouse(k, { g: { position: E }, K: { height: E.y / .86 } }, .95, 0, 1, .7); await this.wait(1.38);

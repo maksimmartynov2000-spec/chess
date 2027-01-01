@@ -192,7 +192,7 @@ const greeting = () => greet.gen === gen;
 addEventListener('pointerdown', (e) => { if (!greeting() || e.target.id !== 'hall') return; if (stage.hurry) { glance = null; return; } const f = stage.film, r = e.target.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; if (f && f.away) { f.peek = true; glance = stage.under(x, y); f.peek = false; } else glance = { x, y, floor: null, bodies: [], off: 1 }; }, true); // крупные кадры — доски не видно, это просто пропуск
 async function meetFoe(words) {
   const g = gen, e = $('#meet'), card = (on) => e.classList.toggle('on', on), t = line(words, true); let ended = false; spoke = 0; playing = true; glance = null;
-  e.children[0].textContent = bot().name; e.children[1].textContent = `${bot().title}, сила ${game.rate}`; e.children[2].textContent = `«${t}»`;
+  e.classList.toggle('aside', bot().as === 'n'); e.children[0].textContent = bot().name; e.children[1].textContent = `${bot().title}, сила ${game.rate}`; e.children[2].textContent = `«${t}»`;
   const end = (touched) => {
     if (ended) return; ended = true; card(false); if (g !== gen) return; greet.gen = -1; playing = false; render(); toast(`«${t}»`, 2000 + t.length * 50, true); // дочитать можно уже за доской
     if (chess.turn() === mine() && !touched) call('Ваш ход'); wakeBot();
