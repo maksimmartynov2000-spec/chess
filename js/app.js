@@ -188,15 +188,23 @@ function stuck(sq) {
 let bored = 0, skipped = false;
 addEventListener('pointerdown', (e) => { if (e.target.id === 'hall' && playing && stage && stage.film) { skipped = true; once('skip'); } }, true);
 let later = null; // коснулись во время показа: он сразу кончится, и касание сработает как обычное
-// Дважды коснулись пустого места — доска возвращается в обычный вид (из вида сверху — в ровный вид сверху)
-let empty = { t: 0, sq: '' };
-function straight() {
-  const top = stage.isTop; if (!eye && (stage.isHome || top)) return; eye = null; store.set('view', null); store.set('top', top); viewName(!top); stage.look({ top, az: home(), zoom: 1, sec: .6 }).then(render);
+// Дважды коснулись пустого места — вид сверху, ещё дважды — обычный. Повернули доску сами — сначала она становится ровно.
+// Случайно не должно случаться: только когда ничего не выбрано, на доске уже больше полсекунды ничего не меняется, ход ваш, а под пальцем и рядом с ним нет ни фигур, ни кнопок
+let hole = null, stir = 0; // hole — где пусто коснулись в прошлый раз, stir — когда на доске последний раз что-то менялось
+const idle = () => !sel && !playing && !stage.film && !over() && (eye ? true : myTurn()) && performance.now() - stir > 550; // свой вид можно вернуть и пока соперник думает
+const SHY = 10; // ближе стольких точек к фигуре или кнопке — человек целился в неё и промахнулся. Больше — безопаснее не становится, а пустого места остаётся мало
+function bare([x, y]) {
+  for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, t = stage.under(x + SHY * Math.cos(a), y + SHY * Math.sin(a)); if ([...t.bodies, t.floor].some((q) => q && chess.get(q))) return false; }
+  return !['#undo', '#menu', '#anew'].some((q) => { const r = $(q).getBoundingClientRect(); return r.width && x > r.left - SHY && x < r.right + SHY && y > r.top - SHY && y < r.bottom + SHY; });
 }
-function onPick({ x, y, floor, bodies, off }) {
+function swap() {
+  const top = eye ? stage.isTop : !stage.isTop; once('top'); stir = performance.now() + 150; // пока вид летит, новое касание — ещё не просьба лететь обратно
+  eye = null; store.set('view', null); store.set('top', top); viewName(!top); stage.look({ top, az: home(), zoom: 1, sec: .6 }).then(render);
+}
+function onPick({ x, y, floor, bodies, off, twice }) {
   sound.unlock(); if (reviewing()) return;
-  const now = performance.now(), no = !playing && !stage.film && ![...bodies, floor].some((q) => q && (chess.get(q) || (sel && legal(sel).some((m) => m.to === q)))), twice = no && now - empty.t < 420 && empty.sq === floor; empty = no && !twice ? { t: now, sq: floor } : { t: 0, sq: '' };
-  if (twice) { straight(); return; }
+  const was = hole; hole = idle() && ![...bodies, floor].some((q) => q && chess.get(q)) ? [x, y] : null;
+  if (twice && was && hole && bare(was) && bare(hole)) { hole = null; swap(); return; }
   if (playing || stage.film) { later = [x, y]; stage.skip(); if (!playing) useLater(); return; } // показ или камера ещё возвращается
   if (over()) { showEnd(); return; }
   const own = (sq) => { const p = sq && chess.get(sq); return !!p && p.color === mine(); };
@@ -222,7 +230,7 @@ function near(from, p) {
   for (const m of legal(from)) { const q = Math.hypot(m.to.charCodeAt(0) - 100.5 - p.x, 4.5 - m.to[1] - p.z); if (q < d) { d = q; best = m.to; } }
   return best && Math.hypot(from.charCodeAt(0) - 100.5 - p.x, 4.5 - from[1] - p.z) < d ? null : best; // к своей клетке ближе — значит, передумал
 }
-function choose(sq) { sel = sq; if (stage) stage.select(sq); if (sq) sound.play('tap'); marks(); }
+function choose(sq) { if (sel || sq) stir = performance.now(); sel = sq; if (stage) stage.select(sq); if (sq) sound.play('tap'); marks(); }
 
 async function tryMove(from, to, held) { // held — фигуру принесли рукой: она уже над клеткой
   const back = () => { if (held && stage) { const p = stage.pieces.get(from); if (p) stage.putBack(p, stage.spot(from)); } };
@@ -271,12 +279,12 @@ async function go(uci, gift = false) {
   const next = nextBot(), c = danger(); // соперник думает, пока фигура идёт
   if (stage) { await stage.ready(!!cap); if (g !== gen) return; stage.hurry = skipped = false; const w = cap ? weight() : 1; await stage.play({ from: m.from, to: m.to, capture: cap, weight: w, promo: m.promotion || null, rook, check: c && (c.mate || !c.again || set.kino === 'hits') ? c : null }); stage.hurry = false; if (cap && w && bored < 2) bored = skipped ? bored + 1 : 0; }
   if (g !== gen) return;
-  playing = false;
+  playing = false; stir = performance.now();
   const byBot = game.mode === 'bot' && m.color !== game.me;
   if (over()) { if (next) next.catch(() => {}); if (stage) await stage.calm(); if (g === gen) finish(); return; }
   if (c) c.say(); say(...remark(m, byBot, !!c, gift));
   render(); if (later && stage) useLater();
-  if (byBot && game.moves.length > 5 && game.moves.length - spoke > 1 && stage && stage.isHome) once('top', 'Тесно? В меню есть вид сверху: там видна каждая клетка.');
+  if (byBot && game.moves.length > 5 && game.moves.length - spoke > 1 && stage && stage.isHome) once('top', 'Тесно? Дважды коснитесь пустого места — вид сверху.');
   if (game.mode === 'friend' && set.spin === 'on' && stage) stage.look({ az: seat(chess.turn() === 'w'), zoom: eye ? eye.zoom : 1, sec: .9 }).then(() => { if (g === gen) render(); });
   if (next) answer(next, g);
 }
@@ -305,7 +313,7 @@ async function answer(next, g) {
 function wakeBot() { const n = nextBot(); if (n) answer(n, gen); }
 
 const canUndo = () => { const n = game.moves.length; if (game.over) return true; return game.mode === 'friend' ? n > 0 : n > (game.me === 'w' ? 0 : 1); };
-function reset() { gen++; playing = thinking = false; sel = null; engine.stop(); if (stage) stage.select(null); }
+function reset() { gen++; playing = thinking = false; sel = null; stir = performance.now(); engine.stop(); if (stage) stage.select(null); }
 function undo() {
   if (!canUndo()) return;
   const gave = !!game.over; reset(); game.over = null; if (game.mode === 'bot') game.u = true;
@@ -609,7 +617,7 @@ async function begin() {
   try {
     s = new Stage($('#hall')); s.effects = wreck(); s.kino = set.kino; s.tempo = TEMPO[set.tempo] || 1; s.eco = set.eco === 'on';
     s.sound = (...a) => sound.play(...a); s.onPick = onPick; s.onGrab = (t) => { sound.unlock(); return grab(t); }; s.onLift = (sq) => { choose(sq); stuck(sq); }; s.onCarry = near; s.onDrop = (a, b) => tryMove(a, b, true); s.onOver = () => sound.play('tap'); s.still = calm;
-    s.onFilm = (k) => { const b = document.body.classList, on = k > .02; if (on !== b.contains('kino')) { b.toggle('kino', on); $('#call').classList.remove('on'); skipTip(on); } for (const q of ['#top', '#bottom', '#shade']) { const e = $(q).style, o = Math.max(0, 1 - 1.8 * k); e.opacity = o; e.visibility = o ? '' : 'hidden'; } }; // на время показа экран чистый
+    s.onFilm = (k) => { const b = document.body.classList, on = k > .02; if (on !== b.contains('kino')) { b.toggle('kino', on); $('#call').classList.remove('on'); skipTip(on); stir = performance.now(); } for (const q of ['#top', '#bottom', '#shade']) { const e = $(q).style, o = Math.max(0, 1 - 1.8 * k); e.opacity = o; e.visibility = o ? '' : 'hidden'; } }; // на время показа экран чистый
     if (splash && !calm && !M.brief) intro = new Intro(s, M.intro, $('#splash'));
     await Promise.all([s.load((k) => { $('#load i').style.transform = `scaleX(${k})`; }), intro && intro.load().catch((e) => { console.error(e); intro = null; })]);
   } catch (e) {
