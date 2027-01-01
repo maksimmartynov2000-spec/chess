@@ -97,7 +97,7 @@ function render() {
   if (reviewing()) return; // экран занят другой партией: закроют её — нарисуем
   const friend = game.mode === 'friend', two = duo(), me = friend ? low() : game.me, foe = other(me), turn = chess.turn(), end = over();
   $('#foeFace').className = 'face ' + foe; $('#foeFace').innerHTML = two ? letter(foeName()) : svg(friend ? 'king' : game.bot);
-  $('#foeName').textContent = friend ? NAME[foe] : foeName(); for (const [k, on] of [['two-me', turn === me && !playing], ['two-foe', turn === foe && !playing]]) document.body.classList.toggle(k, two && !end && on); // чей ход — видно сразу: плашка или свет вокруг герба
+  $('#foeName').textContent = friend ? NAME[foe] : foeName(); document.body.classList.toggle('two', two); for (const [k, on] of [['two-me', turn === me && !playing], ['two-foe', turn === foe && !playing]]) document.body.classList.toggle(k, two && !end && on); // чей ход — видно сразу: плашка или свет вокруг герба
   $('#foeInfo').innerHTML = two ? `играет ${foe === 'w' ? 'белыми' : 'чёрными'}` : !friend && thinking && !end ? 'думает…' : friend ? (turn === foe && !end ? 'сейчас их ход' : 'ждут') : `${bot().title}<i> · </i><u>${game.rate}</u>`; // лёжа сила — своей строкой, без точки
   const check = !end && chess.isCheck();
   $('#status').innerHTML = end ? won(result()) : friend ? (check ? `Шах ${turn === 'w' ? 'белым' : 'чёрным'}!<s> Их ход</s>` : `Ход: ${NAME[turn].toLowerCase()}`) : turn === game.me && (!playing || greeting()) ? (check ? 'Вам шах!<s> Ваш ход</s>' : 'Ваш ход') : `Ходит ${foeName()}`;
