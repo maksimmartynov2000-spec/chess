@@ -3,7 +3,7 @@ import * as T from '../lib/three.js';
 import { loadPieces, shared, own, raw, LETTER, GROW } from './stone.js';
 import { buildHall, makeEnv, soft, FLOOR, EDGE, NUMS } from './hall.js';
 import { drawIcon } from './icons.js';
-import { Film } from './film.js';
+import { Film, GLIMPSE, skull } from './film.js';
 import { Rubble, Gather, Crown, CLOSE, warm, waist, wide, ground } from './rubble.js';
 import { Heft, HEFT } from './heft.js';
 
@@ -462,6 +462,8 @@ export class Stage {
       // обе поворачиваются друг к другу всем телом: нападающий — к концу пробуждения и на ходу, жертва — к своему крупному плану
       const yaw = this.toward(p, hitDir), T = pivotTime(yaw - p.turn) / R, go = clamp(pre + (hop ? 0 : walk * .5) - T, Math.min(from + .15, pre), pre), there = hop ? Math.max(pre, go + T) + (.2 + TAKEOFF) / R : Math.max(pre + walk, go + T);
       const see = !meet ? pre + .12 / R : hop ? there : Math.max(pre, there - .26); turn = this.turnTo(victim, stand, film); const Tv = pivotTime(turn) / R;
+      if (meet && !hop && film.look && see - film.blink < 2 * GLIMPSE) { // на лицо нападающего и общий план вместе меньше секунды
+        film.stay = true; film.ride(stand.clone().sub(a).multiplyScalar(walk ? Math.min(1, (see - pre) / walk) : 1)); }
       this.wait(from).then(() => this.rouse(p, victim, film.short ? .55 : quick ? .7 : .8, 0, film.short ? 0 : film.way));
       turned = this.wait(go).then(() => this.pivot(p, yaw, T)); this.wait(clamp(see + .1 - Tv, 0, see)).then(() => this.pivot(victim, turn, Tv));
       if (!meet) this.wait(see).then(() => { if (this.film === film) this.notice(victim, p); }); else if (!hop) seen = this.wait(see).then(() => this.meet(film, victim, p, stand, turn));
@@ -470,7 +472,7 @@ export class Stage {
     if (film && film.mate && !victim) film.after = () => this.settle(film.by); // пропустили — снова камень
     if (film && film.mate && !victim) this.wait(.18).then(() => { if (this.film === film && film.goal) /* уже пропустили: поза сброшена, не будить */ this.rouse(film.by, this.pieces.get(m.check.k) || p, .6); });
     if (film) await this.wait(pre); if (film && film.mate && !victim) { if (!hop) { film.meet = b; film.tgt.copy(b).setY(.55); } film.back(); }
-    const wide = () => { film.close = 0; film.back(); }; if (live && !hop) wide(); // пошла — камера отъезжает к обеим
+    const wide = () => { film.close = 0; film.back(); }; if (live && !hop) { if (film.stay) film.close = 0; else wide(); } // пошла — камера отъезжает к обеим
     if (!victim) {
       const rook = m.rook ? this.wait((air ? .08 : .25) / this.rate).then(() => this.castleRook(m.rook)) : null; // рокировка — одним движением: ладья трогается вслед за королём
       let sec; if (!film && !air && !m.promo && m.check && !m.check.mate && !m.check.again && this.kino !== 'all') { // первый шах: экран темнеет, пока фигура доезжает, и крупный кадр начинается в миг, когда она встала
@@ -780,13 +782,24 @@ export class Stage {
   // Лицо жертвы крупно, полсекунды: глаза загорелись, она заметила нападающего. from — откуда он ударит, turn — на сколько она к нему повернулась
   async meet(film, v, p, from, turn) {
     if (this.film !== film || !v.K.bend || !v.K.bend.eyes) return;
-    this.notice(v, p, .4, from); const B = v.K.bend, E = B.eyes, n = E.length, to = wrap(Math.atan2(v.g.position.x - from.x, v.g.position.z - from.z) - v.face - B.fwd - turn), max = (WAKE[v.kind] || 0).look || .8, yaw = clamp(to * .35, -.35, .35);
+    this.notice(v, p, .4, from); const B = v.K.bend, E = B.eyes, to = wrap(Math.atan2(v.g.position.x - from.x, v.g.position.z - from.z) - v.face - B.fwd - turn), max = (WAKE[v.kind] || 0).look || .8, yaw = clamp(to * .35, -.35, .35);
     const hy = clamp(to - yaw, -max, max), ang = B.J.map(() => 0), all = ang.map((x, i) => (B.J[i] && ['yaw', 'hy'].some((k) => B.id[k] === i) ? 1 : 0)); ang[B.id.yaw] = yaw; ang[B.id.hy] = hy;
-    const mid = (L) => L.reduce((s, e) => s.add(new V3(e[0], e[1], e[2]).multiplyScalar(1 / L.length)), new V3()), at = bent(B, mid(E.slice(0, 2)), ang, all); if (n > 2) at.lerp(mid(E.slice(2)), .3); // у рыцаря видна и голова коня
+    const at = bent(B, new V3(...E[0]).add(new V3(...E[1])).multiplyScalar(.5), ang, all);
     at.applyAxisAngle(UP, v.face + turn).add(v.g.position); at.y -= .02;
-    film.face({ at, half: (WAKE[v.kind] || 0).half || .14, head: v.face + turn + B.fwd + yaw + hy, body: v.face + turn + B.fwd, from });
+    film.face({ at, half: (WAKE[v.kind] || 0).half || .14, head: v.face + turn + B.fwd + yaw + hy, body: v.face + turn + B.fwd, from, mask: this.mask(v, ang, turn), up: p.kind === 'n' ? .2 : 0 });
     await this.wait(.5); film.back();
   }
+
+  // Что у самой статуи может закрыть ей лицо: посох, щит, рука, морда коня. Точки в мире для позы ang и поворота постамента turn; eyes — глаза и рот
+  mask(p, ang = p.K.bend.J.map(() => 0), turn = p.turn) {
+    const K = p.K, B = K.bend, E = B.eyes, A = K.body.attributes, w = B.J.map(() => 0), o = new V3(), h = p.face + turn, c = Math.cos(h), s = Math.sin(h), g = p.g.position, weigh = (i) => { for (let j = 0; j < w.length; j++) w[j] = (j < 4 ? A.bend : A.bend2).getComponent(i, j & 3); return w; }, out = (v) => v.set(v.x * c + v.z * s + g.x, v.y + g.y, v.z * c - v.x * s + g.z);
+    if (!K.masks) { const y = (E[0][1] + E[1][1]) / 2, seen = new Set(), l = []; for (let i = 0; i < K.n; i++) { const Y = A.position.getY(i); if (Y < y - .6 || Y > y + .4 || weigh(i)[B.id.hy] > .5) continue; const k = [A.position.getX(i), Y, A.position.getZ(i)].map((x) => Math.round(x / .035)).join(); if (!seen.has(k)) { seen.add(k); l.push(i); } } K.masks = l; }
+    const pts = new Float32Array(K.masks.length * 3); K.masks.forEach((i, n) => out(bent(B, o.fromBufferAttribute(A.position, i), ang, weigh(i))).toArray(pts, n * 3));
+    const all = B.J.map((x, i) => (['rise', 'yaw', 'pitch', 'hy', 'hp'].some((k) => B.id[k] === i) ? 1 : 0)), eyes = E.slice(0, 2).map((e) => new V3(...e)); eyes.push(eyes[0].clone().add(eyes[1]).multiplyScalar(.5)); eyes[2].y -= .08; eyes.forEach((e) => out(bent(B, e, ang, all))); return { eyes, pts };
+  }
+
+  // Где сейчас середина головы
+  head(p) { const K = p.K, B = K.bend, S = skull(K), h = p.face + p.turn, all = B.J.map((x, i) => (['rise', 'yaw', 'pitch', 'hy', 'hp'].some((k) => B.id[k] === i) ? 1 : 0)); return bent(B, new V3(S.cx, S.lo + .1, S.cz), p.ang || all.map(() => 0), all).applyAxisAngle(UP, h).add(p.g.position); }
 
   // На сколько жертве повернуться на постаменте: лицом к тому, кто ударит с места from, и чуть к зрителю
   turnTo(v, from, film) {
@@ -906,7 +919,7 @@ export class Stage {
       const vel = o.normalize().multiplyScalar((down ? 1.5 : 1.1) * k * small).addScaledVector(dir, (down ? .5 : 1.7) * k * small);
       vel.y = Math.abs(vel.y) * .45 + (.4 + rnd() * 1.0) * k * small * (m.position.y > .3 ? 1 : .5);
       vel.x += (rnd() - .5) * .8; vel.z += (rnd() - .5) * .8;
-      if (eye) { vel.addScaledVector(dir, -(down ? .3 : 1.0) * k * small).addScaledVector(eye, (.3 + rnd() * .9) * k * small).addScaledVector(side, (rnd() - .5) * 2.2 * k * small); if (c === hat) vel.copy(eye).multiplyScalar(2.3).addScaledVector(side, rnd() < .5 ? -.45 : .45).setY(3.1); }
+      if (eye) { vel.addScaledVector(dir, -(down ? .3 : 1.0) * k * small).addScaledVector(eye, (.3 + rnd() * .9) * k * small).addScaledVector(side, (rnd() - .5) * 2.2 * k * small); if (c === hat) vel.copy(eye).multiplyScalar(2.3).addScaledVector(side, rnd() < .5 ? -.45 : .45).setY(3.1); if (c.r > .07 && !this.film.solo) this.film.steer(m.position, vel, c.r); }
       list.push({ m, c, vel, spin: new V3(rnd() - .5, rnd() - .5, rnd() - .5).multiplyScalar(7 * k * small), late: dist * .09, f: 2.2 + rnd() * .45 });
     }
     v.gone = g.position.clone(); this.drop(v); if (this.film) this.slow = this.film.short ? .22 : 0; // удар: время почти замирает
