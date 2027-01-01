@@ -61,12 +61,14 @@ export class Film {
       let best = null;
       // m = 1 — справа от нападающего, view — с какой стороны виднее его рука
       // смотрим вровень с глазами статуй (eye); закрывает удар — чуть сверху, как прежде
-      const robe = 'kqb'.includes(o.p.kind); // в мантии со спины не видно ни лица, ни рук: снимаем в профиль или чуть спереди
-      for (const pol of stage.heavy && !o.fatal ? [SHOT.eye, SHOT.pol] : [SHOT.pol]) for (const m of [1, -1]) for (const e of robe ? [0, .25, .5, .65, .8, .9, 1, 1.12, 1.25] : [0, .25, .5, .75, 1]) {
+      const robe = 'kqb'.includes(o.p.kind); // в мантии со спины не видно ни лица, ни рук: снимаем сбоку. .58 — прямой угол: ближе волосы и митра закрывают лицо нападающего, дальше .86 спиной встаёт жертва. Факел у короны — поднимаем камеру, и огонь отходит от головы вверх
+      const pick = (E) => { for (const pol of !stage.heavy || o.fatal ? [SHOT.pol] : robe ? [SHOT.eye, 1.46, SHOT.pol, 1.36] : [SHOT.eye, SHOT.pol]) for (const m of [1, -1]) for (const e of E) {
         const off = lerp(...(o.off || SHOT.off), e) * m, shot = { az: face + off, pol, turn: SHOT.turn * m }, size = this.frame(shot.az) * SHOT.wide, far = Math.abs(near(stage.az, shot.az) - stage.az); let out = 0; if (o.fatal) { shot.pol = this.knee(size, this.mid.y); const d = 1.3 * size / Math.tan(this.fov * Math.PI / 360); out = Math.max(0, Math.abs(this.mid.x + Math.sin(shot.az) * d) - 4.5, Math.abs(this.mid.z + Math.cos(shot.az) * d) - 4.5); } // out — насколько камера за краем доски: от самого пола там видны ступени
-        const cost = this.rate(shot, size) + this.cover(off) + (o.p.K.bend && m !== o.view ? 2 : 0) + .5 * far + (far > CUT ? .5 : 0) + (pol === SHOT.eye || o.fatal ? 0 : .3) + (robe ? 1.4 * Math.abs(1 - e) : 0) + 1.2 * out + Math.random() * .35; // чуть случайности, чтобы стороны менялись
+        const cost = this.rate(shot, size) + this.cover(off) + (o.p.K.bend && m !== o.view ? 2 : 0) + .5 * far + (far > CUT ? .5 : 0) + (o.fatal ? 0 : 2.7 * (SHOT.eye - pol)) + (robe ? .8 * Math.abs(.74 - e) : 0) + 1.2 * out + Math.random() * .35; // чуть случайности, чтобы стороны менялись
         if (!best || cost < best.cost) best = { cost, far, shot, size };
-      }
+      } };
+      pick(robe ? [.58, .65, .72, .79, .86] : [0, .25, .5, .75, 1]);
+      if (robe && this.lost(best.shot, best.size) > .6) pick([1, 1.12, 1.25]); // белый на белом ряду: заходим чуть спереди, там фон чище
       this.shot = best.shot; this.size = best.size; this.cut = best.far > CUT || !!o.fatal;
       const seen = near(0, this.shot.az - o.heading - Math.PI); if (this.near && (o.mate || Math.abs(seen) > 1.1 || (o.p.kind === 'n' && seen < 0))) this.wake(o); // нападающий проснулся бы спиной к зрителю или, у рыцаря, лицом за мечом
       if (!this.cut) { this.off = this.plan(); if (this.off.size > FEW) { this.cut = true; this.off = null; } } // подлетать, пока с доски тает полряда, некрасиво: тогда меняем кадр через затемнение
@@ -95,8 +97,9 @@ export class Film {
     const C = this.mid.clone().addScaledVector(ray(s.pol, s.az, new V3()), -size / Math.tan(this.fov * Math.PI / 360));
     let n = 0; for (const q of this.stage.all) if (q !== this.p && q !== this.v) { const k = this.hides(q, C, this.stand, this.spot()); n += k * .35 || .2 * this.before(q, C, PA.copy(this.stand).setY(this.mid.y), PB.copy(this.spot()).setY(this.mid.y), Math.tan(this.fov * Math.PI / 360)); } // такие статуи всё равно исчезнут, но лучше без этого
     if (Math.abs(C.x) > 5.9 || Math.abs(C.z) > 7.5) n += 4;
-    for (const u of [.2, .9]) { C.copy(this.mid).addScaledVector(ray(s.pol, s.az + s.turn * u, PA), -size / Math.tan(this.fov * Math.PI / 360)); n += 1.8 * (this.fire(this.p, this.stand, C) + this.fire(this.v, this.spot(), C)); }
-    return n + .8 * Math.abs(Math.sin(s.az + s.turn / 2)); // за доской лучше всего арка с окном и факелы — она у коротких сторон
+    const lean = this.stand.clone().lerp(this.spot(), .35); // в ударе голова нападающего уходит вперёд
+    for (const u of [.2, .9]) { C.copy(this.mid).addScaledVector(ray(s.pol, s.az + s.turn * u, PA), -size / Math.tan(this.fov * Math.PI / 360)); n += 1.8 * (Math.max(this.fire(this.p, this.stand, C), this.fire(this.p, lean, C)) + this.fire(this.v, this.spot(), C)); }
+    return n + this.lost(s, size) + .8 * Math.abs(Math.sin(s.az + s.turn / 2)); // за доской лучше всего арка с окном и факелы — она у коротких сторон
   }
 
   // Передняя из двух закрывает заднюю, если не ниже неё, а вбок они почти не разошлись: такую пару смотрим больше сбоку
@@ -152,10 +155,18 @@ export class Film {
     if (!M) return 0; let n = 0; const p = M.pts; for (const e of M.eyes) { const X = C.x - e.x, Y = C.y - e.y, Z = C.z - e.z, l = Math.hypot(X, Y, Z), x = X / l, y = Y / l, z = Z / l; for (let i = 0; i < p.length; i += 3) { const a = p[i] - e.x, b = p[i + 1] - e.y, c = p[i + 2] - e.z, t = a * x + b * y + c * z; if (t > .05 && t < l && a * a + b * b + c * c - t * t < .0025) { n++; break; } } }
     return n / M.eyes.length;
   }
+  // Свои позади статуи: белая на фоне белого ряда теряется. 0 — чистый фон, 1 — сливается
+  lost(s, size) { const C = this.mid.clone().addScaledVector(ray(s.pol, s.az + s.turn * .5, PA), -size / Math.tan(this.fov * Math.PI / 360)); return this.blend(this.p, this.stand, C) + this.blend(this.v, this.spot(), C); }
+  blend(p, P, C) {
+    const X = P.x - C.x, Z = P.z - C.z, d = Math.hypot(X, Z) || 1e-6, fx = X / d, fz = Z / d; let n = 0;
+    for (const q of this.stage.all) { if (q === this.p || q === this.v || q.side !== p.side || q.gone) continue; const g = q.g.position, x = g.x - C.x, z = g.z - C.z, far = x * fx + z * fz; if (far < d + .3) continue; n += .5 * clamp(1.5 - Math.abs(x * fz - z * fx) * d / far / (p.K.radius * .8), 0, 1) * d / far; }
+    return Math.min(1, n) * (p.side === 'w' ? 1 : .3); // тёмные тонут в полутьме зала и мешают меньше
+  }
   // Факел за самой головой p или прямо над ней: на картинке он растёт из короны. 1 — ровно за ней, 0 — рядом. P — где p стоит
   fire(p, P, C) {
     const S = skull(p.K), F = this.stage.hall && this.stage.hall.flames; let n = 0; if (!S || !F) return 0; const X = P.x - C.x, Z = P.z - C.z, d = Math.hypot(X, Z) || 1e-6, fx = X / d, fz = Z / d;
-    for (const { position: m } of F) { const x = m.x - C.x, z = m.z - C.z, r = (x * fx + z * fz) / d; if (r < 1) continue; if (m.y + .6 > C.y + (P.y + S.lo - C.y) * r && m.y - .8 < C.y + (P.y + S.hi + .2 - C.y) * r) n = Math.max(n, clamp(2 - 1.6 * Math.abs(x * fz - z * fx) / ((S.w + .06) * r + .3), 0, 1)); }
+    for (const { position: m } of F) { const x = m.x - C.x, z = m.z - C.z, r = (x * fx + z * fz) / d; if (r < 1) continue; const up = m.y - C.y - (P.y + S.hi - C.y) * r; // насколько огонь выше макушки
+      if (m.y + .6 > C.y + (P.y + S.lo - C.y) * r) n = Math.max(n, clamp(2 - 1.6 * Math.abs(x * fz - z * fx) / ((S.w + .06) * r + .3), 0, 1) * clamp((.2 * r + .5 - up) / .45, 0, 1)); }
     return n;
   }
   // Кто мешает крупному кадру: перед лицом или сразу за ним
@@ -327,11 +338,12 @@ export class Film {
   }
   // Крупный обломок не закрывает победителя, не улетает за край кадра, не лезет в самую камеру и не ложится на край доски: at — где он, vel — его скорость, r — размер. Если помешает — чуть меняем разлёт вбок и на зрителя
   steer(at, vel, r) {
-    const c = this.stage.camera, t = Math.tan(c.fov * Math.PI / 360), p = this.p, g = p.g.position, M = c.matrixWorldInverse, ax = new V3(1, 0, 0).applyQuaternion(c.quaternion).setY(0).normalize(), az = new V3(ax.z, 0, -ax.x).negate(), q = new V3(), H = (p.kind === 'n' ? [g, this.spot()] : [g]).map((g) => { const [a, b] = [.45, .97].map((k) => new V3(g.x, p.K.height * k, g.z).applyMatrix4(M)), D = -b.z; return { D, x: b.x / D, w: p.K.radius * .8 / D, lo: a.y / D, hi: b.y / D }; }); let best = null; // рыцарь после удара проезжает дальше: смотрим оба места
-    for (const [sx, sz] of [[0, 0], [.5, 0], [-.5, 0], [0, -.9], [1, 0], [-1, 0], [.6, -.9], [-.6, -.9], [1.1, -1.6], [-1.1, -1.6], [1.9, -.8], [-1.9, -.8]]) {
-      let cost = .25 * Math.abs(sx) + .12 * Math.abs(sz); for (let u = .06; u < .9; u += .06) {
+    const c = this.stage.camera, t = Math.tan(c.fov * Math.PI / 360), p = this.p, g = p.g.position, M = c.matrixWorldInverse, ax = new V3(1, 0, 0).applyQuaternion(c.quaternion).setY(0).normalize(), az = new V3(ax.z, 0, -ax.x).negate(), q = new V3(), two = [g, this.spot()].map((g) => { const [a, b] = [.45, .97].map((k) => new V3(g.x, p.K.height * k, g.z).applyMatrix4(M)), D = -b.z; return { D, x: b.x / D, w: p.K.radius * .8 / D, lo: a.y / D, hi: b.y / D }; }), H = Array.from({ length: 15 }, (_, i) => { if (p.kind === 'n') return two; const e = clamp(((i + 1) * .06 - .42) / .4, 0, 1), o = {}; for (const k in two[0]) o[k] = lerp(two[0][k], two[1][k], e); return [o]; }); let best = null; // победитель после удара въезжает на клетку жертвы: где он через u секунд. Рыцарь проезжает дальше — смотрим оба места
+    const over = vel.dot(ax); // летит поперёк кадра слишком быстро, чуть-чуть не поможет: гасим или разворачиваем в другую сторону
+    for (const [sx, sz] of [[0, 0], [.5, 0], [-.5, 0], [0, -.9], [1, 0], [-1, 0], [.6, -.9], [-.6, -.9], [1.1, -1.6], [-1.1, -1.6], [1.9, -.8], [-1.9, -.8], [-over, 0], [-2 * over, 0]]) {
+      let cost = .25 * Math.abs(sx) + .12 * Math.abs(sz); for (let i = 0, u = .06; i < 15; i++, u += .06) {
         q.copy(at).addScaledVector(vel, u).addScaledVector(ax, sx * u).addScaledVector(az, sz * u); q.y -= 4.5 * u * u; if (q.y < r * .5) { if (Math.abs(Math.max(Math.abs(q.x), Math.abs(q.z)) - 4.5) < r) cost += .3; break; } q.applyMatrix4(M); const z = -q.z; if (z < .9) { cost += 1; continue; } const x = q.x / z, y = q.y / z, e = r * .8 / z;
-        if (H.some((h) => z < h.D + .1 && Math.abs(x - h.x) < h.w + e && y + e > h.lo && y - e < h.hi)) cost += 1; if (Math.abs(x) + e > t * this.asp) cost += .35;
+        if (H[i].some((h) => z < h.D + .1 && Math.abs(x - h.x) < h.w + e && y + e > h.lo && y - e < h.hi)) cost += 1; if (Math.abs(x) + e > t * this.asp) cost += .35;
       }
       if (!best || cost < best.cost) best = { cost, sx, sz }; if (!cost) break;
     }
