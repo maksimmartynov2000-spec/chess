@@ -594,7 +594,7 @@ const pair = new Pair(shelves, { follow: () => follow(), draw: () => { if (duo()
     shelves.record(shelves.on, rec(r, { ...blank(), mode: 'two', id: d, b: f.saw.b, me: f.saw.me, moves: p.moves })); cloud.touch(); if (!duo() || game.id !== d) return;
     if (!over()) { reset(); chess = after(p.moves); game.moves = [...p.moves]; game.over = pair.end(p); if (stage) place(); } game.counted = true; save();
   },
-  open: open_, free: () => free() && !document.hidden && !document.querySelector('dialog[open]'), ready: () => !splash && !figs.done && [...document.querySelectorAll('dialog[open]')].every((d) => ['dlgEnd', 'dlgNew', 'dlgPair'].includes(d.id)),
+  open: open_, free: () => free() && !document.hidden && [...document.querySelectorAll('dialog[open]')].every((d) => d.id === 'dlgNew' && !duo() && !game.id && !game.moves.length), /* окно новой партии при первом запуске открылось само: друг важнее */ ready: () => !splash && !figs.done && [...document.querySelectorAll('dialog[open]')].every((d) => ['dlgEnd', 'dlgNew', 'dlgPair'].includes(d.id)),
   spin: () => set.spin === 'on', hide: () => shutNew(), fresh: () => { pick.mode = 'friend'; openNew(); },
   one: () => askOne(), left: () => { if (!duo() && !game.id && !game.moves.length) openNew(); } }); // left — позвать передумали, а партии ещё нет
 const invited = () => { if (pair.next && $('#dlgEnd').open) { $('#endFirst').textContent = `${pair.name} зовёт играть`; layout(); } };

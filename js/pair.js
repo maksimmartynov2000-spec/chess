@@ -97,7 +97,7 @@ export class Pair {
     if (ev.st && f.st === 'friends' && f.saw) { f.era = (f.era || 0) + 1; f.saw = null; this.save(); } // знакомимся заново
     if (ev.past && f.saw && f.saw.no === ev.past.no) this.app.past(f, ev.past); // закончил её я, а ответ не дошёл
     if (ev.fresh && this.going === f) { this.going = null; if (this.app.ready()) { this.app.sit(f); return; } } // ждали эту партию; занят другим — скажем, когда освободится
-    if (f === this.leaving) return; if (f !== this.pal && f === this.cur) { this.step(ev); return; } if (f !== this.pal) { this.knock(); return; }
+    if (f === this.leaving) return; if (f !== this.pal && f === this.cur) { this.step(ev); return; } if (f !== this.pal) { if ($('#dlgNew').open && !$('#pairBox').classList.contains('hid')) this.card(); this.knock(); return; }
     if (!f.g) { this.app.gone(); this.app.toast('Друг закрыл эту игру.', 3600); return; }
     if (ev.odd) this.app.toast('Ход не сошёлся, ждём ещё раз.', 3600);
     if (ev.offer === 'gone') { if (this.wish && !ev.back && !ev.add && !ev.over) this.app.toast(this.wish === 'undo' ? 'Ход остаётся.' : `${this.name} играет дальше.`, 3000); this.wish = ''; }
