@@ -91,7 +91,7 @@ export const cleanMine = (m) => { if (!isObj(m)) return null; const o = { t: num
 const joinMine = (a, b) => (!a || !b ? a || b || null : a.t !== b.t ? (a.t > b.t ? a : b) : JSON.stringify(a) >= JSON.stringify(b) ? a : b);
 
 // ---------- полки ----------
-const KEYS = ['game', 'past', 'mine', 'cloud', 'notes']; // notes — разборы партий (js/review.js), только на этом устройстве
+const KEYS = ['game', 'past', 'mine', 'cloud', 'notes', 'two']; // notes — разборы партий (js/review.js), two — друзья и партии на двух экранах (js/pair.js): оба только на этом устройстве
 export class Shelves {
   constructor(store) {
     this.store = store; const s = store.get('shelves', null);

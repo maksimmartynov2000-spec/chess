@@ -89,6 +89,10 @@ const ok = (cond, what) => { console.log((cond ? '  ✓ ' : '  ✗ ') + what); i
   put('/', 1);
   const url = origin + '/';
 
+  // Чужих адресов у приложения нет: облако — только с личным кодом, игра на двух экранах — только с друзьями. Записываем всё, куда обратилась страница
+  const away = [], make = browser.newContext.bind(browser), TWO = /TWO_URL = '([^']+)'/.exec(fs.readFileSync(path.join(ROOT, 'js/two.js'), 'utf8'))[1];
+  browser.newContext = async (o) => { const c = await make(o); c.on('request', (q) => { if (/^(http|ws)/.test(q.url()) && !q.url().startsWith(origin)) away.push(q.url()); }); return c; };
+
   console.log('Вид:');
   await Promise.all([['iphone15', 393, 852], ['ipadmini', 744, 1133], ['ipadmini-land', 1133, 744]].map(async ([name, w, h]) => {
     for (const scheme of ['light', 'dark']) {
@@ -170,10 +174,12 @@ const ok = (cond, what) => { console.log((cond ? '  ✓ ' : '  ✗ ') + what); i
     const c = await browser.newContext({ viewport: { width: 393, height: 852 }, serviceWorkers: 'block' });
     // ключ — как APP_KEY в index.html; поменяли его в приложении — прогресс у людей пропадёт, и проверка это покажет
     await c.addInitScript((d) => { window.__noHall = true; for (const k in d) localStorage.setItem('app-' + location.pathname.replace(/[^a-z0-9]+/gi, '-') + ':' + k, JSON.stringify(d[k])); }, s['данные']);
-    const p = await c.newPage(), bad = [];
+    if (s['данные'].two) await c.route(TWO, (q) => q.abort()); // друзья есть — спросит о них; до настоящего сервера проверка не доходит
+    const p = await c.newPage(), bad = [], n = away.length;
     p.on('pageerror', (e) => bad.push(String(e)));
     await p.goto(origin + '/saves/');
     await p.waitForTimeout(300);
+    const asked = away.splice(n); if (s['данные'].two ? !asked.length || asked.some((u) => u !== TWO) : asked.length) bad.push('обращалась к адресам: ' + (asked.join(', ') || 'нет'));
     for (const [sel, want] of Object.entries(s['видно'])) {
       const got = await p.evaluate((q) => { const el = document.querySelector(q); return el && (el.matches('input, textarea, select') ? el.value : el.textContent.trim()); }, sel);
       if (got !== want) bad.push(`${sel}: «${got}» вместо «${want}»`);
@@ -326,6 +332,7 @@ const ok = (cond, what) => { console.log((cond ? '  ✓ ' : '  ✗ ') + what); i
   down = false; await ctx.setOffline(false);
   await ctx.close();
 
+  ok(!away.length, 'к чужим адресам не обращалась ни разу ' + [...new Set(away)].join(', '));
   await browser.close();
   server.close();
   console.log(fails ? `\nНе прошло: ${fails}` : '\nВсё прошло. Скриншоты — в .work/');

@@ -8,7 +8,7 @@ const ROOT = path.resolve(__dirname, '..'), WORK = path.join(ROOT, '.work'); fs.
 const TYPES = { js: 'text/javascript', html: 'text/html; charset=utf-8', wasm: 'application/wasm', webp: 'image/webp', png: 'image/png' };
 const server = http.createServer((q, s) => { const f = path.join(ROOT, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!f.startsWith(ROOT) || !fs.existsSync(f)) { s.writeHead(404); s.end(); return; } s.writeHead(200, { 'Content-Type': TYPES[f.split('.').pop()] || 'application/octet-stream', 'Cache-Control': 'no-store' }); fs.createReadStream(f).pipe(s); });
 let fails = 0, oks = 0; const VERB = process.argv.includes('-v'), ONLY = (process.argv.find((a) => a.startsWith('only=')) || '').slice(5).split(',').filter(Boolean);
-const A = 'TEST-2222', B = 'TEST-3333', OFF = 'TEST-4444', PAPA = 'Щукарь', J = JSON.stringify, nap = (ms) => new Promise((r) => setTimeout(r, ms));
+const A = 'TEST-2222', B = 'TEST-3333', OFF = 'TEST-4444', PAPA = 'Щукарь', TWO = /TWO_URL = '([^']+)'/.exec(fs.readFileSync(path.join(ROOT, 'js/two.js'), 'utf8'))[1], J = JSON.stringify, nap = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -20,7 +20,7 @@ const A = 'TEST-2222', B = 'TEST-3333', OFF = 'TEST-4444', PAPA = 'Щукарь'
     // новое устройство: своё хранилище; data — что уже лежит на нём
     const dev = async (S, data, o = {}) => {
       const ctx = await br.newContext({ viewport: { width: o.w || 393, height: o.h || 852 }, deviceScaleFactor: 1, hasTouch: true, locale: 'ru-RU', serviceWorkers: 'block', reducedMotion: 'reduce' }); ctx.setDefaultTimeout(20000);
-      const alien = []; await ctx.route((u) => u.hostname !== '127.0.0.1', (r) => { alien.push(r.request().url()); return r.abort(); }); await S.route(ctx); // чужие адреса закрыты, адрес облака отвечает подставной сервер
+      const alien = []; await ctx.route((u) => u.hostname !== '127.0.0.1', (r) => { const u = r.request().url(); if (!(data && data.two && u === TWO)) alien.push(u); return r.abort(); }); /* друзья на двух экранах — на своём сервере, здесь его нет */ await S.route(ctx); // чужие адреса закрыты, адрес облака отвечает подставной сервер
       await ctx.addInitScript(([d, hall, bot]) => {
         if (!hall) window.__noHall = true;
         if (!bot) { const W = window.Worker; window.Worker = class extends EventTarget { constructor(u, o) { super(); if (!String(u).includes('stockfish')) return new W(u, o); setTimeout(() => this.onerror && this.onerror({ preventDefault() {} })); } postMessage() {} terminate() {} }; } // соперник не ходит: ходы за обе стороны делает проверка
@@ -30,7 +30,7 @@ const A = 'TEST-2222', B = 'TEST-3333', OFF = 'TEST-4444', PAPA = 'Щукарь'
       }, [data || {}, !!o.hall, !!o.bot]);
       const p = await ctx.newPage(); p.errs = []; p.alien = alien; p.on('pageerror', (e) => p.errs.push(String((e && e.stack) || e))); open.push(p); await load(p); return p;
     };
-    const load = async (p) => { await p.goto(url); await p.waitForFunction(() => window.__app && __app.game); await nap(150); };
+    const load = async (p) => { await p.goto(url); await p.waitForFunction(() => window.__app && __app.game, null, { timeout: 90000, polling: 100 }); await nap(150); };
     // ждём опросом, а не через waitForFunction: тот считает кадры, а рядом с залом на медленной видеокарте кадров у других страниц почти нет
     const until = async (p, f, t) => { for (let i = 0; i < 150; i++) { if (await p.evaluate(f)) return true; await nap(100); } return ok(false, 'не дождались: ' + t); };
     const X = {
@@ -164,6 +164,13 @@ const A = 'TEST-2222', B = 'TEST-3333', OFF = 'TEST-4444', PAPA = 'Щукарь'
     const S = srv(), a = await dev(S), b = await dev(S, { game: OLD.game, settings: OLD.settings }, { hall: true }); await until(b, () => !!__app.stage && __app.idle, 'зал'); await login(a, A); await start(a); await play(a, 'e2e4 d7d5 e4d5'); await sync(a, false); await login(b, A); ok(await until(b, () => document.querySelector('#dlgWhich').open, 'вопрос о партии'), 'на втором своя партия — спросили'); await b.click('[data-g=there]');
     const same = () => b.evaluate(() => { const w = {}; for (const r of __app.chess.board()) for (const x of r) if (x) w[x.square] = x.color + x.type; const s = __app.stage; return [...s.pieces].every(([q, x]) => w[q] === x.id) && s.pieces.size === Object.keys(w).length && s.all.size === s.pieces.size; });
     ok((await st(b)).moves === 'e2e4 d7d5 e4d5' && await same(), 'фигуры — как в партии'); await play(a, 'd8d5'); await sync(a, false); await b.evaluate(() => { __hide(true); __skip(6000); __hide(false); }); await until(b, () => __app.game.moves.length === 4, 'ход с другого устройства'); ok(await same(), 'вернулись в игру — новый ход на доске'); await nap(4000); ok(await b.evaluate(() => __app.idle && !__app.stage.raf), 'кадр дорисован'); await b.screenshot({ path: path.join(WORK, 'cloud-hall.png') });
+  });
+  part('20. Друг на двух экранах: партии в облаке, имени и ключа там нет', async ({ ok, srv, dev, login, sync, st, rec, start, play }) => {
+    const KEY = 'a'.repeat(32), game = (k) => ({ i: 'drug0000x' + k, b: k, e: k + 1, m: 'friend', f: 'korica', c: 'w', r: 'w', y: 'mate', h: 'e2e4 e7e5', k: 2, d: 2, a: 34 }), two = { v: 1, on: 'drug0000', l: [{ id: 'drug0000', key: KEY, name: 'Аня', st: 'friends', pin: '', till: 0, tag: '', g: { no: 3, you: 'w', moves: ['e2e4'], offer: null, over: null, why: null }, out: null, saw: { no: 3, me: 'w', b: 1, t: 1, end: false, l: ['e2e4'] } }] };
+    const S = srv(), a = await dev(S, { ...OLD, past: { v: 1, o: {}, p: [game(1), game(2)] }, two }), b = await dev(S); ok((await st(a)).mode === 'two', 'на доске партия с другом'); await login(a, A); await sync(a, false); const t = J(rec(S));
+    ok(!/Аня|aaaaaaaa|"two"/.test(t) && rec(S).p.length === 2 && rec(S).p.every((x) => x.d === 2), 'в облако ушли две партии, без имени и ключа'); ok((rec(S).g || { moves: [] }).moves.join(' ') === 'e2e4 e7e5', 'текущая партия в облаке — с соперником, а не с другом');
+    await login(b, A); await sync(b); let r = await st(b); ok(r.past.length === 2 && r.past.every((x) => x.d === 2) && r.mode === 'bot', 'на другом устройстве партии есть, друга нет'); await start(b); await play(b, MATE); await sync(b, false); await sync(a); r = await st(a);
+    ok(r.mode === 'two' && r.moves === 'e2e4' && r.past.length === 3, 'счёт пришёл, партия с другом на доске не тронута'); ok(await a.evaluate(() => __app.pair.total(__app.pair.pal).replace(/\s/g, ' ')) === '2 : 0', 'счёт с другом прежний');
   });
 
   await Promise.all([0, 1, 2].map(async () => { while (jobs.length) await run(jobs.shift()); }));
