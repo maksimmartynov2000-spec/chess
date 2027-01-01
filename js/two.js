@@ -6,7 +6,7 @@ import { Chess } from '../lib/chess.js';
 export const TWO_URL = 'https://chess-two.math-trainers.workers.dev/v1/chess';
 const PATIENCE = 8000;            // мс: дольше ответа не ждём
 const FAST = 2000, SLOW = 10000;  // как часто спрашивать, пока ждём друга: сначала, а через LONG — реже
-const LONG = 120000;
+const LONG = 120000, DAY = 86400000;
 const AGAIN = [2000, 4000, 8000, 15000, 30000]; // нет связи — пробуем всё реже
 const WRONG = ['move', 'n', 'end', 'long', 'game']; // только с этими ответами сервер отверг сам ход: держать его незачем
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -36,7 +36,7 @@ export class Two {
     const { g, did } = this.f; if (!g) return this.f.st === 'friends'; if (!g.over) return false;
     return g.why === 'resign' ? g.over === g.you : g.why === 'agree' ? !(did && did.no === g.no && did.why === 'agree') : (g.moves.length % 2 ? 'w' : 'b') !== g.you;
   }
-  get hold() { return Math.max(0, (this.f.hold || 0) - Date.now()); }
+  get hold() { const ms = (this.f.hold || 0) - Date.now(); return ms > 0 && ms <= DAY ? ms : 0; } // дольше суток сервер не просит: значит, на устройстве переводили часы
 
   // ---------- связь ----------
   watch(on) { if (on === this.on) return; this.on = on; clearTimeout(this.tm); this.calm = Date.now(); if (on) this.tick(); }
@@ -49,8 +49,7 @@ export class Two {
   async tick() {
     clearTimeout(this.tm); const run = this.run = (this.run || 0) + 1; if (!this.on) return;
     if (this.o.awake && !this.o.awake()) return; // свернули: вернутся — позовут poke
-    if (!this.hold) await (this.f.out ? this.flush() : this.ask()); if (run !== this.run || !this.on) return;
-    this.next();
+    try { if (!this.hold) await (this.f.out ? this.flush() : this.ask()); } finally { if (run === this.run && this.on) this.next(); } // ошибка на экране связь не останавливает
   }
   next() { clearTimeout(this.tm); const ms = Math.max(this.hold, this.pause); if (this.on && ms) this.tm = setTimeout(() => this.tick(), ms); }
   ask() { return this.send({ do: 'state', ...(this.f.tag ? { tag: this.f.tag } : {}) }); }
