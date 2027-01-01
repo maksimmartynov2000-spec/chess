@@ -1291,12 +1291,16 @@ export class Stage {
   view() { return { az: this.az, pol: this.pol, zoom: this.zoom }; }
   setView(v) { if (v && [v.az, v.pol, v.zoom].every(Number.isFinite)) { this.az = v.az; this.pol = clamp(v.pol, POL_MIN, POL_MAX); this.zoom = clamp(v.zoom, .75, 3); this.wake(); } }
 
+  // Двойное касание: второе начато через 40–300 мс после первого и рядом с ним, оба короткие, между ними ни поворота, ни щипка, ни фигуры в руке, ни пропуска показа, а до первого экран 400 мс не трогали:
+  // в череде быстрых касаний — выбрал, пошёл, коснулся ещё — пары не бывает.
+  // Обычное касание из-за этого ничего не ждёт: игра узнаёт о нём сразу, а о втором — что оно второе. Что значит пара, решает игра
   bindInput() {
-    const c = this.canvas, pts = new Map(); let start = null, moved = false, pinch = 0, own = null, late = false; const xy = (e) => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    const c = this.canvas, pts = new Map(); let start = null, moved = false, pinch = 0, own = null, late = false, tap = null, pair = false, down = 0, last = -1e9, fresh = false; const xy = (e) => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     const lose = () => { if (this.held) { this.drop_(); own = null; pts.clear(); } }; addEventListener('blur', lose); addEventListener('pagehide', lose); document.addEventListener('visibilitychange', () => { if (document.hidden) lose(); }); // свернули, пришёл звонок, жест «назад» у края: касание не закончится само
     c.addEventListener('pointerdown', (e) => {
       try { c.setPointerCapture(e.pointerId); } catch (x) { /* палец уже поднят */ }
       pts.set(e.pointerId, [e.clientX, e.clientY]); this.fingers = pts.size; this.touch();
+      const gap = tap && e.timeStamp - tap.t; pair = pts.size === 1 && !!tap && gap > 40 && gap < 300 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 30; tap = null; down = e.timeStamp; if (pts.size === 1) fresh = down - last > 400;
       if (pts.size === 1) { start = [e.clientX, e.clientY]; moved = false; this.vAz = this.vPol = 0; late = !!this.film; if (late) this.skip(); own = late || this.show ? null : this.onGrab(this.under(...xy(e))); } else { moved = true; this.drop_(); own = null; const [a, b] = [...pts.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); }
     });
     c.addEventListener('pointermove', (e) => {
@@ -1317,9 +1321,9 @@ export class Stage {
       this.touch();
     });
     const up = (e) => {
-      if (!pts.delete(e.pointerId)) return; this.fingers = pts.size;
+      if (!pts.delete(e.pointerId)) return; this.fingers = pts.size; last = e.timeStamp;
       if (this.held && !pts.size) { this.carry(...xy(e)); this.letGo(e.type === 'pointerup'); own = null; this.touch(); return; }
-      if (e.type === 'pointerup' && !moved && !pts.size) this.pick(...xy(e));
+      if (e.type === 'pointerup' && !moved && !pts.size) { const brief = !late && e.timeStamp - down < 350; if (brief && fresh) tap = { t: e.timeStamp, x: e.clientX, y: e.clientY }; this.pick(...xy(e), brief && pair); }
       if (performance.now() - (this.moveAt || 0) > 60 || (!pts.size && this.pol > LOW)) this.vAz = this.vPol = 0;
       if (pts.size === 1) start = [...pts.values()][0];
       this.touch();
@@ -1330,7 +1334,7 @@ export class Stage {
   }
 
   // Куда ткнули: клетка на полу и статуя под пальцем — вместе, а что имелось в виду, решает игра
-  pick(x, y) { this.onPick(this.under(x, y)); }
+  pick(x, y, twice = false) { this.onPick({ ...this.under(x, y), twice }); } // twice — второе касание подряд
   under(x, y) {
     this.camera.updateMatrixWorld();
     const f = this.film; if (f && f.greet && !f.goal && !f.peek) return this.plain(x, y); // начало партии кончается, камера ещё летит: касаются уже доски
