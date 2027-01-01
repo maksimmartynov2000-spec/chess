@@ -1047,23 +1047,23 @@ export class Stage {
   }
 
   // ---------- начало партии ----------
-  // Первая встреча с героем, три кадра. Тёмный зал, на доске один чужой король; факелы вспыхивают от дальних к ближним. Его лицо: загораются глаза, он поднимает взгляд на игрока (here — пора его назвать).
-  // Камера отходит на место игрока, и на доску ряд за рядом поднимаются остальные (gone — она пошла назад или показ прервали). king — клетка короля. false — показывать нельзя
-  async greet(king, here, gone) {
-    const k = this.pieces.get(king), film = k && k.K.bend && k.K.bend.eyes ? this.shoot({ p: k, a: k.g.position, solo: true, greet: true }) : null; if (!film) return false;
-    const g = k.g.position.clone(), rest = [...this.pieces.values()].filter((p) => p !== k), seat = k.side === 'b' ? 0 : Math.PI, back = Math.cos(seat), H = k.K.height, tall = film.tall, hall = this.hall;
+  // Первая встреча с героем, три кадра. Тёмный зал, на доске одна чужая статуя — король, а за героинь королева; факелы вспыхивают от дальних к ближним. Её лицо: загораются глаза, взгляд поднимается на игрока (here — пора назвать героя).
+  // Камера отходит на место игрока, и на доску ряд за рядом поднимаются остальные (gone — она пошла назад или показ прервали). sq — клетка этой статуи. false — показывать нельзя
+  async greet(sq, here, gone) {
+    const k = this.pieces.get(sq), film = k && k.K.bend && k.K.bend.eyes ? this.shoot({ p: k, a: k.g.position, solo: true, greet: true }) : null; if (!film) return false;
+    const g = k.g.position.clone(), rest = [...this.pieces.values()].filter((p) => p !== k), seat = k.side === 'b' ? 0 : Math.PI, back = Math.cos(seat), tall = film.tall, hall = this.hall;
     // пока их нет — далеко под полом: там их не видит ни камера, ни тень, а прервут показ — finish вернёт каждую на клетку
     for (const p of rest) p.g.position.set(0, -60, 90); film.after = () => { gone(); for (const p of rest) if (p.g.position.y < -50) p.g.position.copy(at(p.sq)); this.night = 0; hall.kindle(null); this.settle(k); this.shadows = true; };
     film.fade = film.k = 1; this.night = 1; hall.kindle(-30, seat);
     this.shed(k, 1, 1); // пылинка, пока экран чёрный: крошка и пыль впервые рисуются сейчас, а не на склейке к лицу, — иначе кадр там запинается
-    // король — ровно против окна: камера, он и середина окна на одной прямой
+    // статуя — ровно против окна: камера, она и середина окна на одной прямой
     film.look = { az: seat + Math.atan2(g.x * back, 23.5), turn: 0, size: lerp(1.5, 3.3, tall), tgt: g.clone().setY(lerp(1.1, 1.75, tall)), t: 0, fov: lerp(34, 50, tall), pol: lerp(1.52, 1.56, tall), sec: 1, wake: true, gone: new Set() };
     const due = [[-14, .18], [-4, .15], [2, .12], [8, .10]]; // где стоят факелы и как громко вспыхивает каждая пара
     this.tween(.95, (t) => { if (!film.goal && film.cut) return; const to = lerp(-26, 26, clamp((t - .08) / .92, 0, 1)); hall.kindle(to, seat); this.night = 1 - .6 * ease(t); if (due.length && to > due[0][0]) this.emit('kindle', k, 1, due.shift()[1] / .2); });
     await this.wait(.85);
-    // его лицо. Камера чуть сбоку, в нижней части кадра — место для имени
-    const size = Math.max(.33, .17 / film.asp) * lerp(1.4, 1.3, tall), P = g.clone().setY(H * .845 - size * lerp(.16, .2, tall));
-    if (film.single({ p: k, at: P, size, head: k.face, offs: [.16], fov: 28, pol: 1.53, sec: 1.4 })) {
+    // лицо. Держимся за глаза, а не за рост: короны разной высоты. Камера чуть сбоку — с той стороны, откуда за короной окно, а не факел; в нижней части кадра — место для имени
+    const size = Math.max(.33, .17 / film.asp) * lerp(1.4, 1.3, tall), P = g.clone().setY(k.K.bend.eyes[0][1] - .017 - size * lerp(.16, .2, tall));
+    if (film.single({ p: k, at: P, size, head: k.face, offs: [.16 * Math.sign(g.x * back)], fov: 28, pol: 1.53, sec: 1.4 })) {
       const E = film.eye(); here(); this.tween(1, (t) => { if (film.goal) this.night = lerp(.9, k.side === 'w' ? .45 : .2, ease(clamp((t - .15) / .7, 0, 1))); });
       this.rouse(k, { g: { position: E }, K: { height: E.y / .86 } }, .95, 0, 1, .7); await this.wait(1.38);
     }
@@ -1071,7 +1071,7 @@ export class Stage {
     if (film.goal) {
       gone(); film.leave(1.35); const L = k.life, n = this.night; this.tween(.6, (t) => { this.night = n * (1 - t); if (k.life === L && L) { L.look = 1 - ease(t); L.eyes = 1 - ease(clamp(t * 1.6 - .6, 0, 1)); if (t === 1) this.sleep(k); } });
       for (const p of rest) {
-        const row = p.side === k.side ? (p.kind === 'p' ? 1 : 0) : p.kind === 'p' ? 2 : 3, A = at(p.sq), low = -(p.K.height + .06), one = A.x === (p.kind === 'p' ? .5 : -.5); p.g.position.copy(A).setY(low);
+        const row = p.side === k.side ? (p.kind === 'p' ? 1 : 0) : p.kind === 'p' ? 2 : 3, A = at(p.sq), low = -(p.K.height + .06), one = A.x === (p.kind === 'p' ? .5 : p.side === k.side ? -g.x : -.5); p.g.position.copy(A).setY(low);
         this.wait([.14, .34, .78, .97][row] + .012 * Math.abs(A.x)).then(() => this.tween(.34, (t) => { p.g.position.y = t < .72 ? lerp(low, .10, easeOut(t / .72)) : .10 * (1 - ((t - .72) / .28) ** 2); })).then(() => {
           if (!this.all.has(p)) return; p.g.position.y = 0; if (this.hurry) return; this.puff(A, .30, .30, 1, .5);
           if (one) { this.emit('stop', p, 1, p.kind === 'p' ? .55 : .45); this.shake = Math.max(this.shake, .012); if (this.heavy) this.heft.jolt(A.clone().setX(0), .3, ...this.all); } // ряд стукнул один раз
