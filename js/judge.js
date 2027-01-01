@@ -123,7 +123,7 @@ function tricks(c, pv, base = 0, wait = 4, other_ = [], sole = false, hint = fal
       const p = near.find((y) => got.has(y.sq)); if (!p && !foul) w = 0; if (p) w = Math.min(w, COST[p.t]); if (w >= 200 && w < 1e4 && (hint || net >= w * .35)) out.push({ kind: 'threat', v: hint ? w : Math.min(net, w), all: w, at: 1, real: 0, hit: G, prey: p ? [P(p)] : [], mate: { t: mate.t, sq: mate.from, to: mate.to } });
     }
     // шах за шахом, а потом взятие: каждый ответ проверен. Начали новым ферзём, и его взяли, — отдана только пешка (plus)
-    const wall = R.s[1], taken = R.s[2]; if (c.isCheck() && !a.up && taken && taken.got === 'q' && wall.t === 'q' && !wall.got && wall.to === taken.to && !other_.some((y) => y.got === 'q')) { // от шаха закрывается только ферзь, и его берут
+    const wall = R.s[1], taken = R.s[2]; if (c.isCheck() && !a.up && taken && taken.got === 'q' && wall.t === 'q' && !wall.got && wall.to === taken.to && !other_.some((y) => y.got === 'q') && all(c).every((y) => y.t === 'q' || (y.t !== 'k' && play(c, y, () => all(c).some((z) => z.from === a.to && z.to === y.to && play(c, z, () => c.isCheck() && all(c).every((k) => k.t === 'q'))))))) { // от шаха закрывается только ферзь, и его берут; закрылся другой — его возьмут с шахом, и очередь всё равно за ферзём
       const w = Math.min(drive(c, 2, { n: 6000 }), COST.q); if (w >= 300 && (hint || net >= w * .35)) out.push({ kind: 'wall', v: hint ? w : Math.min(net, w), all: w, at: 2, real: 0, top: 500, hit: G, prey: [{ t: 'q', sq: wall.from }] });
     }
     for (let j = 2, x; j < 5 && R.s[j - 2] && R.s[j - 2].chk && (x = R.s[j]); j += 2) {
@@ -316,7 +316,7 @@ function saidCalm(P, a, pv, fork = null) { // v — сколько стоит т
     const need = men(P, me).filter((p) => p.t !== 'k').map((p) => ({ ...p, v: swap(F, p.sq) })).filter((p) => p.v >= 80).sort((x, y) => y.v - x.v)[0]; // кто под боем
     // взяли того, кто сам грозил большим, чем стоит: превратиться или поставить вилку
     const prize0 = a.got && { t: a.got, sq: a.to }, that = prize0 && (she(a.got) ? 'та' : 'тот'), rush = a.got === 'p' && all(F).some((x) => x.from === a.to && x.up === 'q'), snare = prize0 && !after && !rush ? menace(F, a.to) : null, dative_ = snare && snare.prey.map(dative).join(' и ');
-    if (rush && !after && !(need && need.v > 400)) return { ...res('stopPass', `${Up(who(h))} берёт ${on(prize0)}: той оставался один шаг до ферзя`, a.to, a.from, [a.from], 400), eat: true };
+    if (rush && !after && !(need && need.v > 400 && !(F.attackers(need.sq, foe).length === 1 && F.attackers(need.sq, foe)[0] === a.to))) return { ...res('stopPass', `${Up(who(h))} берёт ${on(prize0)}: той оставался один шаг до ферзя`, a.to, a.from, [a.from], 400), eat: true };
     if (snare && snare.v >= COST[a.got] + 80 && !(need && need.v >= snare.v)) return { ...res('stopFork', `${Up(who(h))} берёт ${on(prize0)}: ${that} грозил${a_(prize0)} вилкой с ${snare.to} — ${dative_}`, a.to, a.from, [a.from, snare.to, ...snare.prey.map((p) => p.sq)], snare.v), eat: true, need: snare.prey.find((p) => p.t !== 'k').sq };
     const pay = play(P, a, () => settle(P)), clash = need && a.got && need.sq !== a.from && F.attackers(need.sq, foe).includes(a.to) ? worth(a) : 0; // взяли того, кто бил, и нас взяли в ответ — размен
     const flees = need && need.sq === a.from && need.v >= 200 && a.got && play(P, a, () => swap(P, a.to)) < 80; // ушла из-под боя со взятием и стоит спокойно: остальное фраза не обещает
@@ -344,6 +344,7 @@ function saidCalm(P, a, pv, fork = null) { // v — сколько стоит т
 
 // Чем грозил соперник, если бы ход пропустили: вилка из его варианта pv, которой после хода a уже нет
 function loom(P, a, F, pv, cp) {
+  if (play(P, a, () => P.isCheck())) return null; // шах вилку лишь откладывает
   for (const r of tricks(F, pv, 0, 0, [], false, true, cp)) if (r.kind === 'fork' && a.to !== r.hit.sq) {
     const h = r.hit, l = r.prey.filter((p) => p.t !== 'k'); if (l.some((p) => p.t === 'p')) continue; const gone = play(P, a, () => { const y = find(P, h.sq + h.to); return !y || play(P, y, () => sure(P, l.map((p) => (p.sq === a.from ? a.to : p.sq)), 1, [h.to])) < 80; }), text = `${Up(by(h))} грозит вилкой с ${h.to} — ${r.prey.map(dative).join(' и ')}: этот ход её не допускает`;
     if (gone && text.length <= MAX) return { kind: 'stopFork', text, from: h.to, by: h.sq, squares: [h.sq, h.to, ...r.prey.map((p) => p.sq)], on: 'before', need: l[0].sq };
@@ -420,8 +421,8 @@ function hints(P, m, line, prev) {
   const T = tricks(P, line.pv, 0, 0, [], false, true, line.cp), forks = T.find((x) => x.kind === 'fork'); const soon = (x) => x.kind === 'pass' && !x.now && T.some((y) => y.kind === 'take' && COST[y.prey[0].t] >= 500); // этим ходом берут ладью или ферзя, а пешка пройдёт потом
   for (const x of T) { const w = !soon(x) && (x.v >= big || T.some(soon)) && (x.v >= pay - 50 || (x.kind === 'take' && pay <= paid + 50)) && saidHint(P, x, prev); if (w && !t) { t = w; v = x.v; } if (w) l.push(w); }
   const u = saidCalm(P, m, line.pv, forks), first = u && (!t || u.v >= 2 * v || (u.eat && u.v > v) || (u.kind === 'stopPass' && t.kind === 'missPass' && !T.some((x) => x.kind === 'pass' && x.now)) || (u.kind === 'save' && u.v >= 200 && u.v >= COST[m.got] * .6 && /уходит( с шахом)? и берёт /.test(u.text) && /^(free|cheap|gain|back)$/.test(t.kind))); // что он выигрывает — раньше, чем что спасает, если это не мелочь рядом
-  const F = t && !first && flip(P), risk = F ? Math.max(0, ...men(P, P.turn()).filter((p) => p.t !== 'k').map((p) => swap(F, p.sq))) : 0; // под боем стояло куда более дорогое, а как ход его спасает, не сказать: промолчим
-  return (risk > 2 * v ? [] : first ? [u, ...l] : u ? [...l, u] : l).filter((w) => !mute(w, true));
+  const F = t && flip(P), risk = F ? Math.max(0, ...men(P, P.turn()).filter((p) => p.t !== 'k').map((p) => swap(F, p.sq))) : 0; // под боем стояло куда более дорогое, а как ход его спасает, не сказать: промолчим
+  return (risk > 2 * v ? (first ? [u] : []) : first ? [u, ...l] : u ? [...l, u] : l).filter((w) => !mute(w, true));
 }
 // ---------- главная ли это причина ----------
 // Виды причин, о которых молчим: '-вид' — в причине ошибки, '+вид' — в словах о лучшем ходе. Вид, где чужие глаза нашли ошибки, выключается одной строкой
@@ -433,28 +434,35 @@ function seen(P, w, m, hint) {
   const own = gains(w, hint), side = own ? other(P.turn()) : P.turn(), turn = own ? 0 : 1, was = (z) => (!hint && z === m.to ? m.from : z), S = (pv) => run(P, pv, 12).s, its = (z, c, t) => { const p = P.get(z); return !!p && p.color === c && (t ? p.type === t : p.type !== 'k'); }, yes = (b) => [b ? 1 : 0, b];
   if (w.net !== undefined) return (pv) => yes((walk(P.fen(), pv, 12).filter((x) => x.calm).pop() || { net: 0 }).net <= w.net + 80);
   if (w.kind === 'castle') return (pv) => yes(hint ? S(pv).some((y, i) => !(i % 2) && i < 6 && y.t === 'k' && Math.abs(X(y.from) - X(y.to)) === 2) : pv[0].slice(0, 2) === m.from || P.get(pv[0].slice(0, 2)).type === 'k');
-  if (/pass$/i.test(w.kind)) { const z = w.kind === 'stopPass' ? w.squares.find((q) => its(q, other(P.turn()), 'p')) : w.by; return Object.assign((pv) => yes(S(pv).some((y, i) => i % 2 === turn && y.up === 'q' && (own || y.src === z) && !y.eaten)), { safe: (x) => x.to === z || play(P, x, () => runs(P, z, { n: 3000 })) === false }); }
+  if (/pass$/i.test(w.kind)) { const z = w.kind === 'stopPass' ? w.squares.find((q) => its(q, other(P.turn()), 'p')) : w.by; return Object.assign((pv) => yes(S(pv).some((y, i) => i % 2 === turn && y.up === 'q' && (own || y.src === z) && !y.eaten)), { safe: (x) => x.to === z || play(P, x, () => !P.isCheck() && runs(P, z, { n: 3000 }) === false && !all(P).some((y) => y.from === z && y.got && hit(P, z, y.to) >= 200)) }); }
   const taken = (s, z) => Math.max(0, ...s.map((y, i) => (i % 2 !== turn || i > 7 || !y.got || (y.o || y.to) !== z ? 0 : Math.max(y.eaten ? 0 : COST[y.got], chain(s, i)) - (i && s[i - 1].to === y.to ? COST[s[i - 1].got] || 0 : 0))));
   const one = w.need || (/^(into|trade|left|unguard|hang|open|cheap|weak|both|free|back|gain)$/.test(w.kind) ? was(w.from) : ''), prey = one ? [one] : w.squares.map(was).filter((z) => z !== w.by && its(z, side));
-  return Object.assign((pv) => { const s = S(pv); return [Math.max(0, ...prey.map((z) => taken(s, z))), !one && s.some((y, i) => i < 6 && i % 2 === turn && y.src === w.by && y.to === w.from)]; }, { safe: (x) => { // по доске этот ход спасает: названную больше не взять, а удара нет или он не страшен
-    const now = (z) => (z === x.from ? x.to : z); return play(P, x, () => { if (one) return swap(P, now(one)) < 80; const y = find(P, w.by + w.from); return !y || play(P, y, () => sure(P, prey.map(now), 1, [w.from])) < 80; });
+  return Object.assign((pv) => { const s = S(pv); return [Math.max(0, ...prey.map((z) => taken(s, z))), !one && w.kind !== 'chase' && s.some((y, i) => i < 6 && i % 2 === turn && y.src === w.by && y.to === w.from)]; }, { safe: (x) => { // по доске этот ход спасает: названную больше не взять, а удара нет или он не страшен; шах лишь откладывает
+    const now = (z) => (z === x.from ? x.to : z); return play(P, x, () => { if (P.isCheck()) return false; if (one) return swap(P, now(one)) < 80; const y = find(P, w.by + w.from); return !y || play(P, y, () => sure(P, prey.map(now), 1, [w.from])) < 80; });
   } });
 }
 // Названо «конь был под боем» — берём другой ход, при котором коня не теряют. Он почти так же плох, как сделанный, — дело не в коне. Названо «не взяли» или «можно взять» — берём ход, который не берёт: он почти так же хорош — тоже не то.
 // ask(ходы) — лучшие из этих ходов, глазами того, кто ходит: [{ uci, cp, pv }]; a — лучший ход, l — сделанный, оба с вариантом
-const HOLD = 4000; // сколько мс на партию может занять эта проверка; вышло время — о причине молчим
+const HOLD = 5000; // сколько мс на партию может занять эта проверка; вышло время — о причине молчим
 const SAVES = .4, WORKS = .6; // доля потерянных шансов, которую другой ход возвращает: подобраны по отметкам читателя, docs/razbor.md
 async function holds(P, w, m, hint, a, l, ask) {
+  const ok = await holds_(P, w, m, hint, a, l, ask); if (!ok || ok > 1 || !hint || !/ уходит/.test(w.text) || PROVEN.test(w.kind)) return !!ok;
+  // «Он уходит из-под боя», а двух хороших отступлений нет — посмотрим ходы других фигур: почти не хуже и с этой потерей — дело не в ней
+  const z0 = chance(l.cp), all_ = all(P).filter((x) => x.from !== m.from).map((x) => x.from + x.to + x.up), r = all_.length ? await ask(all_) : [], f = seen(P, w, m, hint), cost = f(l.pv)[0]; if (!r) return false;
+  for (const x of r) { const c = (chance(x.cp) - z0) / Math.max(1, chance(a.cp) - z0); if (c <= WORKS) break; return f(x.pv)[0] < Math.max(1, cost * .7); } return true;
+}
+async function holds_(P, w, m, hint, a, l, ask) {
   if (PROVEN.test(w.kind) || (w.kind === 'edge' && !w.need && w.net === undefined)) return true;
   const own = gains(w, hint), f = seen(P, w, m, hint), z0 = chance(l.cp), part = (x) => (chance(x.cp) - z0) / Math.max(1, chance(a.cp) - z0), [cost, act] = f(own ? a.pv : l.pv); if (!hint && cost < 1 && !act) return false; // названного нет в самом варианте
-  const has = (pv) => { const [v, hit_] = f(pv); return hit_ || v >= Math.max(1, cost * .7); }, key = (x) => x.from + x.to + x.up, leaves = hint && / уходит/.test(w.text);
+  const now = /^Не взяли сразу/.test(w.text), has = (pv) => { if (now) return false; const [v, hit_] = f(pv); return hit_ || v >= Math.max(1, cost * .7); }, key = (x) => x.from + x.to + x.up, leaves = hint && / уходит/.test(w.text);
   const more = hint ? /берёт (коня|слона|ладью|ферзя)|возьмёт|нападает|матом/.test(w.text) || (w.kind === 'stopPass' && !!m.got) : w.kind === 'leftFoe' && COST[P.get(w.by) ? P.get(w.by).type : 'p'] >= 300; // сказано не только «спаслись», но и чем
-  let rest = all(P).filter((x) => key(x) !== a.pv[0] && (hint || key(x) !== l.pv[0]) && (!leaves || x.from === w.need)), without = 0, n = 0; const two = leaves || w.net !== undefined ? 2 : 1; // n — сколько других ходов спасают. «Ушёл» и «останетесь без коня» — слова общие: одного хода мало, он может быть хорош другим
+  let rest = all(P).filter((x) => key(x) !== a.pv[0] && (hint || key(x) !== l.pv[0]) && (!now || x.to !== w.from) && (!leaves || x.from === w.need)), without = 0, n = 0; const two = leaves || w.net !== undefined ? 2 : 1, least = SAVES + (w.net !== undefined ? .1 : 0); // n — сколько других ходов спасают. «Ушёл» и «останетесь без коня» — слова общие: одного хода мало, он может быть хорош другим
   for (let k = 0; k < 3 && rest.length; k++) {
     const r = await ask(rest.map(key)); if (!r) return false; if (!r.length) break;
     for (const x of r) {
-      const c = part(x), same = has(x.pv); if (own ? c <= WORKS : c < SAVES) return own || ((more || (!!f.safe && same && !rest.some(f.safe))) && (n > 0 || without <= WORKS));
-      if (!same && (own || ++n >= two)) return !own; if (same) without = Math.max(without, c); rest = rest.filter((y) => key(y) !== x.uci);
+      const c = part(x), same = has(x.pv); if (own ? c <= WORKS : c < least) return own || ((more || (!!f.safe && !rest.some(f.safe))) && (n > 0 || without <= WORKS));
+      if (!same && (own || ++n >= two)) return own ? false : 2; // 2 — доказано с запасом
+      if (same) without = Math.max(without, c); rest = rest.filter((y) => key(y) !== x.uci);
     } if (own) rest = rest.filter((x) => x.to !== w.from);
   } return own || n > 0 || without <= WORKS; // спасает один лучший ход
 }
@@ -533,7 +541,7 @@ export async function review(engine, { moves, me = 'w', mode = 'bot', won, z }, 
   const live = (i, a = S[i], z = S[i + 1]) => chance(a.cp) > LOST && chance(-z.cp) < WON;
   const near = (i) => a_mate(S[i].cp) && S[i + 1].cp > -9000 && !(over === 'mate' && n - i <= 5), a_mate = (cp) => cp > 9000 && inN(cp) <= 1; // выигрывал и так, но пропустил мат в один ход; поставил его через ход-другой — не ошибка
 
-  let spent = 0; const others = (i) => async (l) => { if (spent > HOLD) return null; const t = Date.now(), r = await think(fens[i], { depth: `12 movetime 500 searchmoves ${l.join(' ')}`, pv: 3 }); spent += Date.now() - t; return r.lines; }; // лучшие из названных ходов позиции i (searchmoves забирает всю строку до конца, поэтому время — перед ним); null — время проверки вышло
+  let spent = 0; const others = (i) => async (l) => { if (spent > HOLD) return null; const t = Date.now(), r = await think(fens[i], { depth: `14 movetime 800 searchmoves ${l.join(' ')}`, pv: 3 }); spent += Date.now() - t; return r.lines; }; // лучшие из названных ходов позиции i (searchmoves забирает всю строку до конца, поэтому время — перед ним); null — время проверки вышло
   // Спорное место глубже: и ход, и лучший ход, по нескольку вариантов — причину берём ту, что проще понять
   const rated = {}, rate = async (i) => { // точно ли это ошибка: оценка глубже, без причины
     if (i in rated) return rated[i]; const A = await score(i, { depth: 14, pv: 2, ms: 800 }), Z = await score(i + 1, { depth: 13, pv: 3, ms: 800 });
@@ -595,15 +603,17 @@ export async function review(engine, { moves, me = 'w', mode = 'bot', won, z }, 
   }
   const C = S.map((s, i) => { const w = fens[i].split(' ')[1] === 'w'; return w ? chance(s.cp) : 100 - chance(s.cp); }), open = step.map((_, i) => i), size = (i) => lost(i);
   const doubt = open.filter((i) => mine(i) && live(i) && size(i) >= LIMIT - 4).map((i) => [size(i), i]), mate = open.find((i) => mine(i) && near(i) && !live(i)); if (mate !== undefined) doubt.push([LIMIT, mate]);
-  doubt.sort((a, b) => b[0] - a[0]); const found = [], sure_ = [];
+  doubt.sort((a, b) => b[0] - a[0]); const found = [], sure_ = []; let less = 0;
   // три главных: по потере шансов; без названной причины — только крупные и с уступкой, одну и ту же беду дважды не показываем. Мелкие без причины остаются в count
   const heavy = (m) => Math.max(m.loss, LIMIT) * (m.why.kind === 'edge' ? .7 : 1), same = (a, b) => a.side === b.side && a.why.kind === b.why.kind && a.why.from === b.why.from && a.why.by === b.why.by && Math.abs(a.ply - b.ply) < 7;
   const top3 = () => { const l = first ? [first] : []; for (const m of [...found].sort((a, b) => heavy(b) - heavy(a))) if (l.length < 3 && !small(m) && !l.some((x) => x === m || same(x, m))) l.push(m); return l; };
   const explain = async (i) => { const m = await check(i); if (m && !found.includes(m)) { found.push(m); tell(m); } };
-  // самая большая — сразу и целиком, у остальных сначала только потеря; причину ищем по порядку, пока остальным уже не попасть в тройку
-  for (const [k, [, i]] of doubt.entries()) { if (!k) await explain(i); const r = await rate(i); if (r) sure_.push([Math.max(r.loss, LIMIT), i]); onProgress(.7 + .1 * (k + 1) / doubt.length); }
-  sure_.sort((a, b) => b[0] - a[0]); for (const [k, [loss, i]] of sure_.entries()) { const l = top3(); if (l.length > 2 && l.every((m) => m === first || heavy(m) >= loss)) break; await explain(i); onProgress(.8 + .1 * (k + 1) / sure_.length); }
-  const main = top3().sort((a, b) => a.ply - b.ply), count = sure_.filter(([, i]) => deep[i] !== null).length;
+  // от больших к маленьким. Тройка набралась, а следующей в неё уже не попасть — причину не ищем, а если она меньше с запасом, то и не перепроверяем: остаётся только в count
+  for (const [k, [v, i]] of doubt.entries()) {
+    const l = top3().filter((m) => m !== first), low = l.length + !!first > 2 ? Math.min(...l.map(heavy)) : 0; onProgress(.7 + .2 * k / doubt.length); if (low >= v + 10 && !(i in rated)) { if (v >= LIMIT) less++; continue; }
+    const r = await rate(i); if (r) sure_.push(i); if (r && Math.max(r.loss, LIMIT) > low) await explain(i);
+  }
+  const main = top3().sort((a, b) => a.ply - b.ply), count = less + sure_.filter((i) => deep[i] !== null).length;
 
   // какой ход решил партию: самая большая потеря проигравшего после того, как силы в последний раз были равны
   const last = C[n], win = over === 'draw' ? '' : over === 'mate' ? step[n - 1].side : won !== undefined ? won : last >= 75 ? 'w' : last <= 25 ? 'b' : ''; let turning = null;
