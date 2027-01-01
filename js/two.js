@@ -17,9 +17,10 @@ export function replay(moves) { // доска после ходов; невоз�
   const c = new Chess(); for (const u of moves) { try { c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); } catch (e) { return null; } } return c;
 }
 
-// f — запись о друге, её хранит приложение: { key, st, pin, till, tag, g, out, hold }
+// f — запись о друге, её хранит приложение: { key, st, pin, till, tag, g, out, hold, did }
 //   st — none | open (показываем цифры) | wait (ввели, ждём) | asked (ввели наши) | friends;  g — партия: { no, you, moves, offer, over, why };  out — ход, который ещё не дошёл: { game, n, move, end }
-//   hold — до этого времени сервер просил не спрашивать
+//   hold — до этого времени сервер просил не спрашивать;  did — чем я сам закончил партию: { no, moves, over, why }
+// Сервер показывает только последнюю партию, поэтому новую начинает тот, кто НЕ сделал последнего действия в прежней (mayStart): иначе второй не узнал бы, чем она кончилась. Кто закончил — знает это сам (did), даже если ответ потерялся
 // o: { url, save() — записать f, change(что) — показать, awake() — приложение на экране, net(есть ли связь) }
 export class Two {
   constructor(f, o) { this.f = f; this.o = o; this.url = o.url || TWO_URL; this.on = false; this.line = Promise.resolve(); this.tm = 0; this.fails = 0; this.net = true; this.calm = Date.now(); f.st = f.st || 'none'; }
@@ -30,6 +31,10 @@ export class Two {
   get late() { const { g, out } = this.f; return !!(g && out && out.game === g.no); } // ход ещё не дошёл
   get turn() { return this.moves.length % 2 ? 'b' : 'w'; }
   get mine() { const g = this.g; return !!g && !g.over && this.turn === g.you; }
+  get mayStart() { // партии ещё не было или закончил её не я: мат и ничья на доске — чей последний ход, сдача — кто сдался, согласие — кто согласился
+    const { g, did } = this.f; if (!g) return this.f.st === 'friends'; if (!g.over) return false;
+    return g.why === 'resign' ? g.over === g.you : g.why === 'agree' ? !(did && did.no === g.no && did.why === 'agree') : (g.moves.length % 2 ? 'w' : 'b') !== g.you;
+  }
   get hold() { return Math.max(0, (this.f.hold || 0) - Date.now()); }
 
   // ---------- связь ----------
@@ -53,11 +58,14 @@ export class Two {
   send(body) { const r = this.line.then(() => this.post(body)); this.line = r.then(() => {}, () => {}); return r; }
   async post(body) {
     if (this.hold) return { ok: 0, error: 'hold', wait: Math.ceil(this.hold / 1000) };
+    const { g, out } = this.f, mark = (over, why, moves = g.moves) => { this.f.did = { no: g.no, moves, over, why }; this.o.save(); }; // записано до отправки: ответ может не дойти
+    if (g && !g.over && body.game === g.no) { if (body.do === 'resign') mark(g.you === 'w' ? 'b' : 'w', 'resign'); else if (body.do === 'answer' && body.yes && g.offer && g.offer.what === 'draw') mark('d', 'agree'); else if (body.do === 'move' && body.end && out) mark(body.end === 'mate' ? g.you : 'd', body.end, this.moves); }
     const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), PATIENCE); let r = null;
     try { const a = await fetch(this.url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ ...body, key: this.f.key }), cache: 'no-store', credentials: 'omit', keepalive: true, signal: ctl.signal }); r = await a.json(); } catch (e) { r = null; } finally { clearTimeout(t); }
     const ok = !!r && typeof r === 'object' && r.error !== 'busy'; this.fails = ok ? 0 : this.fails + 1; if (ok !== this.net) { this.net = ok; if (this.o.net) this.o.net(ok); }
     if (!ok) return { ok: 0, error: r ? 'busy' : 'net' };
     if (r.wait > 0) { this.f.hold = Date.now() + Math.min(r.wait, 86400) * 1000; this.o.save(); }
+    if (r.same && this.f.did && !this.g?.over && !this.f.out) { this.f.did = null; this.o.save(); } // ничего не поменялось: моё «сдаюсь» не дошло, партия идёт
     if (r.state) this.take(r); else if (!r.ok && this.f.out && body.do === 'move') { this.f.out = null; this.o.save(); this.o.change({ lost: true }); } // сервер такой ход не понимает: держать его незачем
     return { ok: r.ok, error: r.error, wait: r.wait };
   }
@@ -76,6 +84,7 @@ export class Two {
       if (o) { const sent = o.game === g.no && g.moves[o.n] === o.move, keep = !sent && o.game === g.no && o.n === l.length && !f.g.over; if (sent) ev.sent = true; if (!keep) { f.out = null; if (!sent) ev.lost = true; } }
     } else { f.g = null; f.out = null; }
     const now = this.moves, same = was.g && g && was.g.no === g.no; // now — с ходом, который в пути
+    if (f.did && g) { if (f.did.no === g.no) { if (!f.g.over && !f.out) f.did = null; } else { if (was.g && was.g.no === f.did.no && !was.g.over) { ev.past = f.did; delete ev.lost; } f.did = null; } } // закончил я, ответ не дошёл, а друг уже начал следующую: итог всё равно известен
     if (was.st !== f.st) ev.st = was.st; if (g && !same) ev.fresh = true;
     if (same || (g && now.length)) { const old = same ? was.moves : [], k = old.findIndex((u, i) => now[i] !== u); if (k >= 0) ev.back = old.length - k; if (now.length > (k < 0 ? old.length : k)) ev.add = now.slice(k < 0 ? old.length : k); } // back — сколько ходов снято, add — какие прибавились
     if (g && JSON.stringify(f.g.offer) !== JSON.stringify(same ? was.g.offer : null)) ev.offer = f.g.offer || 'gone'; if (g && f.g.over && !(same && was.g.over)) ev.over = f.g.over;
@@ -86,7 +95,7 @@ export class Two {
   invite() { return this.act({ do: 'invite' }); }
   join(pin) { return this.act({ do: 'join', pin }); }
   confirm(yes) { return this.act({ do: 'confirm', yes }); }
-  start(me) { return this.act({ do: 'start', white: me === 'w' ? 'me' : 'friend', after: this.g ? this.g.no : 0 }); } // нажали оба разом — партия одна: второму сервер покажет уже начатую
+  start(me) { if (!this.mayStart) return Promise.resolve({ ok: 0, error: 'turn' }); return this.act({ do: 'start', white: me === 'w' ? 'me' : 'friend', after: this.g ? this.g.no : 0 }); } // 'turn' — начать должен друг: он ещё не видел, чем всё кончилось
   move(move) { // ход уже проверен правилами на доске
     const g = this.g, n = this.moves.length; if (!this.mine || this.f.out) return false; const c = replay([...this.moves, move]); if (!c) return false;
     this.f.out = { game: g.no, n, move, end: endOf(c) }; this.calm = Date.now(); this.fails = 0; this.o.save(); this.tick(); if (!this.on) this.flush(); return true;

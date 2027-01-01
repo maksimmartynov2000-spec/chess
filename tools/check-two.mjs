@@ -21,7 +21,7 @@ await say('партия до мата', async (s, mine) => {
   const { a, b } = await meet(s); mine(a); mine(b); a.t.watch(true); b.t.watch(true); const M = 'e2e4 e7e5 d1h5 b8c6 f1c4 g8f6 h5f7'.split(' '); a.ev.length = b.ev.length = 0;
   for (const [i, u] of M.entries()) { const [x, y] = i % 2 ? [b, a] : [a, b]; if (!x.t.move(u)) ok(false, 'ход не принят ' + u); if (!await until(() => y.t.moves.length === i + 1)) ok(false, 'ход не дошёл ' + u); await until(() => !x.f.out); }
   ok(a.t.g.over === 'w' && b.t.g.over === 'w' && b.t.g.why === 'mate', 'мат виден обоим'); ok(b.ev.filter((e) => e.add).map((e) => e.add.join()).join(' ') === 'e2e4 d1h5 f1c4 h5f7' && a.ev.filter((e) => e.sent).length === 4, 'каждый ход друга пришёл один раз'); ok(!b.t.move('a7a6'), 'после мата хода нет');
-  a.t.watch(false); b.t.watch(false); await Promise.all([a.t.start('b'), b.t.start('w')]); await a.t.ask(); await b.t.ask(); ok(a.t.g.no === 2 && b.t.g.no === 2 && a.t.g.you !== b.t.g.you && !a.t.moves.length, '«Сыграть ещё» нажали оба разом — партия одна');
+  a.t.watch(false); b.t.watch(false); ok(!a.t.mayStart && b.t.mayStart, 'новую начинает тот, кому поставили мат: он его точно видел'); const [r] = await Promise.all([a.t.start('b'), b.t.start('w')]); await a.t.ask(); await b.t.ask(); ok(r.error === 'turn' && a.t.g.no === 2 && b.t.g.no === 2 && a.t.g.you !== b.t.g.you && !a.t.moves.length, '«Сыграть ещё» нажали оба разом — партия одна');
 });
 await say('связь пропадает', async (s, mine) => {
   const { a, b } = await meet(s); mine(a); mine(b); s.fail = 'net'; a.t.watch(true); ok(a.t.move('e2e4') && a.t.late && a.t.moves.join() === 'e2e4' && JSON.parse(a.saved).out.move === 'e2e4', 'без интернета ход записан и виден'); ok(await until(() => a.ev.some((e) => e.net === false)), 'сказано, что связи нет');
@@ -37,6 +37,19 @@ await say('вернуть ход, ничья, сдача, отказ', async (s,
   await go(a, b, 'd2d4'); await a.t.offer('undo'); await b.t.ask(); await b.t.answer(false); await a.t.ask(); ok(a.t.moves.length === 1 && a.ev.at(-1).offer === 'gone', 'отказ: ход на месте, просьба снята');
   await b.t.offer('draw'); await a.t.ask(); await a.t.answer(true); await b.t.ask(); ok(a.t.g.over === 'd' && b.ev.at(-1).over === 'd' && b.t.g.why === 'agree', 'ничья по согласию'); await b.t.start('w'); await a.t.ask(); await a.t.resign(); await b.t.ask(); ok(b.t.g.no === 2 && b.ev.at(-1).over === b.t.g.you, 'сдача: победил другой');
   await a.t.leave(); await b.t.ask(); ok(a.f.st === 'none' && b.f.st === 'none' && !b.t.g, '«Убрать друга» — у обоих');
+});
+await say('итог не теряется', async (s, mine) => {
+  // каждый способ закончить партию: один закончил, ответ не дошёл, приложение закрыли; второй увидел итог и начал новую
+  const mate = 'f2f3 e7e5 g2g4 d8h4'.split(' '), stale = 'e2e3 a7a5 d1h5 a8a6 h5a5 h7h5 h2h4 a6h6 a5c7 f7f6 c7d7 e8f7 d7b7 d8d3 b7b8 d3h7 b8c8 f7g6 c8e6'.split(' ');
+  const play = async (a, b, M) => { for (const [i, u] of M.entries()) { const [x, y] = i % 2 ? [b, a] : [a, b]; x.t.move(u); await until(() => !x.f.out); await y.t.ask(); } };
+  for (const [name, M, last, act, over, why] of [['мат', mate.slice(0, 3), 'b', (x) => x.t.move(mate[3]), 'b', 'mate'], ['пат', stale.slice(0, -1), 'a', (x) => x.t.move(stale.at(-1)), 'd', 'draw'], ['сдача', mate.slice(0, 2), 'a', (x) => x.t.resign(), 'b', 'resign'], ['ничья по согласию', mate.slice(0, 2), 'b', (x) => x.t.answer(true), 'd', 'agree']]) {
+    const { a, b } = await meet(s); mine(a); mine(b); await play(a, b, M); const x = last === 'a' ? a : b, y = x === a ? b : a; if (why === 'agree') { await y.t.offer('draw'); await x.t.ask(); }
+    s.fail = 'lost'; act(x); await until(() => x.saved && JSON.parse(x.saved).did, 3000); await nap(60); const z = mine(side(s, JSON.parse(x.saved))); await nap(5000); s.fail = null; x.t.send = async () => ({ ok: 0, error: 'net' }); x.t.watch(false);
+    await y.t.ask(); const saw = y.t.g.over === over && y.t.g.why === why && y.t.mayStart; await y.t.start('w'); await z.t.ask(); const e = z.ev.find((q) => q.past), P = e && e.past;
+    ok(saw && z.t.g.no === 2 && P && P.no === 1 && P.over === over && P.why === why && P.moves.length === M.length + (why === 'mate' || why === 'draw' ? 1 : 0) && !z.ev.some((q) => q.lost) && !z.f.did && !z.f.out, `${name}: итог знают оба, хотя ответ не дошёл и партия уже новая`);
+  }
+  const { a, b } = await meet(s); mine(a); mine(b); await play(a, b, mate.slice(0, 2)); s.fail = 'net'; await a.t.resign(); s.fail = null; await a.t.ask(); ok(!a.f.did && !a.t.g.over && a.t.mine, 'сдача не дошла совсем — партия идёт дальше, лишнего итога нет');
+  await a.t.resign(); await b.t.ask(); ok(!a.t.mayStart && b.t.mayStart && (await a.t.start('w')).error === 'turn', 'сдался — новую начинает победитель');
 });
 await say('невозможный ход', async (s, mine) => {
   const { a, b } = await meet(s); mine(a); mine(b); const raw = (k, o) => fetch(s.url, { method: 'POST', headers: { 'Content-Type': 'text/plain', Origin: 'http://localhost' }, body: JSON.stringify({ key: k, ...o }) }).then((r) => r.json());
