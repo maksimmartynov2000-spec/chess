@@ -1,5 +1,5 @@
 // Подставной сервер игры на двух экранах — для проверок. Своя короткая запись того, как отвечает настоящий: игроки, очередь, номера ходов. Данные — в памяти, настоящий адрес не трогается.
-//   import { start } from './two-mock.mjs': const s = await start(); s.url; s.skip(мс) — время вперёд; s.fail = 'net' | 'busy' | 'lost' | null; s.open = false; s.log — что спрашивали; await s.close()
+//   import { start } from './two-mock.mjs': const s = await start(); s.url; s.skip(мс) — время вперёд; s.fail = 'net' | 'busy' | 'often' | 'lost' | null; s.open = false; s.log — что спрашивали; await s.close()
 //   node tools/two-mock.mjs 8788 — отдельно
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
@@ -47,7 +47,7 @@ export async function start(port = 0) {
   let shift = 0; const s = { fail: null, open: true, log: [] }, act = make(() => Date.now() + shift);
   const srv = http.createServer(async (q, r) => {
     let text = ''; for await (const c of q) text += c; const head = { 'Access-Control-Allow-Origin': q.headers.origin || '*', 'Content-Type': 'application/json' }, send = (k, o) => { r.writeHead(k, head); r.end(JSON.stringify(o)); };
-    const b = JSON.parse(text || '{}'); s.log.push(b); if (s.fail === 'net') return q.socket.destroy(); if (s.fail === 'busy') return send(503, { ok: 0, error: 'busy' }); if (!s.open) return send(503, { ok: 0, error: 'closed', wait: 3600 });
+    const b = JSON.parse(text || '{}'); s.log.push(b); if (s.fail === 'net') return q.socket.destroy(); if (s.fail === 'busy') return send(503, { ok: 0, error: 'busy' }); if (s.fail === 'often') return send(429, { ok: 0, error: 'often', wait: 60 }); if (!s.open) return send(503, { ok: 0, error: 'closed', wait: 3600 });
     let k = 200, o; try { o = act(b); } catch (e) { if (!(e instanceof No)) throw e; k = e.status; o = { ok: 0, error: e.error, ...e.more }; } if (s.fail === 'lost') return q.socket.destroy(); return send(k, o); // lost — сделал, а ответ потерялся
   });
   await new Promise((ok) => srv.listen(port, '127.0.0.1', ok));

@@ -8,6 +8,7 @@ const PATIENCE = 8000;            // мс: дольше ответа не ждё
 const FAST = 2000, SLOW = 10000;  // как часто спрашивать, пока ждём друга: сначала, а через LONG — реже
 const LONG = 120000;
 const AGAIN = [2000, 4000, 8000, 15000, 30000]; // нет связи — пробуем всё реже
+const WRONG = ['move', 'n', 'end', 'long', 'game']; // только с этими ответами сервер отверг сам ход: держать его незачем
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(64))).filter((x) => x < 252).slice(0, 32).map((x) => (x % 36).toString(36)).join(''); // 252 — чтобы все знаки были равновероятны
@@ -66,7 +67,7 @@ export class Two {
     if (!ok) return { ok: 0, error: r ? 'busy' : 'net' };
     if (r.wait > 0) { this.f.hold = Date.now() + Math.min(r.wait, 86400) * 1000; this.o.save(); }
     if (r.same && this.f.did && !this.g?.over && !this.f.out) { this.f.did = null; this.o.save(); } // ничего не поменялось: моё «сдаюсь» не дошло, партия идёт
-    if (r.state) this.take(r); else if (!r.ok && this.f.out && body.do === 'move') { this.f.out = null; this.o.save(); this.o.change({ lost: true }); } // сервер такой ход не понимает: держать его незачем
+    if (r.state) this.take(r); else if (WRONG.includes(r.error) && this.f.out && body.do === 'move') { this.f.out = null; this.o.save(); this.o.change({ lost: true }); } // остальные отказы — «закрыто», «слишком часто», незнакомый ответ — ход не отменяют: он ждёт и уйдёт позже
     return { ok: r.ok, error: r.error, wait: r.wait };
   }
   // Действие человека: не дозвонились — ещё раз. Повтор безопасен: сделанное второй раз не делается, а ответ всё равно покажет, как есть

@@ -31,6 +31,13 @@ await say('связь пропадает', async (s, mine) => {
   s.fail = 'lost'; setTimeout(() => { s.fail = null; }, 300); await again.t.offer('draw'); ok(again.t.g.offer && again.t.g.offer.what === 'draw', 'ответ на предложение потерялся — повтор показал, что оно сделано');
   s.open = false; const k = s.log.length; again.t.watch(false); again.t.watch(true); await nap(200); again.t.poke(); await nap(200); ok(s.log.length === k + 1 && again.t.hold > 3500e3, 'сервер выключен — один вопрос, и молчим, сколько просили');
 });
+await say('сервер просит подождать, а ход уже сделан', async (s, mine) => {
+  for (const [name, off, on, skip] of [['закрыт', () => { s.open = false; }, () => { s.open = true; }], ['слишком часто', () => { s.fail = 'often'; }, () => { s.fail = null; }, !!process.env.TWO_MOCK]]) {
+    if (skip) continue; const { a, b } = await meet(s); mine(a); mine(b); a.t.watch(true); off(); a.ev.length = 0; a.t.move('e2e4'); ok(await until(() => a.t.hold > 1000) && a.t.late && a.t.moves.join() === 'e2e4' && !a.ev.some((e) => e.lost || e.back) && JSON.parse(a.saved).out.move === 'e2e4', `${name}: ход на доске и записан`);
+    const k = s.log.length; a.t.poke(); await nap(200); ok(s.log.length === k, `${name}: пока просят ждать, не спрашиваем`); on(); a.f.hold = 0; a.t.poke(); ok(await until(() => !a.f.out) && (await b.t.ask()) && b.t.moves.join() === 'e2e4', `${name}: время вышло — ход ушёл сам, один раз`);
+  }
+  const { a, b } = await meet(s); mine(a); mine(b); a.f.out = { game: 1, n: 0, move: 'e2e9', end: null }; await a.t.flush(); ok(!a.f.out && a.ev.at(-1).lost, 'ход, которого не бывает, сервер отверг — не держим');
+});
 await say('вернуть ход, ничья, сдача, отказ', async (s, mine) => {
   const { a, b } = await meet(s); mine(a); mine(b); const go = async (x, y, u) => { x.t.move(u); await until(() => !x.f.out); await y.t.ask(); };
   await go(a, b, 'e2e4'); await go(b, a, 'e7e5'); await a.t.offer('undo'); await b.t.ask(); ok(b.ev.at(-1).offer.what === 'undo' && b.ev.at(-1).offer.from === 'w', 'просьба вернуть ход дошла'); await b.t.answer(true); await a.t.ask(); ok(!a.t.moves.length && a.ev.at(-1).back === 2 && b.ev.at(-1).back === 2, 'вернули оба хода');
