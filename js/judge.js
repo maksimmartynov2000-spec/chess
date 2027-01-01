@@ -240,6 +240,7 @@ function saidMissed(P, r, prev) {
   }
   if (r.kind === 'wall') return res('missChase', `Упустили ферзя: ${begin(P, find(P, h.sq + h.to)).slice(2).replace('шаха', 'шах').replace('хода', 'ход')}, и ему пришлось бы закрыть короля собой`, [h.sq, p.sq]);
   if (r.kind === 'chase') return res('missChase', `Упустили удар: ${steps(P, r)} ${r.from === h.sq ? who(r.taker) : by({ t: r.taker.t, sq: r.from })} возьмёт ${on(p)}`, r.from === h.sq ? [h.sq] : [h.sq, r.from]);
+  if (r.kind === 'pass' && !r.now && all(P).some((x) => x.from === h.sq && COST[x.got] >= 300 && hit(P, h.sq, x.to) >= 200)) return null; // она могла взять фигуру: понятнее сказать об этом
   if (r.kind === 'pass') return res('missPass', r.slow ? `${Up(on(h))} надо было вести вперёд, в ферзи` : r.now ? `Не провели пешку: ${by(h)} могла стать ферзём` : `${Up(who(h))} с ${h.sq} могла пройти в ферзи`, [h.sq], [h.sq, r.to]);
   if (r.kind === 'fork') return res('missFork', fit(...[by(h), who(h)].flatMap((x) => [' сразу', ''].map((y) => `Упустили вилку: ${x} ${could(h)} ${jump(h, 'взять', 'встать')} и напасть${y} на ${both(r.prey)}`))), [h.sq, h.to]);
   if (r.kind === 'raid') return res('missRaid', `Упустили удар: ${by(h)} ${could(h)} взять ${on(p)} и напасть на ${whom(r.prey[1])} ${r.prey[1].sq}`);
