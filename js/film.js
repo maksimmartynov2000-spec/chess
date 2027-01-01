@@ -149,15 +149,16 @@ export class Film {
   // way — один из трёх кадров, чтобы вступления не повторялись: по пояс, снизу и сбоку, одно лицо. mate — снизу, от самой доски: сразу видно, что это не рядовое взятие
   wake({ p, a, v, b, heading: head, mate, way = 0 }) {
     const W = mate ? (p.kind === 'n' ? { pol: 1.62, size: 1.15, up: .95, off: .25 } : { pol: 1.76, size: 1.3, up: .88, off: 0 }) : // рыцаря — не так снизу: морда коня закрыла бы шлем
-       [{ pol: 1.5, size: 1, up: 1, off: 0 }, { pol: 1.68, size: 1.2, up: .92, off: .3 }, { pol: 1.47, size: p.kind === 'n' ? .72 : .56, up: 1.17, off: .1 }][way];
+       [{ pol: 1.5, size: 1, up: 1, off: 0 }, { pol: 1.68, size: 1.2, up: .92, off: .3 }, { pol: 1.47, size: p.kind === 'n' ? .72 : .56, up: 1.17, off: .1, fov: 32 }][way]; // одно лицо — издалека и узким углом: вблизи камера режет щит и руку
+    const fov = Math.min(this.fov, W.fov || 99);
     const g = v ? v.g.position : b, to = clamp(near(0, Math.atan2(a.x - g.x, a.z - g.z) - head), -.7, .7), knight = p.kind === 'n', size = this.bust(p) * W.size, pol = W.pol; let best = null;
     for (const e of (knight ? [.3, .4, .5, .6, .7, .8, .9] : [.3, -.3, .5, -.5, .4, -.4, .6, -.6, .7, -.7, .8]).map((x) => x + W.off * Math.sign(x))) {
-      const az = head + Math.PI + to * .5 + e, tgt = a.clone().setY(p.K.height * (knight ? .66 : .72) * W.up), C = tgt.clone().addScaledVector(ray(pol, az, new V3()), -size / Math.tan(this.fov * Math.PI / 360)); let cost = Math.abs(to * .5 + e) + (knight ? 2 * clamp((mate ? .7 : .3) - to * .5 - e, 0, 1) : e < 0 ? .5 : 0) + Math.random() * .2; // оружие у всех справа: слева оно не закрывает лица
+      const az = head + Math.PI + to * .5 + e, tgt = a.clone().setY(p.K.height * (knight ? .66 : .72) * W.up), C = tgt.clone().addScaledVector(ray(pol, az, new V3()), -size / Math.tan(fov * Math.PI / 360)); let cost = Math.abs(to * .5 + e) + (knight ? 2 * clamp((mate ? .7 : .3) - to * .5 - e, 0, 1) : e < 0 ? .5 : 0) + Math.random() * .2; // оружие у всех справа: слева оно не закрывает лица
       for (const q of this.stage.all) if (q !== p) cost += (q === v ? 2 : .3) * Math.min(1, this.spoils(q, C, tgt, size));
       if (Math.abs(C.x) > 5.9 || Math.abs(C.z) > 7.5) cost += 3; const gone = this.crown(p, tgt, pol, az, -.12 * Math.sign(e), tgt.distanceTo(C)); cost += TOUCH * gone.size;
       if (!best || cost < best.cost) best = { cost, az, tgt, e, gone, alone: !!v && !!this.spoils(v, C, tgt, size) };
     }
-    this.look = { of: p, az: best.az, turn: -.12 * Math.sign(best.e), size, tgt: best.tgt, t: 0, fov: this.fov, pol, wake: true, alone: best.alone, gone: best.gone, sec: 1.2 }; this.cut = true; // alone — жертва стоит вплотную, прямо перед лицом: пока её нет. near не трогаем: после склейки камера отъезжает от него к обоим
+    this.look = { of: p, az: best.az, turn: -.12 * Math.sign(best.e), size, tgt: best.tgt, t: 0, fov, pol, wake: true, alone: best.alone, gone: best.gone, sec: 1.2 }; this.cut = true; // alone — жертва стоит вплотную, прямо перед лицом: пока её нет. near не трогаем: после склейки камера отъезжает от него к обоим
   }
 
   // Лицо жертвы крупно: склейка на полсекунды. at — середина глаз, half — полширины кадра, head — куда смотрит лицо (угол), body — куда стоит сама статуя, from — где стоит нападающий.
