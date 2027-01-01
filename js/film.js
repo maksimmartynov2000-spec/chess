@@ -28,6 +28,7 @@ function skull(K) {
 }
 const CANDLE = .075; // салют: просвет между мечом короля и пламенем факела, доля короткой стороны экрана — 30 точек на iPhone
 const AWAY = .45; // насколько камера у пары (0 — у доски, 1 — в кадре): дальше этого фигуры тают и возвращаются плавно, ближе — только на склейке
+const KNEE = .32; // мат взятием: камера у самой доски, по колено пешке. Ниже любого кадра пробуждения: с первых мгновений видно, что это не взятие с шахом
 const FEW = 2; // сколько фигур может растаять на глазах, пока камера подлетает
 const CUT = 1.6; // дальше такого поворота (около 90°) камера не летит, а меняет кадр через короткое затемнение
 
@@ -59,9 +60,9 @@ export class Film {
       let best = null;
       // m = 1 — справа от нападающего, view — с какой стороны виднее его рука
       // смотрим вровень с глазами статуй (eye); закрывает удар — чуть сверху, как прежде
-      for (const pol of stage.heavy ? [SHOT.eye, SHOT.pol] : [SHOT.pol]) for (const m of [1, -1]) for (const e of [0, .25, .5, .75, 1]) {
-        const off = lerp(...(o.off || SHOT.off), e) * m, shot = { az: face + off, pol, turn: SHOT.turn * m }, size = this.frame(shot.az) * SHOT.wide, far = Math.abs(near(stage.az, shot.az) - stage.az);
-        const cost = this.rate(shot, size) + this.cover(off) + (o.p.K.bend && m !== o.view ? 2 : 0) + .5 * far + (far > CUT ? .5 : 0) + (pol === SHOT.eye ? 0 : .3) + Math.random() * .35; // чуть случайности, чтобы стороны менялись
+      for (const pol of stage.heavy && !o.fatal ? [SHOT.eye, SHOT.pol] : [SHOT.pol]) for (const m of [1, -1]) for (const e of [0, .25, .5, .75, 1]) {
+        const off = lerp(...(o.off || SHOT.off), e) * m, shot = { az: face + off, pol, turn: SHOT.turn * m }, size = this.frame(shot.az) * SHOT.wide, far = Math.abs(near(stage.az, shot.az) - stage.az); let out = 0; if (o.fatal) { shot.pol = this.knee(size, this.mid.y); const d = 1.3 * size / Math.tan(this.fov * Math.PI / 360); out = Math.max(0, Math.abs(this.mid.x + Math.sin(shot.az) * d) - 4.5, Math.abs(this.mid.z + Math.cos(shot.az) * d) - 4.5); } // out — насколько камера за краем доски: от самого пола там видны ступени
+        const cost = this.rate(shot, size) + this.cover(off) + (o.p.K.bend && m !== o.view ? 2 : 0) + .5 * far + (far > CUT ? .5 : 0) + (pol === SHOT.eye || o.fatal ? 0 : .3) + 1.2 * out + Math.random() * .35; // чуть случайности, чтобы стороны менялись
         if (!best || cost < best.cost) best = { cost, far, shot, size };
       }
       this.shot = best.shot; this.size = best.size; this.cut = best.far > CUT || !!o.fatal;
@@ -325,6 +326,9 @@ export class Film {
   // Рыцарь просыпается и тут же поворачивается: кадр ведёт за мордой коня, иначе она уходит за край
   nose(tgt, L) { const p = L.of || this.p; if (!L.wake || p.kind !== 'n') return tgt; const h = p.face + p.turn + p.K.bend.fwd; tgt.x -= Math.sin(h) * .17; tgt.z -= Math.cos(h) * .17; return tgt; }
 
+  // Наклон, при котором камера стоит на высоте KNEE: size — полкадра в высоту, y — куда смотрит
+  knee(size, y) { return Math.acos(clamp((KNEE - y) * Math.tan(this.fov * Math.PI / 360) / size, -.35, .2)); }
+
   // Смешать обычный вид с кадром показа. v — обычный: { az, pol, d, fov, sx, sy }
   mix(v) {
     if (this.prev) { const w = this.prev.mix(v); v = { ...v, ...w, tgt: this.under.copy(w.tgt) }; } else if (v.tgt) this.under.copy(v.tgt); else this.under.set(0, 0, 0);
@@ -335,6 +339,6 @@ export class Film {
       u = 1 - Math.exp(-this.t * .5), size = this.size * this.room * lerp(1.12, .95, u) * lerp(1, [.52, .40, .60][this.way || 0], ease(this.near)), tan = (f) => Math.tan(f * Math.PI / 360);
     const lead = this.quiet || this.board ? k : this.goal ? ease(Math.min(1, this.k * 1.9)) : Math.min(1, k * (this.ahead || 1)); // сначала наводится на того, кто идёт бить, потом приближается: иначе крупно показана пешка по дороге
     const fov = this.board ? v.fov : lerp(v.fov, this.fov, k), H = Math.exp(lerp(Math.log(v.d * tan(v.fov)), Math.log(size), this.away ? k ** 1.5 : k)), az = near(v.az, s.az + s.turn * u);
-    return { az: lerp(v.az, az, k), pol: lerp(v.pol, s.pol, kp), fov, d: H / tan(fov), sx: this.board ? v.sx : v.sx * (1 - k), sy: this.board ? v.sy : lerp(v.sy, -this.low * this.stage.h, k), tgt: this.dir.copy(this.under).lerp(this.tgt, lead), k: this.board ? .35 * k : k };
+    return { az: lerp(v.az, az, k), pol: lerp(v.pol, this.fatal ? this.knee(size, this.tgt.y) : s.pol, kp), fov, d: H / tan(fov), sx: this.board ? v.sx : v.sx * (1 - k), sy: this.board ? v.sy : lerp(v.sy, -this.low * this.stage.h, k), tgt: this.dir.copy(this.under).lerp(this.tgt, lead), k: this.board ? .35 * k : k };
   }
 }
