@@ -68,7 +68,7 @@ export class Pair {
   }
   sit(f) { // f — друг, чья партия теперь на доске, или null
     const was = this.pal; if (was && was !== f) this.link(was).watch(false); this.box.on = f ? f.id : ''; this.wish = ''; this.going = null;
-    if (f) this.adopt(f); if (f) { if (!f.saw || f.saw.no !== f.g.no) f.saw = { no: f.g.no, me: f.g.you, b: Date.now(), t: Date.now(), end: false, l: [] }; this.link(f).watch(true); } this.save();
+    if (f && !f.saw) this.adopt(f); /* только что познакомились */ if (f) { if (!f.saw || f.saw.no !== f.g.no) f.saw = { no: f.g.no, me: f.g.you, b: Date.now(), t: Date.now(), end: false, l: [] }; this.link(f).watch(true); } this.save();
   }
   board() { // чем открыть доску: тем, что видели в прошлый раз; последний новый ход сыграют уже на глазах
     const f = this.pal, g = f.g, s = f.saw, to = this.link(f).moves;
@@ -172,7 +172,7 @@ export class Pair {
   list() { this.cur = null; this.view = 'list'; this.was = this.msg = ''; this.busy = false; this.app.hide(); this.app.open('#dlgPair'); this.draw(); }
   named() { this.adopt(this.cur); this.save(); this.list(); this.app.draw(); }
   async part(f) { // закрыть игру у обоих; не вышло — сказать и ничего не менять
-    if (f.st === 'none') return true; this.busy = true; this.msg = ''; this.draw(); this.leaving = f; const r = await this.link(f).leave(); this.leaving = null; this.busy = false; if (r.ok || f.st === 'none') return true; this.msg = why(r); this.draw(); return false;
+    if (f.st === 'none') return true; this.busy = true; this.msg = ''; this.draw(); this.leaving = f; const r = await this.link(f).leave(); this.leaving = null; this.busy = false; if (r.ok || f.st === 'none') { if (this.going === f) this.going = null; return true; } this.msg = why(r); this.draw(); return false;
   }
   async renew() { const f = this.cur; if (this.busy || !(await this.part(f))) return; this.cur = null; if (f === this.pal) this.app.gone(); this.meet(f); } // друг пропал: карточка и счёт остаются, знакомимся по новым цифрам
   async drop() {

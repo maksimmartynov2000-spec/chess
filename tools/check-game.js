@@ -94,7 +94,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       const h = {
         p, ok, boot,
         pump: () => p.evaluate(() => pump()),
-        until: (f) => p.evaluate((s) => pump(new Function('return ' + s)), f),
+        until: async (f) => { const r = await p.evaluate((s) => pump(new Function('return ' + s)), f); if (!r && srv) ok(false, `не дождались: ${f.slice(0, 160)}`); return r; },
         tap: async (sq, y = .02) => { const [x, z] = await p.evaluate(([q, y]) => __app.stage.screen(q, y), [sq, y]); await p.touchscreen.tap(x, z); await p.waitForTimeout(40); },
         move: async (a, b) => { await h.tap(a, .45); let sel = await p.evaluate(() => __app.stage.sel && __app.stage.sel.sq); if (sel !== a) { await h.tap(a, .45); sel = await p.evaluate(() => __app.stage.sel && __app.stage.sel.sq); } if (sel !== a) ok(false, `касание ${a} выбрало ${sel}`); await h.tap(b, .02); },
         undo: async () => { await p.click('#undo'); if (await p.evaluate(() => document.querySelector('#dlgBack').open)) await p.click('#back'); },
@@ -1611,7 +1611,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       const g = await h.other({ set: { kino: 'off' } }), A = hand(h), B = hand(g); await A.rest(4); await B.rest(4); h.ok(await A.see('#status') === 'Ваш ход' && await B.see('#status') === 'Ходит Кирилл', 'открыли приложение — партия с другом на доске');
       const both = async (n, t) => { await A.rest(n); await B.rest(n); const [a, b] = [await h.fen(), await g.fen()]; h.ok(a === b, `${t}: доски одинаковы`); await h.same(t); await g.same(t + ', у друга'); };
       await A.move('e5', 'd6'); await both(5, 'взятие на проходе'); await B.move('g8', 'f6'); await both(6, 'конь'); await A.move('d6', 'c7'); await both(7, 'взятие'); await B.move('e7', 'e6'); await both(8, 'пешка');
-      await A.move('c7', 'b8'); await A.wait('#promo [data-k=n]'); await A.tap('#promo [data-k=n]'); await both(9, 'превращение в коня'); h.ok(/^rNbqkb/.test(await g.fen()), 'у друга тоже конь: ' + (await g.fen()).split(' ')[0] + ', ' + (await g.moves()).split(' ').pop()); await B.move('f8', 'd6'); await both(10, 'слон'); await A.move('g1', 'f3'); await both(11, 'конь'); await B.move('e8', 'g8'); await both(12, 'рокировка');
+      await A.move('c7', 'b8'); await A.wait('#promo [data-k=n]'); await h.p.waitForTimeout(450); /* окно открыла доска: первую треть секунды касания не для него */ await A.tap('#promo [data-k=n]'); await both(9, 'превращение в коня'); h.ok(/^rNbqkb/.test(await g.fen()), 'у друга тоже конь: ' + (await g.fen()).split(' ')[0] + ', ' + (await g.moves()).split(' ').pop()); await B.move('f8', 'd6'); await both(10, 'слон'); await A.move('g1', 'f3'); await both(11, 'конь'); await B.move('e8', 'g8'); await both(12, 'рокировка');
       h.ok(await h.p.evaluate(() => { document.querySelector('#menu').click(); const r = !document.querySelector('#hint').offsetHeight && !document.querySelector('#rateNote').offsetHeight && !!document.querySelector('#draw').offsetHeight; document.querySelector('#dlgMenu').close(); return r; }), 'в меню нет подсказки, ничья и сдача есть');
     }],
     ['на двух экранах: нет связи', { two: 1, moves2: 'e2e4 e7e5' }, async (h) => {
