@@ -6,6 +6,7 @@ import { drawIcon } from './icons.js';
 import { Film, GLIMPSE, skull } from './film.js';
 import { Rubble, Gather, Crown, CLOSE, warm, waist, wide, ground } from './rubble.js';
 import { Heft, HEFT } from './heft.js';
+import { Prep } from './prep.js';
 
 const { Vector3: V3, Quaternion: Q4 } = T;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t;
@@ -171,7 +172,7 @@ export class Stage {
     this.sound = () => {}; this.onPick = () => {}; this.onGrab = () => null; this.onLift = this.onDrop = this.onOver = () => {}; this.onCarry = () => null; this.held = null; this.tall = 0; this.onFilm = () => {}; this.film = null; this.slow = 9; this.shown = -1e9; this.gloom = this.night = this.mood = this.tint = this.act = 0; this.took = {}; this.still = false; this.kino = 'hits'; this.tempo = 1; this.easy = false; this.late = 0; this.cost = 0; this.freeze = 0;
     this.show = null; this.lens = null; // show — открыт просмотр одной фигуры (js/viewer.js)
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
-    canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.scene.environment = makeEnv(this.renderer); this.shadows = true; this.wake(); });
+    canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.scene.environment = makeEnv(this.renderer); this.shadows = true; this.wake(); this.prep.forget(); });
   }
 
   async load(progress) {
@@ -182,7 +183,7 @@ export class Stage {
     this.kinds = kinds; for (const l in LETTER) { kinds[LETTER[l]].letter = l; lighter(kinds[LETTER[l]]); warm(kinds[LETTER[l]]); }
     this.hall = buildHall(this.scene, { board, boardN, floor, wall }, this.renderer);
     this.scene.environment = makeEnv(this.renderer);
-    this.buildMarks(); this.buildDust(); this.buildBadges(); this.buildRuin(); this.heft = new Heft(this); this.bindInput();
+    this.buildMarks(); this.buildDust(); this.buildBadges(); this.buildRuin(); this.heft = new Heft(this); this.prep = new Prep(this, { lend, back, moving }); this.bindInput();
     this.setEco(this.eco);
     this.resize(); this.pol = this.home;
   }
@@ -334,7 +335,7 @@ export class Stage {
       }
     }
     for (const p of free) { if (quick) this.drop(p); else jobs.push(this.tween(.42, (t) => { p.g.position.y = -(p.K.height + .1) * easeIn(t); if (t === 1) this.drop(p); })); }
-    this.shadows = true; this.wake();
+    this.shadows = true; this.wake(); this.prep.go();
     return Promise.all(jobs);
   }
 
@@ -1394,7 +1395,7 @@ export class Stage {
 
   // ---------- кадры ----------
   // Рисуем, только когда есть что показать. Если в кадре огонь, после касания зал живёт ещё несколько секунд. Потом рисуем один чёткий кадр и замираем.
-  touch() { this.live = performance.now() + (this.eco ? 0 : 6000); this.wake(); }
+  touch() { this.touched = performance.now(); this.live = performance.now() + (this.eco ? 0 : 6000); this.wake(); }
   wake() { this.dirty = true; if (!this.raf && !this.manual) { this.last = 0; this.raf = requestAnimationFrame((t) => this.loop(t)); } }
 
   loop(now) {

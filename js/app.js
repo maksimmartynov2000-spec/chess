@@ -517,7 +517,7 @@ kinoHint();
 function apply() {
   hear(); sound.set(); sound.unlock();
   kinoHint();
-  if (!stage) return; stage.effects = wreck(); stage.kino = set.kino; stage.tempo = TEMPO[set.tempo] || 1; if (stage.eco !== (set.eco === 'on')) stage.setEco(set.eco === 'on');
+  if (!stage) return; stage.effects = wreck(); stage.kino = set.kino; stage.tempo = TEMPO[set.tempo] || 1; if (stage.eco !== (set.eco === 'on')) stage.setEco(set.eco === 'on'); stage.prep.go();
 }
 for (const e of ['pointerup', 'click', 'keydown']) document.addEventListener(e, () => { if (!sound.ctx || sound.ctx.state !== 'running') sound.unlock(); }, true); // любое первое касание, не только доски
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sound.sleep(); else { if (sound.ctx) sound.unlock(); if (stage) { stage.last = 0; stage.wake(); } } });
