@@ -455,7 +455,7 @@ export class Stage {
     const brisk = !!film && !!victim && (film.short || film.brisk), quick = !!film && !film.short && brisk; // brisk — без пустых мест: так идут все взятия, кроме «Всегда»
     const from = film ? (film.short || film.fatal ? 0 : film.cut ? .20 : quick ? .32 : .48) : 0, pre = film ? (film.fatal ? film.blink : victim ? (film.short ? .02 : film.cut ? (quick ? .22 : .28) : quick ? .36 : .5) + (live ? (film.short ? .04 : quick ? .34 : .42) : 0) : film.mate ? (hop ? .5 : .66) : .22) : 0; // когда просыпается, когда трогается
     const far = stand.distanceTo(a), walk = film ? Math.min(stepTime(far), film.fatal ? .36 : quick ? .76 : 1) / R : 0, meet = live && !film.short && !film.mate; // перед ударом — лицо жертвы крупно; мат — без него: впереди лицо короля
-    let turned = null, seen = null, turn = 0;
+    if (film) { film.pre = pre; film.walk = walk; } let turned = null, seen = null, turn = 0; // по ним камера заранее знает свой путь
     if (live) {
       // обе поворачиваются друг к другу всем телом: нападающий — к концу пробуждения и на ходу, жертва — к своему крупному плану
       const yaw = this.toward(p, hitDir), T = pivotTime(yaw - p.turn) / R, go = clamp(pre + (hop ? 0 : walk * .5) - T, Math.min(from + .15, pre), pre), there = hop ? Math.max(pre, go + T) + (.2 + TAKEOFF) / R : Math.max(pre + walk, go + T);
@@ -467,14 +467,14 @@ export class Stage {
     if (film && victim && this.heavy) this.onlook(film, p, victim, Math.max(pre, .2));
     if (film && film.mate && !victim) film.after = () => this.settle(film.by); // пропустили — снова камень
     if (film && film.mate && !victim) this.wait(.18).then(() => { if (this.film === film) this.rouse(film.by, this.pieces.get(m.check.k) || p, .6); });
-    if (film) await this.wait(pre); if (film && film.mate && !victim) film.back();
+    if (film) await this.wait(pre); if (film && film.mate && !victim) { if (!hop) { film.meet = b; film.tgt.copy(b).setY(.55); } film.back(); }
     const wide = () => { film.close = 0; film.back(); }; if (live && !hop) wide(); // пошла — камера отъезжает к обеим
     if (!victim) {
       const rook = m.rook ? this.wait((air ? .08 : .25) / this.rate).then(() => this.castleRook(m.rook)) : null; // рокировка — одним движением: ладья трогается вслед за королём
       let sec; if (!film && !air && !m.promo && m.check && !m.check.mate && !m.check.again && this.kino !== 'all') { // первый шах: экран темнеет, пока фигура доезжает, и крупный кадр начинается в миг, когда она встала
         const d = a.distanceTo(b), T = (hop ? .76 + .05 * d : Math.min(.95, stepTime(d) * (this.heavy ? HEFT[p.kind].sec : 1))) / this.rate; if (!hop) sec = T; this.wait(Math.max(0, T - .15)).then(() => { if (!film && !this.hurry) { film = this.expose(m.check); fresh = !!film; } });
       }
-      let skip = 0; if (film && film.mate && !hop) { const T = HEFT[p.kind].sec * stepTime(a.distanceTo(b)) / this.rate; skip = this.heavy ? clamp(1 - MATE / T, 0, .7) : 0; film.meet = b; film.tgt.copy(b).setY(.55); } // мат: склейка — и фигура уже подъезжает к своей клетке, весь перелёт через доску не показываем
+      let skip = 0; if (film && film.mate && !hop) { const T = HEFT[p.kind].sec * stepTime(a.distanceTo(b)) / this.rate; skip = this.heavy ? clamp(1 - MATE / T, 0, .7) : 0; } // мат: склейка — и фигура уже подъезжает к своей клетке, весь перелёт через доску не показываем
       if (air) await this.setDown(p, b); else if (hop) await this.leap(p, a, b); else await this.glide(p, a, b, sec, false, 1, skip);
       await rook;
     } else if (hop) {
@@ -1036,7 +1036,7 @@ export class Stage {
   async promote(p, k, film, mate) { // mate — быстрее: впереди ещё король
     const sq = p.sq, y = p.g.position.y, g = p.g.position.clone(), ahead = new V3(0, 0, -1).applyAxisAngle(UP, p.face), offs = [.45, -.45, .65, -.65, .9, -.9, 1.15, -1.15];
     const R = mate ? 2 : film ? 1.35 : 1; if (!film && p.K.bend && p.K.bend.eyes) film = this.shoot({ p, a: g, solo: true }); if (film) film.short = false; // после взятия — быстрее
-    const big = film && film.goal && film.single({ p, at: g.clone().setY(p.K.height * .76), size: film.bust(p), head: p.face, offs, sec: 3.2, pol: 1.53 });
+    const big = film && film.goal && film.single({ p, at: g.clone().setY(p.K.height * .76), size: film.bust(p), head: p.face, offs, sec: 3.2, pol: 1.53 }), up = (K) => [g.clone().setY(K.height * .60), K.height * (K.letter === 'n' ? .78 : .62)]; if (big) film.expect(...up(this.kinds[LETTER[k]]));
     if (big) {
       this.settle(p); this.brush([], true); await this.wait(.16 / R); this.rouse(p, p, .5 / R); this.emit('magic', p, 1.2 / R); p.life.at.copy(g).addScaledVector(ahead, 1).setY(2.3); p.life.up = .5; await this.wait(.5 / R); let fell = 0;
       await this.tween(.7 / R, (t) => { if (!p.life) return; p.glow = 1.6 * easeIn(t); p.g.position.y = y + Math.abs(Math.sin(t * 60)) * .010 * t; if (t - fell > .1) { fell = t; this.shed(p, 8, 1); } });
@@ -1045,7 +1045,7 @@ export class Stage {
     this.shatter(p, new V3(0, .001, 0), g.clone().setY(.35), .8);
     const n = this.makePiece(p.side + k, sq); this.pieces.set(sq, n); n.g.position.y = -(n.K.height + .05);
     const own = n.K.make(n.side); n.mesh.material = own; n.own = own; own.userData.u.uGlow.value = 1; const shot = big && film.goal;
-    if (shot) { film.p = film.v = n; film.after = () => this.settle(n); film.move(g.clone().setY(n.K.height * .60), n.K.height * (n.kind === 'n' ? .78 : .62), 1.3); }
+    if (shot) { film.p = film.v = n; film.after = () => this.settle(n); film.move(...up(n.K), 1.3); }
     this.emit('rise', n, (shot ? 1.15 / R : .95) / this.rate);
     await this.tween((shot ? 1.15 / R : .95) / this.rate, (t) => { n.g.position.y = -(n.K.height + .05) * (1 - easeOut(clamp((t - .1) / .9, 0, 1))); own.userData.u.uGlow.value = 1 - .5 * ease(t); });
     this.puff(at(sq), .42, .6, 7); this.shake = Math.max(this.shake, .04); this.emit('land', n); n.glow = .5; if (this.heavy) { this.heft.jolt(g, .6, n); this.heft.breath(g, 1); }
@@ -1083,11 +1083,11 @@ export class Stage {
     const path = (e) => [...this.all].filter((x) => { if (x === p) return false; const X = x.g.position.x - g.x, Z = x.g.position.z - g.z, s = clamp(X * e.x + Z * e.z, 0, H * 1.05); return Math.hypot(X - e.x * s, Z - e.z * s) < x.K.radius + .42; });
     for (let i = 0; i < 16; i++) { const e = new V3(Math.sin(i * Math.PI / 8), 0, Math.cos(i * Math.PI / 8)), near = path(e), out = Math.max(Math.abs(g.x + e.x * H), Math.abs(g.z + e.z * H)) - 4; const cost = .9 * (1 - e.dot(fwd)) + .35 * near.length + (near.includes(foe) ? 1.5 : 0) + (out > 0 ? .6 + out : 0); if (!best || cost < best.cost) best = { cost, e, near }; }
     d.copy(best.e); this.brush(best.near, true);
-    film.single({ p, at: g.clone().addScaledVector(d, .45).setY(H * .42), size: Math.max(H * .62, .80 / film.asp), head: Math.atan2(d.x, d.z) - Math.PI, offs: [.5, -.5, .7, -.7, .95, -.95], pol: 1.44, sec: 2.6, whole: true });
+    film.single({ p, at: g.clone().addScaledVector(d, .45).setY(H * .42), size: Math.max(H * .62, .80 / film.asp), head: Math.atan2(d.x, d.z) - Math.PI, offs: [.5, -.5, .7, -.7, .95, -.95], pol: 1.44, sec: 2.6, whole: true }); let end_ = null; if (film.look) { const lat = Math.abs(Math.sin(film.look.az - Math.atan2(d.x, d.z))), top = H * 1.1 + r; end_ = [g.clone().addScaledVector(d, top * .5).setY(H * .28), Math.max(H * .62, (top * .5 * lat + .42) / film.asp)]; film.expect(...end_); } // камера поведёт падение: корона остаётся в кадре и на узком экране
     const E = g.clone().addScaledVector(d, r), ax = new V3(d.z, 0, -d.x), pose = (a) => { const o = a < 0 ? g.clone().addScaledVector(d, -r) : E; q.setFromAxisAngle(ax, a); p.g.position.copy(v.copy(g).sub(o).applyQuaternion(q).add(o)); p.g.quaternion.copy(q).multiply(face); };
     this.emit('tip', p); let fell = 0;
     await this.tween(.55, (t) => { pose(-.05 * Math.sin(t * Math.PI) + Math.sin(t * 38) * .008 * t); if (p.life && t - fell > .1) { fell = t; this.shed(p, 8, 1); } });
-    if (film.look) { const lat = Math.abs(Math.sin(film.look.az - Math.atan2(d.x, d.z))), top = H * 1.1 + r; film.move(g.clone().addScaledVector(d, top * .5).setY(H * .28), Math.max(H * .62, (top * .5 * lat + .42) / film.asp), .75); } // камера ведёт падение: корона остаётся в кадре и на узком экране
+    if (film.look && end_) film.move(...end_, .75);
     await this.tween(.8, (t) => pose(1.44 * t ** 2.7));
     if (this.pieces.get(p.sq) === p) this.pieces.delete(p.sq);
     this.shatter(p, d.clone(), g.clone().addScaledVector(d, H * .8).setY(.2), 1.1, false, this.pomp, this.road(p, end)); this.emit('land', p); this.emit('doom', p); this.shake = Math.max(this.shake, .1); for (const s of [.35, .75, 1.1]) this.puff(g.clone().addScaledVector(d, H * s * .8), .34, .8, 4, .9);
@@ -1244,7 +1244,7 @@ export class Stage {
 
   place() {
     if (this.show) { this.cross(1); this.show.place(); return; }
-    const c = this.camera, h = this.fit(this.pol, this.az), v = { az: this.az, pol: this.pol, fov: h.fov, d: h.d / this.zoom, sx: h.sx, sy: h.sy, tgt: new V3(), k: 0 };
+    const c = this.camera, h = this.fit(this.pol, this.az), v = { az: this.az, pol: this.pol, fov: h.fov, d: h.d / this.zoom, sx: h.sx, sy: h.sy, tgt: new V3(), k: 0 }; this.usual = { ...v }; // usual — вид без кино
     if (this.film) Object.assign(v, this.film.mix(v));
     const { az, pol, d, tgt } = v, topK = clamp((BADGE - pol) / (BADGE - .12), 0, 1), flat = pol < .05;
     c.fov = v.fov; c.position.copy(tgt).add(new V3(Math.sin(pol) * Math.sin(az), Math.cos(pol), Math.sin(pol) * Math.cos(az)).multiplyScalar(d));
