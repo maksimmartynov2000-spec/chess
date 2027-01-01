@@ -52,8 +52,8 @@ export class Review {
   }
   found(l) { // слабые ходы — по порядку партии; первый показываем сразу, если человек ещё не листает сам. Ход, который почти не уступал лучшему, слабым не зовём
     this.items = l.filter((m) => m && !(m.loss < LIMIT)).sort((a, b) => b.loss - a.loss).slice(0, MOST).sort((a, b) => a.ply - b.ply).map((m) => ({ ...m, steps: this.steps(m) })).filter((x) => x.steps.length); if (this.focus) { this.focus = this.items.find((x) => x.ply === this.focus.ply) || null; if (this.focus) this.k = Math.min(this.k, this.focus.steps.length - 1); else { this.k = 0; this.stand(this.at); } } // перепроверка могла ход и отменить: тогда показ прерываем
-    if (!this.moved && !this.focus && this.items.length) { // расчёт обычно занимает секунды: немного подождём, чтобы начать с первого по порядку
-      const ms = 4000 - (performance.now() - this.t0), g = this.run; if (this.res || ms < 0) this.show(this.items[0]); else { clearTimeout(this.tm); this.tm = setTimeout(() => { if (this.on && g === this.run && !this.res && !this.moved && !this.focus && this.items.length) this.show(this.items[0]); }, ms); this.draw(); }
+    if (!this.moved && !this.focus && this.items.length) { // короткая партия считается за секунды: немного подождём, чтобы показать по порядку, а долгую начнём с самого слабого
+      const ms = 8000 - (performance.now() - this.t0), g = this.run; if (this.res || ms < 0) this.show(this.items[0]); else { clearTimeout(this.tm); this.tm = setTimeout(() => { if (this.on && g === this.run && !this.res && !this.moved && !this.focus && this.items.length) this.show(this.items[0]); }, ms); this.draw(); }
     } else this.draw();
   }
   done(r) { this.res = r; this.found(r.mistakes); }
@@ -120,7 +120,7 @@ export class Review {
       h = q.name; if (q.fact) cap = ''; t = q.fact || (WORDS && q.text && `${q.text}.`.replace(/([.!?…])\.$/, '$1')) || (this.now ? this.now.t : this.label(x.ply)); b = !last || next ? 'Дальше' : busy ? '' : 'Готово';
     } else if (o.won === null) { if (!this.moved) { cap = ''; h = 'Партия ещё идёт'; t = 'Слабые ходы покажу, когда она закончится.'; } }
     else if (busy) { if (!this.moved) { cap = ''; h = 'Смотрю партию…'; t = 'Ходы уже можно листать.'; } }
-    else if (this.fail) { if (!this.moved) { cap = ''; h = 'Не получилось посмотреть'; t = 'Закройте и откройте ещё раз. Ходы можно листать.'; } b = 'Готово'; }
+    else if (this.fail) { if (!this.moved) { cap = ''; h = 'Не получилось посмотреть'; t = 'Закройте и откройте ещё раз.'; } b = 'Готово'; }
     else if (!this.items.length) { if (!this.moved || this.at === this.n) { cap = ''; h = 'Крупных ошибок нет'; t = 'Хорошая игра! Ходы можно полистать.'; } b = 'Готово'; }
     else b = 'К слабому ходу';
     $('#revCap').textContent = cap; $('#revHead').textContent = h; $('#revText').textContent = t; $('#revSteps').innerHTML = x ? x.steps.map((q, i) => `<i class="s-${q.who}${i <= this.k ? ' on' : ''}"></i>`).join('') : '';

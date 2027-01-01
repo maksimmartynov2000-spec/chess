@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2027-01-01·f2cb950d">
+<meta name="app-build" content="2027-01-01·955fc811">
 <meta name="app-version" content="32">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
@@ -223,7 +223,8 @@
     #shade { background: linear-gradient(90deg, rgba(3, 6, 16, .8), transparent 27%, transparent 73%, rgba(3, 6, 16, .8)); }
     :root { --edge: max(14px, env(safe-area-inset-left), env(safe-area-inset-right)); }
     #revTop, #revCard { left: auto; right: var(--edge); width: clamp(236px, 28vw, 330px); margin: 0; } #revTop { top: calc(6px + env(safe-area-inset-top)); padding: 0; background: none; } /* лёжа: всё справа, доска слева во всю высоту */
-    #revCard { bottom: calc(8px + env(safe-area-inset-bottom)); padding: 12px 12px 8px; } #rev { padding-left: env(safe-area-inset-left); } #revTop .who span { white-space: normal; line-height: 1.15; } #revSay { min-height: 110px; } #revHead { font-size: 20px; line-height: 24px; } #revBtn .btn { font-size: 16px; padding: 4px; } #revNav { gap: 6px; } #revNav .rnd { width: 46px; height: 46px; }
+    #revCard { bottom: calc(8px + env(safe-area-inset-bottom)); padding: 12px 12px 8px; } #rev { padding-left: env(safe-area-inset-left); } #revTop .who b, #revTop .who span { white-space: normal; line-height: 1.15; } #revSay { min-height: 110px; } #revHead { font-size: 20px; line-height: 24px; } #revBtn .btn { font-size: 16px; padding: 4px; } #revNav { gap: 6px; } #revNav .rnd { width: 46px; height: 46px; }
+    @media (max-height: 380px) { #revTop { gap: 3px; } #revTop .who b { font-size: 17px; } #revTop .who span { font-size: 15px; } } /* маленький телефон: имя и итог — в две-три строки над карточкой */
     .bar { width: calc(150px + var(--edge)); margin: 0; }
     .bar .who { flex: none; width: 100%; max-width: none; } .bar .who b, .bar .who span { white-space: normal; } .won { flex-wrap: wrap; }
     #top .who::before { left: -52px; width: 270px; }
