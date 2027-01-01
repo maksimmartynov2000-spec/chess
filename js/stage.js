@@ -58,6 +58,14 @@ function skin(p, fresh) {
   const m = jointed(K, p.side), u = m.userData.u; r.v.forEach((x, i) => { u.uAng.value[i] = x; }); if (fresh) return m;
   const base = K.mat[p.side].userData.u; for (const n in base) if (/^[ct][A-Z]/.test(n)) u[n] = base[n]; return (set[k] = m);
 }
+// Запас отдельных материалов. Выбрасывать их нельзя: вместе с последним прозрачным three.js удаляет его шейдер, и следующая просвечивающая статуя собирает его заново — при наклонённом виде это каждый выбор хода.
+// Поэтому снятый материал ждёт здесь следующего раза. what — зачем брали: veil — растворить, own — подсветить, hail — салют
+function lend(p, what) {
+  const K = p.K, n = what !== 'hail' && p.rest ? p.rest.n : 0, key = what + p.side + n, l = (K.spare || (K.spare = {}))[key] || (K.spare[key] = []); let m = l.pop();
+  if (!m) { m = what === 'hail' ? seeing(K, p.side) : skin(p, true); m.userData.home = l; if (what === 'veil') m.transparent = true; }
+  const u = m.userData.u; u.uGlow.value = 0; if (u.uEyes) u.uEyes.value = 0; if (u.uAng) u.uAng.value.forEach((_, i, a) => { a[i] = n ? p.rest.v[i] || 0 : 0; }); m.opacity = 1; return m;
+}
+const back = (m) => { m.userData.home.push(m); };
 function make(K, side) {
   const a = K.body, g = new T.BufferGeometry(); for (const k in a.attributes) g.setAttribute(k, a.attributes[k]);
   g.setAttribute('position', a.attributes.position.clone()); g.setIndex(a.index); g.setDrawRange(0, K.cast[0]);
@@ -306,7 +314,7 @@ export class Stage {
     return p;
   }
 
-  drop(p) { this.all.delete(p); this.limbs.delete(p); this.heft.drop(p); this.scene.remove(p.g, p.badge); if (p.own) p.own.dispose(); if (this.pieces.get(p.sq) === p) this.pieces.delete(p.sq); this.shadows = true; }
+  drop(p) { this.all.delete(p); this.limbs.delete(p); this.heft.drop(p); this.scene.remove(p.g, p.badge); for (const k of ['own', 'veil', 'hail']) if (p[k]) { back(p[k]); p[k] = null; } if (this.pieces.get(p.sq) === p) this.pieces.delete(p.sq); this.shadows = true; }
 
   // Расставить как в позиции. quick — без движения, иначе лишние уходят в пол, недостающие встают, остальные скользят.
   // raise — как встают недостающие (обычно просто поднимаются из пола)
@@ -375,7 +383,7 @@ export class Stage {
     const kept = new Set(this.pieces.values());
     for (const p of [...this.all]) {
       if (!kept.has(p)) { this.drop(p); continue; }
-      p.g.position.copy(at(p.sq)); p.turn = 0; p.g.rotation.set(0, p.face, 0); this.sleep(p); if (p.own) { p.mesh.material = skin(p); p.own.dispose(); p.own = null; }
+      p.g.position.copy(at(p.sq)); p.turn = 0; p.g.rotation.set(0, p.face, 0); this.sleep(p); if (p.own) { p.mesh.material = skin(p); back(p.own); p.own = null; }
     }
   }
   // ---------- показ хода ----------
@@ -399,7 +407,7 @@ export class Stage {
   skip() { this.hurry = true; this.sound('cut'); if (this.film) this.film.stop(true); this.wake(); } // коснулись во время показа — сразу к концу
   dim(p, k) { // прозрачная статуя: свой материал только на время показа
     if (k >= 1) return this.unveil(p);
-    if (!p.veil) { p.veil = skin(p, true); p.veil.transparent = true; p.mesh.material = p.veil; }
+    if (!p.veil) { p.veil = lend(p, 'veil'); p.mesh.material = p.veil; }
     p.seen = k; p.veil.opacity = k; p.mesh.visible = k > .01; p.mesh.castShadow = k > .45;
   }
   // Пока выбираем ход: кто встал перед выбранной фигурой или перед клеткой её хода — слегка просвечивает
@@ -420,7 +428,7 @@ export class Stage {
     for (const q of list) this.tween(.18 / this.rate, (t) => { if (this.brushed.has(q)) this.dim(q, 1 - t); });
     if (!this.film) for (const q of was || []) if (!this.brushed.has(q)) this.tween(.2 / this.rate, (t) => this.dim(q, t));
   }
-  unveil(p) { p.seen = 1; p.mesh.visible = p.mesh.castShadow = true; if (!p.veil) return; p.mesh.material = p.own || skin(p); p.veil.dispose(); p.veil = null; }
+  unveil(p) { p.seen = 1; p.mesh.visible = p.mesh.castShadow = true; if (!p.veil) return; p.mesh.material = p.own || skin(p); back(p.veil); p.veil = null; }
 
   remove(sq) { const p = this.pieces.get(sq); if (p) { this.drop(p); this.wake(); } }
   get moving() { return !!this.film || !!this.held || this.debris.size > 0 || [...this.anims].some((a) => a.cam !== true); }
@@ -1062,12 +1070,12 @@ export class Stage {
     p.g.position.y = y;
     this.shatter(p, new V3(0, .001, 0), g.clone().setY(.35), .8);
     const n = this.makePiece(p.side + k, sq); this.pieces.set(sq, n); n.g.position.y = -(n.K.height + .05);
-    const own = n.K.make(n.side); n.mesh.material = own; n.own = own; own.userData.u.uGlow.value = 1; const shot = big && film.goal;
+    const own = lend(n, 'own'); n.mesh.material = own; n.own = own; own.userData.u.uGlow.value = 1; const shot = big && film.goal;
     if (shot) { film.p = film.v = n; film.after = () => this.settle(n); film.move(...up(n.K), 1.3); }
     this.emit('rise', n, (shot ? 1.15 / R : .95) / this.rate);
     await this.tween((shot ? 1.15 / R : .95) / this.rate, (t) => { n.g.position.y = -(n.K.height + .05) * (1 - easeOut(clamp((t - .1) / .9, 0, 1))); own.userData.u.uGlow.value = 1 - .5 * ease(t); });
     this.puff(at(sq), .42, .6, 7); this.shake = Math.max(this.shake, .04); this.emit('land', n); n.glow = .5; if (this.heavy) { this.heft.jolt(g, .6, n); this.heft.breath(g, 1); }
-    this.tween(.6, (t) => { if (n.own !== own) return; n.glow = own.userData.u.uGlow.value = .5 * (1 - ease(t)); if (t === 1) { if (!n.life) n.mesh.material = skin(n); n.own = null; own.dispose(); } });
+    this.tween(.6, (t) => { if (n.own !== own) return; n.glow = own.userData.u.uGlow.value = .5 * (1 - ease(t)); if (t === 1) { if (!n.life) n.mesh.material = skin(n); n.own = null; back(own); } });
     if (shot && film.goal) { const foe = [...this.all].find((q) => q.kind === 'k' && q.side !== n.side); this.rouse(n, foe || n, .5); n.life.at.copy(g).addScaledVector(ahead, 2).setY(n.K.height * .86); await this.wait((mate ? .2 : .85) / R); }
     return film;
   }
@@ -1126,10 +1134,10 @@ export class Stage {
   }
   // Строй: у каждой фигуры на это время свой камень с суставами, fn(p, t, u) меняет его углы, глаза и свет изнутри. Двигает вершины видеокарта, тени остаются прежними: шестнадцать фигур стоят не дороже одной
   ranks(list, sec, fn) {
-    const own = list.filter((p) => p.K.bend && p.K.bend.eyes && !p.veil && !p.own).map((p) => { this.stand(p); p.hail = seeing(p.K, p.side); p.mesh.material = p.hail; return [p, p.hail]; });
+    const own = list.filter((p) => p.K.bend && p.K.bend.eyes && !p.veil && !p.own).map((p) => { this.stand(p); p.hail = lend(p, 'hail'); p.mesh.material = p.hail; return [p, p.hail]; });
     return this.tween(sec, (t) => { for (const [p, m] of own) if (p.hail === m) { const u = m.userData.u, r = p.rest; if (r) r.v.forEach((x, i) => { u.uAng.value[i] = x; }); fn(p, t, u); if (t === 1) this.stand(p); } }, 'soft');
   }
-  stand(p) { if (!p.hail) return; if (p.mesh.material === p.hail) p.mesh.material = p.own || skin(p); p.hail.dispose(); p.hail = null; } // снова обычный камень
+  stand(p) { if (!p.hail) return; if (p.mesh.material === p.hail) p.mesh.material = p.own || skin(p); back(p.hail); p.hail = null; } // снова обычный камень
   blaze(k) { this.blazed = k; if (this.hall && this.hall.blaze) this.hall.blaze(k); } // факелы ярче: 0 — как всегда
   // Салют: камера напротив победителей, низко; оружие поднимается волной от середины строя
   salute(film, side) {
@@ -1207,10 +1215,10 @@ export class Stage {
   flare() { if (this.still || this.eco || this.kino === 'off' || this.effects === 'off') return; this.emit('kindle', { kind: 'k', side: 'w', g: { position: new V3() } }, 1, .6); this.tween(.9, (t) => !(this.film && this.film.greet) && this.hall.blaze(Math.min(1, t / .12) * (1 - ease(clamp((t - .12) / .88, 0, 1)))), true); }
 
   select(sq) {
-    if (this.sel) { const p = this.sel; this.sel = null; if (p.own && !p.busy) { p.mesh.material = skin(p); p.own.dispose(); p.own = null; } }
+    if (this.sel) { const p = this.sel; this.sel = null; if (p.own && !p.busy) { p.mesh.material = skin(p); back(p.own); p.own = null; } }
     const p = sq && this.pieces.get(sq); this.arrive(p);
     if (p && p.veil) { this.clear.delete(p); this.unveil(p); }
-    if (p && !p.own) { p.own = skin(p, true); p.own.userData.u.uGlow.value = .42; p.mesh.material = p.own; this.sel = p; }
+    if (p && !p.own) { p.own = lend(p, 'own'); p.own.userData.u.uGlow.value = .42; p.mesh.material = p.own; this.sel = p; }
     this.wake();
   }
 
