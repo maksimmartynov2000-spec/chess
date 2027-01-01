@@ -1127,13 +1127,16 @@ export class Stage {
       if (p === king) this.blaze(ease(clamp(s / .6, 0, 1))); for (const n in H) if (id[n] !== undefined) u.uAng.value[id[n]] = (r ? r.v[id[n]] * (1 - e) : 0) + H[n] * (n[0] === 'a' ? up : e); u.uEyes.value = ease(clamp(s / .25, 0, 1)); u.uGlow.value = .16 * Math.sin(Math.PI * clamp((s - late) / .9, 0, 1));
     });
   }
-  // Ничья: короли поворачиваются друг к другу и склоняют головы
+  // Ничья: короли поворачиваются друг к другу и склоняют головы. Один общий кадр на секунду, потом доска: они так и стоят под окном
   async bow() {
     const K = ['w', 'b'].map((s) => [...this.pieces.values()].find((p) => p.kind === 'k' && p.side === s)); if (!this.pomp || !K[0] || !K[1] || !K[0].K.bend || !K[0].K.bend.eyes) return this.wait(this.still ? .4 : .9);
+    const close = (p) => p.g.position.x * Math.sin(this.az) + p.g.position.z * Math.cos(this.az); if (close(K[1]) > close(K[0])) K.reverse(); // первый — кто ближе к зрителю
     const aim = K.map((p, i) => K[1 - i].g.position.clone().sub(p.g.position).setY(0).normalize());
-    K.forEach((p, i) => { const to = this.toward(p, aim[i]); this.rouse(p, K[1 - i], .4, .2, 0, .5); this.pivot(p, to, Math.min(.55, pivotTime(to))); }); await this.wait(.55);
+    let film = this.hurry ? null : this.shoot({ p: K[0], a: K[0].g.position, solo: true }); if (film && !film.pair(K[0], K[1], 1.3)) { film.stop(true); film = null; } const live = !!film; // обоих не показать крупнее, чем на доске, — кланяются на ней
+    K.forEach((p, i) => { const to = this.toward(p, aim[i]); this.rouse(p, K[1 - i], .4, .2, 0, .5); this.pivot(p, to, Math.min(.55, pivotTime(to))); }); await this.wait(live ? .50 : .55);
     const L = K.map((p) => p.life), from = L.map((l) => l && l.at.clone()), to = K.map((p, i) => p.g.position.clone().addScaledVector(aim[i], .7).setY(.3));
-    await this.tween(.42, (t) => K.forEach((p, i) => { if (!p.life || p.life !== L[i]) return; const k = ease(t); L[i].at.lerpVectors(from[i], to[i], k); L[i].look = 1; this.arm(p, null, { pitch: -.24 * k }); })); await this.wait(.23);
+    await this.tween(.42, (t) => K.forEach((p, i) => { if (!p.life || p.life !== L[i]) return; const k = ease(t); L[i].at.lerpVectors(from[i], to[i], k); L[i].look = 1; this.arm(p, null, { pitch: (live ? -.32 : -.24) * k }); })); await this.wait(live ? .30 : .23);
+    if (film && this.film === film) { film.stop(); await this.wait(film.blink + .02); this.shown = performance.now(); }
   }
   // Дорога короны: к зрителю, на кайму доски, между постаментами. Поражение — катиться некуда: упадёт рядом, как любой кусок
   road(p, { how }) { return how === 'full' || how === 'brief' ? (from) => this.trail(from, p) : null; }

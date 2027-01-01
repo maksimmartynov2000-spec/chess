@@ -200,10 +200,30 @@ export class Film {
     const only = new Set([...this.stage.all].filter((q) => !list.includes(q) && (q.g.position.x - mid.x) * s + (q.g.position.z - mid.z) * c > -1)); this.back(); this.solo = this.cut = true; this.quiet = false; this.near = this.close = 0;
     this.look = { ...L, t: 0, only, gone: new Set(), wake: true }; this.veil(9);
   }
+  // Двое в одном кадре во весь рост, как бы далеко ни стояли: рядом — сбоку, через всю доску — из-за плеча, узким углом, чтобы дальний не терялся. Берём ракурс, где меньший из двоих крупнее всего. Кто их закрывает, на это время исчезает.
+  // a — кто ближе к зрителю: через его плечо и смотрим. false — показывать нечего: вышли бы не крупнее, чем на доске
+  pair(a, b, sec) {
+    if (!this.goal) return false; const mid = a.g.position.clone().add(b.g.position).multiplyScalar(.5), fov = 22, X = this.asp * .88; let best = null;
+    const line = Math.atan2(a.g.position.x - b.g.position.x, a.g.position.z - b.g.position.z), list = [a, b].map((p) => ({ p, r: p.K.radius * .8, h: p.K.height }));
+    for (const off of [.16, .22, .3, .4, .55, .75, 1, 1.25, 1.5]) for (const side of [1, -1]) for (const pol of [1.46, 1.38, 1.3]) {
+      const o = { az: line + off * side, turn: 0, pol, fov, size: 1.2, tgt: mid.clone().setY(.9), sec }; let box = null;
+      for (let n = 0; n < 7; n++) { // подвинуть и отойти, пока оба не встанут в кадр
+        const { see, move } = this.sight(o, .5); box = list.map(({ p, r, h }) => { const g = p.g.position, lo = see(PA.copy(g).setY(0)), hi = see(PA.copy(g).setY(h)); return [Math.min(lo[0], hi[0]) - r * lo[2], lo[1] - r * lo[2] * Math.cos(pol), Math.max(lo[0], hi[0]) + r * lo[2], hi[1], lo[2]]; });
+        const l = Math.min(box[0][0], box[1][0]), d = Math.min(box[0][1], box[1][1]), q = Math.max(box[0][2], box[1][2]), u = Math.max(box[0][3], box[1][3]), z = (box[0][4] + box[1][4]) / 2; if (n < 6) { move((l + q) / 2 / z, (d + u) / 2 / z); o.size *= clamp(Math.max((q - l) / 2 / X, (u - d) / 2 / .82), .5, 2); }
+      }
+      if (box.some((v) => !(v[4] > 0))) continue; const C = this.sight(o, .5).eye, off_ = new Set([...this.stage.all].filter((q) => q !== a && q !== b && this.screens(q, C, o, list, box))), small = Math.min(box[0][3] - box[0][1], box[1][3] - box[1][1]), cost = -small + .012 * off_.size + (box[0][2] > box[1][0] && box[1][2] > box[0][0] ? .25 : 0); if (!best || cost < best.cost) best = { cost, o, only: off_, small };
+    }
+    if (!best || best.small < .3) return false; this.back(); this.solo = this.cut = true; this.quiet = false; this.near = this.close = 0; this.look = { ...best.o, t: 0, only: best.only, gone: new Set(), wake: true }; if (this.k === 1) this.veil(9); return best;
+  }
+  // Закрывает ли q на экране кого-то из list (box — где они на экране) или стоит в кадре ближе их обоих
+  screens(q, C, o, list, box) {
+    const { see } = this.sight(o, .5), g = q.g.position, r = q.K.radius, lo = see(PA.copy(g).setY(0)), hi = see(PA.copy(g).setY(q.K.height)), from = (v) => Math.hypot(C.x - v.x, C.z - v.z), d = from(g), D = list.map(({ p }) => from(p.g.position)); if (d < 2 || (d < Math.min(...D) + .5 && Math.abs(lo[0]) - r * lo[2] < this.asp && hi[1] > -1)) return true;
+    return list.some((_, i) => D[i] > d && lo[0] + r * lo[2] > box[i][0] && lo[0] - r * lo[2] < box[i][2] && hi[1] > box[i][1] + .12 * (box[i][3] - box[i][1]) && lo[1] - r * lo[2] < box[i][3]);
+  }
   // Где точка окажется на экране в доле w кадра: вправо и вверх от середины, единица — полвысоты экрана, и сколько таких единиц в клетке. move — сдвинуть взгляд на столько же
   sight({ az, turn, pol, fov, size, tgt }, w) {
     const a = az + turn * w, tan = Math.tan(fov * Math.PI / 360), f = ray(pol, a, new V3()), r = new V3(Math.cos(a), 0, -Math.sin(a)), u = new V3().crossVectors(r, f), eye = tgt.clone().addScaledVector(f, -size * lerp(1.06, .94, w) / tan), q = new V3();
-    return { see: (p) => { q.copy(p).sub(eye); const z = q.dot(f) * tan; return [q.dot(r) / z, q.dot(u) / z, 1 / z]; }, move: (x, y) => { tgt.addScaledVector(r, x).y += y; } };
+    return { eye, see: (p) => { q.copy(p).sub(eye); const z = q.dot(f) * tan; return [q.dot(r) / z, q.dot(u) / z, 1 / z]; }, move: (x, y) => { tgt.addScaledVector(r, x).y += y; } };
   }
   // Меч целиком в кадре: сдвинуть взгляд вбок и вверх, а если король у самой камеры — отойти
   whole(o, sword) {
