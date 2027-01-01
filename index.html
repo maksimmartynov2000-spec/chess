@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2027-01-01·064bb0dc">
+<meta name="app-build" content="2027-01-01·949f745b">
 <meta name="app-version" content="30">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
@@ -160,8 +160,9 @@
   @media (min-aspect-ratio: 4/3) { #dlgEnd { width: clamp(250px, 32vw, 360px); margin: auto calc(10px + env(safe-area-inset-right)) auto auto; } #dlgEnd::backdrop { background: linear-gradient(90deg, transparent 50%, rgba(3, 6, 16, .5)); } }
   @media (max-height: 700px) { #dlgEnd { padding: 10px 14px; } #dlgEnd h2 { font-size: 22px; margin-bottom: 4px; } #dlgEnd p { font-size: 17px; line-height: 1.3; margin-bottom: 4px; } #dlgEnd .btn { min-height: 44px; margin-top: 7px; padding: 6px 10px; font-size: 18px; } }
   @media (max-height: 380px) { #dlgEnd { padding: 6px 14px 7px; } #dlgEnd h2 { margin-bottom: 2px; } #dlgEnd .btn { margin-top: 5px; } } /* маленький телефон лёжа: окно без прокрутки и с третьей кнопкой */
-  @media (max-height: 340px) and (min-aspect-ratio: 4/3) { #dlgEnd[open] { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; } #dlgEnd > :not(.sec) { grid-column: 1 / -1; } #dlgEnd p { font-size: 16px; } #dlgEnd .sec { padding: 4px; font-size: 16px; line-height: 1.1; } } /* самый маленький: две нижние кнопки рядом */
-  #endRate:empty { display: none; } #endRate { color: var(--muted); } #endRate b { color: var(--gold2); font-size: 22px; }
+  @media (max-height: 340px) and (min-aspect-ratio: 4/3) { #dlgEnd[open] { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; } #dlgEnd > * { grid-column: 1 / -1; } #dlgEnd > #other, #dlgEnd > [data-close], #dlgEnd > #toReview, #dlgEnd > #again:has(+ #toReview) { grid-column: auto; } #dlgEnd > #again:has(+ #toReview) { padding: 4px; font-size: 16px; line-height: 1.1; } #dlgEnd p { margin-bottom: 2px; font-size: 16px; } #dlgEnd .sec { padding: 4px; font-size: 16px; line-height: 1.1; } } /* самый маленький: кнопки по две в ряд; toReview — «Разобрать партию» */
+  #endRate:empty, #endFirst:empty { display: none; } #dlgEnd #endFirst { color: var(--gold2); font-size: 18px; letter-spacing: -.01em; } #endRate { color: var(--muted); } #endRate b { color: var(--gold2); font-size: 22px; }
+  @media (max-height: 480px) { #dlgEnd #endFirst { font-size: 16px; letter-spacing: -.03em; } #endFirst:not(:empty) ~ #endText #endWhy { display: none; } } /* телефон лёжа: строка о первой победе — вместо «король под ударом» */
   .chip { flex: none; min-height: 44px; padding: 6px 16px; border-radius: 22px; border: 1px solid var(--gold); background: none; color: var(--gold2); font-size: 17px; } .chip[aria-pressed="true"] { background: var(--ribbon); }
   @media (max-height: 700px) and (max-aspect-ratio: 4/3) { #dlgNew .head { margin-bottom: 6px; } #dlgNew #mode { margin-bottom: 6px; } #foes { padding-bottom: 4px; } #foeCard { min-height: 140px; padding: 8px 14px; gap: 2px 14px; } #foeCard p { margin-top: 2px; font-size: 16px; line-height: 1.3; } #side { margin-top: 8px; } #rateBox { margin-top: 2px; } #dlgNew:has(#oldNote:not(:empty)) #fitBox p { display: none; } } /* Safari стоя: цвет и сила видны без прокрутки */
   @media (max-height: 480px) and (min-width: 620px) and (max-width: 720px) { #foeCard p { display: none; } #dlgNew .head h2 { font-size: 22px; } }
@@ -348,7 +349,8 @@
 
 <dialog id="dlgEnd" aria-labelledby="hEnd">
   <h2 id="hEnd" tabindex="-1" autofocus></h2>
-  <p id="endText"></p>
+  <p id="endFirst"></p>
+  <p id="endText"><span id="endWhy"></span><span id="endSay"></span></p>
   <p id="endRate"></p>
   <button type="button" class="btn" id="again">Сыграть ещё</button>
   <button type="button" class="btn sec" id="other">Выбрать соперника</button>
