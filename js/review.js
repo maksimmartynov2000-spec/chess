@@ -11,12 +11,15 @@ const RULES = 2, SIGNS = 1, KEEP = 30, MOST = 3; // RULES и SIGNS — вид з
 const $ = (s) => document.querySelector(s), X = (sq) => sq.charCodeAt(0) - 100.5, Z = (sq) => 4.5 - sq[1], foe = (c) => (c === 'w' ? 'b' : 'w');
 const mapOf = (c) => { const m = {}; for (const r of c.board()) for (const p of r) if (p) m[p.square] = p.color + p.type; return m; };
 const go = (c, u) => { try { return c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); } catch (e) { return null; } };
+// Приложение свернули — расчёт ждёт, пока его не откроют снова: начатый вопрос кончится за секунду-две, нового не будет, и телефон в кармане не греется. over — просмотр за это время закрыли
+const shown = () => new Promise((r) => { const f = () => { if (document.hidden) return; document.removeEventListener('visibilitychange', f); r(); }; document.addEventListener('visibilitychange', f); f(); });
+const calmly = (e, over) => { const start = e.start.bind(e); e.start = async () => { if (document.hidden) { await shown(); if (over()) throw new Error('закрыли'); } return start(); }; return e; };
 const draw_ = (d) => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`, TICK = draw_('M5 13l5 5L19.500 7'), ARROW = draw_('M4 12H19M13 5.500L19.500 12L13 18.500');
-const CODE = { brill: 'b', strong: 's', best: 't', slip: 'i', error: 'e', blunder: 'x' }, pack = (l) => l.map((id) => CODE[id] || '-').join(''), unpack = (t) => [...t].map((c) => Object.keys(CODE).find((k) => CODE[k] === c) || ''); // знаки всех ходов — одной строкой
+const CODE = { brill: 'b', strong: 's', best: 't', slip: 'i', error: 'e', blunder: 'x' }, pack = (l, n) => Array.from({ length: n }, (_, i) => (l[i] === undefined ? '.' : CODE[l[i]] || '-')).join(''), unpack = (t) => [...t].map((c) => (c === '.' ? undefined : Object.keys(CODE).find((k) => CODE[k] === c) || '')); // знаки всех ходов — одной строкой; точка — ещё не посчитан
 const kingOf = (c, side) => c.board().flat().find((p) => p && p.type === 'k' && p.color === side).square;
 
 export class Review {
-  // app: { stage, sound, engine: () => новый движок, notes: { get, set }, san, still, drawn, shut, more } — drawn(доска) → чем кончилась вничью, { key, why }, или null; shut зовём, когда закрыли; more(o) → { text, go } — вторая кнопка: сыграть ещё или вернуться к партии; seen(номер партии) → какие знаки человек уже видел за игрой
+  // app: { stage, sound, engine: () => новый движок, notes: { get, set }, san, still, drawn, shut, more } — drawn(доска) → чем кончилась вничью, { key, why }, или null; shut зовём, когда закрыли; more(o) → { text, go } — вторая кнопка: сыграть ещё или вернуться к партии; seen(номер партии) → какие знаки человек уже видел за игрой; signed(полуход, знак) — знак посчитан, −1 — расчёт кончился
   constructor(app) { // going — статуя идёт или вот-вот пойдёт
     this.a = app; this.s = app.stage; this.on = false; this.run = 0;
     this.arrows = new T.Group(); this.arrows.visible = false; this.s.scene.add(this.arrows);
@@ -40,27 +43,29 @@ export class Review {
   }
   // Закрыли посреди расчёта — движок тут же остановлен, откроют снова — посмотрим партию заново: новая игра и ход соперника ничего не ждут
   close() {
-    if (!this.on) return; this.on = false; this.run++; clearTimeout(this.tm); clearTimeout(this.tk); if (this.stop) this.stop.abort(); if (this.eng) this.eng.stop(); this.stop = this.eng = null;
+    if (!this.on) return; this.keep(); this.on = false; this.run++; clearTimeout(this.tm); clearTimeout(this.tk); if (this.stop) this.stop.abort(); if (this.eng) this.eng.stop(); this.stop = this.eng = null;
     this.calm(); this.s.kino = this.kino; this.far = null; this.arrow(); document.body.classList.remove('rev'); this.a.shut();
   }
 
   // ---------- расчёт ----------
   async study() {
-    const o = this.o, mine = this.a.notes.get().filter((x) => x.i === o.id), kept = mine.find((x) => x.v === RULES), old = mine.find((x) => x !== kept); if (kept) { this.done(kept.r); if (kept.w === SIGNS && kept.m) { this.signs = unpack(kept.m); this.draw(); } else this.tell(kept.r); return; } // old — запись прежнего расчёта: считаем заново, а не вышло — покажем её
-    const stop = this.stop = new AbortController(), e = this.eng = this.a.engine();
+    const o = this.o, mine = this.a.notes.get().filter((x) => x.i === o.id), kept = mine.find((x) => x.v === RULES), old = mine.find((x) => x !== kept); if (kept) { this.done(kept.r); if (kept.w === SIGNS && kept.m) { this.signs = unpack(kept.m); this.draw(); } if (!this.told) this.tell(kept.r); return; } // old — запись прежнего расчёта: считаем заново, а не вышло — покажем её
+    const stop = this.stop = new AbortController(), e = this.eng = calmly(this.a.engine(), () => this.stop !== stop);
     try {
       const r = await review(e, { moves: o.moves, me: o.me, mode: o.mode, won: o.won }, { signal: stop.signal, onProgress: (k) => { if (this.stop === stop) { this.pct = k; this.bar(); } }, onFirst: (m) => { if (this.stop === stop) this.found([m]); } });
       if (this.stop !== stop) return; e.stop(); this.stop = this.eng = null;
       this.a.notes.set([...this.a.notes.get().filter((x) => x.i !== o.id), { v: RULES, i: o.id, r }].slice(-KEEP)); this.done(r); this.tell(r);
     } catch (err) { if (this.stop !== stop) return; e.stop(); this.stop = this.eng = null; if (old) { this.done(old.r); return; } this.fail = true; this.draw(); } // движок отказал: листать ходы это не мешает
   }
-  // Знаки — после слабых ходов и с оглядкой на них, у обеих сторон, по порядку партии. Появляются по мере расчёта; не вышло — партию смотрят без них
+  // Знаки — после слабых ходов и с оглядкой на них, у обеих сторон: сперва у самих слабых ходов, их показываем первыми, потом по порядку партии. Появляются по мере расчёта; закрыли раньше — в другой раз продолжим; не вышло — партию смотрят без них
+  get told() { return this.signs.length >= this.n && !this.signs.includes(undefined); }
+  keep() { if (this.res && this.signs.length) this.a.notes.set(this.a.notes.get().map((x) => (x.i === this.o.id && x.v === RULES ? { ...x, w: SIGNS, m: pack(this.signs, this.n) } : x))); }
   async tell(r) {
-    const o = this.o, stop = this.stop = new AbortController(), e = this.eng = new Eye();
+    const o = this.o, stop = this.stop = new AbortController(), e = this.eng = calmly(new Eye(), () => this.stop !== stop);
     try {
-      const l = await marks(e, { moves: o.moves, known: r.mistakes, seen: this.a.seen(o.id) }, { signal: stop.signal, onMark: (i, id) => { if (this.stop === stop) { this.signs[i] = id; if (id && i === this.at - 1) this.draw(); } } });
-      if (this.stop === stop) this.a.notes.set(this.a.notes.get().map((x) => (x.i === o.id && x.v === RULES ? { ...x, w: SIGNS, m: pack(l) } : x)));
-    } catch (err) { /* закрыли или движок отказал */ } e.stop(); if (this.stop === stop) this.stop = this.eng = null;
+      let k = 0; const l = await marks(e, { moves: o.moves, known: r.mistakes, seen: this.a.seen(o.id), done: [...this.signs] }, { signal: stop.signal, onMark: (i, id) => { if (this.stop !== stop) return; this.signs[i] = id; if (id) { const x = this.focus; this.a.signed(i, id); if (i === (x ? x.ply : this.at - 1)) this.draw(); } if (++k % 20 === 0) this.keep(); } });
+      if (this.stop === stop) { this.signs = l; this.keep(); }
+    } catch (err) { /* закрыли или движок отказал */ } e.stop(); if (this.stop === stop) { this.stop = this.eng = null; this.a.signed(-1); }
   }
   found(l) { // слабые ходы — по порядку партии; первый показываем сразу, если человек ещё не листает сам. Ход, который почти не уступал лучшему, слабым не зовём; drop — шансы упали мало (стояли уже плохо), но отдана фигура: такие — на свободные места
     this.items = l.filter((m) => m && (m.drop || !(m.loss < LIMIT))).sort((a, b) => !!a.drop - !!b.drop || b.loss - a.loss).slice(0, MOST).sort((a, b) => a.ply - b.ply).map((m) => ({ ...m, steps: this.steps(m) })).filter((x) => x.steps.length); if (this.focus) { this.focus = this.items.find((x) => x.ply === this.focus.ply) || null; if (this.focus) this.k = Math.min(this.k, this.focus.steps.length - 1); else { this.k = 0; this.stand(this.at); } } // перепроверка могла ход и отменить: тогда показ прерываем

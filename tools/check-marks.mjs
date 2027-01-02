@@ -48,6 +48,11 @@ async function queue() {
   w.depth = 14; s.look([]); await rest(); const held = s.mark(['a2a3']).catch((x) => x.name); await rest(); e.stop(); const k = log.length; ok(await held === 'AbortError' && await rest() === undefined && log.length === k, 'движок остановили посреди счёта — ждать некого, и снова он не включился');
   s.look(['e2e4']); await rest(); ok(log.slice(k).includes('uci') && log.slice(k).some((x) => x.startsWith('go')), 'и после этого работает заново'); s.off(); await rest(); e.stop();
   const g = new AbortController(), m = marks(new Eye(() => w), { moves: ['e2e4', 'e7e5'] }, { signal: g.signal }).catch((x) => x.name); await rest(); g.abort(); ok(await m === 'AbortError', 'просмотр закрыли посреди расчёта — AbortError'); ok((await marks(null, { moves: [] })).length === 0, 'пустая партия — пусто');
+  // порядок и продолжение: движок отвечает сразу, все ходы у него почти равны
+  const asked = [], y = { onmessage: null, terminate: () => {}, postMessage: (s) => { const say = (l) => setTimeout(() => y.onmessage && y.onmessage(l)); if (s === 'uci') say('uciok'); if (s === 'isready') say('readyok'); if (s.startsWith('position fen ')) { y.fen = s.slice(13); asked.push(y.fen); } if (s.startsWith('go ')) { new Chess(y.fen).moves({ verbose: true }).slice(0, 3).forEach((m, i) => say(`info depth 12 multipv ${i + 1} score cp ${10 - i} nodes 10 pv ${uci(m)}`)); say('bestmove e2e4'); } } };
+  const l = line('e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6'), run = async (o) => { const order = [], part = []; asked.length = 0; const got = await marks(new Eye(() => y), { moves: l, ...o }, { onMark: (i) => order.push(i), onProgress: (v) => part.push(v) }); return { got, order: order.join(' '), part }; }, known = [{ ply: 5, loss: 40, after: 20 }, { ply: 2, loss: 13, after: 40 }];
+  let t = await run({ known }); ok(t.order === '2 5 0 1 3 4 6 7' && t.got.join() === ',,error,,,blunder,,', 'слабые ходы — первыми, остальные по порядку'); ok(new Set(asked).size === asked.length && asked.length === 9, 'каждую позицию смотрим один раз'); ok(t.part.every((v, i) => v > (t.part[i - 1] || 0)) && t.part.length === 8 && t.part[7] === 1, 'ход дела только растёт и доходит до конца');
+  t = await run({ known, done: ['', 'best', undefined, '', undefined, 'blunder'] }); ok(t.order === '2 4 6 7' && t.got.join() === ',best,error,,,blunder,,' && Math.abs(t.part[0] - 5 / 8) < 1e-9 && t.part[3] === 1, 'продолжили: готовые отданы как есть, считаем только остальные'); t = await run({ done: t.got }); ok(!t.order && !asked.length && t.got.length === 8, 'всё готово — движок не нужен');
 }
 await queue();
 
@@ -72,7 +77,9 @@ async function fixed() {
   const a = await slow(150), b = await slow(600); let far = [], late = 0, n = 0;
   for (const [h, want] of FIXED) { const l = h.split(' '); b.fresh(); const got = await marks(b, { moves: l }); for (const i in want) { const c = before(l, +i), m = c.move({ from: l[i].slice(0, 2), to: l[i].slice(2, 4), promotion: l[i][4] }); ok(got[i] === want[i], `${Math.floor(i / 2) + 1}${i % 2 ? '…' : '.'} ${m.san} — ${sg(want[i])}${got[i] === want[i] ? '' : `, а вышло ${sg(got[i])}, ${m.before}`}`);
     if (want[i] && Math.abs(step(want[i])) < 3) continue; n++; a.fresh(); const w = new Watch(a); w.look(l.slice(0, +i)); if (w.run) await w.run.job; const id = await w.mark(l.slice(0, +i + 1)); if (id === null) late++; else if (Math.abs(step(id) - step(got[i])) > 1) far.push(`${m.san} ${sg(id)} → ${sg(got[i])}`); } }
-  ok(!far.length && !late, `за игрой на медленном телефоне — тот же знак или соседний: ${n}${late ? `, не успели ${late}` : ''}${far.length ? ', разошлись ' + far.join(', ') : ''}`); a.stop(); b.stop();
+  ok(!far.length && !late, `за игрой на медленном телефоне — тот же знак или соседний: ${n}${late ? `, не успели ${late}` : ''}${far.length ? ', разошлись ' + far.join(', ') : ''}`);
+  const h = FIXED[5][0].split(' '), stop = new AbortController(), done = []; b.fresh(); const whole = await marks(b, { moves: h }); b.fresh(); await marks(b, { moves: h }, { signal: stop.signal, onMark: (i, id) => { done[i] = id; if (i === 5) stop.abort(); } }).catch(() => {}); b.fresh(); const rest = await marks(b, { moves: h, done });
+  ok(done.length === 6 && rest.length === h.length && rest.every((id, i) => Math.abs(step(id) - step(whole[i])) < 2), `прервали на середине и продолжили — те же знаки или соседние: разных ${rest.filter((id, i) => id !== whole[i]).length} из ${h.length}`); a.stop(); b.stop();
 }
 if (process.argv[2] !== 'total' && !process.env.PART) await fixed();
 

@@ -546,8 +546,8 @@ function drawSet() {
 drawSet();
 const KINO = $('#kinoHint').textContent; // что значит «Главное» — написано в index.html
 function kinoHint() { $('#kinoHint').textContent = calm ? 'На устройстве включено «Уменьшение движения» — кино не показывается.' : set.effects === 'off' ? 'Без разрушения кино не показывается.' : KINO; }
-const MARKS_HINT = { off: 'Знаки на доске не показываются. В «Посмотреть партию» они есть всегда.', mine: 'Значок у вашей фигуры после хода: зевок, ошибка, сильный ход. Что они значат, видно в «Посмотреть партию».', all: 'Видно и зевки соперника, а это подсказка. Партия в вашу силу не идёт.' };
-const marksHint = () => { $('#marksHint').textContent = MARKS_HINT[set.marks] || MARKS_HINT.off; }; marksHint();
+const MARKS_HINT = { off: 'Знаки на доске не показываются. В «Посмотреть партию» они есть всегда.', mine: 'Значок у вашей фигуры после хода. У обычного хода значка нет.', all: 'Видно и зевки соперника, а это подсказка. Партия в вашу силу не идёт.' };
+const marksHint = () => { $('#marksHint').textContent = MARKS_HINT[set.marks] || MARKS_HINT.off; $('#marksKey').hidden = set.marks === 'off'; }; $('#marksKey').innerHTML = Object.keys(MARKS).map((k) => `<span>${sign(k)}${MARKS[k].name}</span>`).join(''); marksHint();
 kinoHint();
 function apply() {
   hear(); sound.set(); sound.unlock();
@@ -555,7 +555,7 @@ function apply() {
   if (!stage) return; stage.effects = wreck(); stage.kino = set.kino; stage.tempo = TEMPO[set.tempo] || 1; if (stage.pic !== set.pic) stage.setPic(set.pic); stage.prep.go();
 }
 for (const e of ['pointerup', 'click', 'keydown']) document.addEventListener(e, () => { if (!sound.ctx || sound.ctx.state !== 'running') sound.unlock(); }, true); // любое первое касание, не только доски
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sound.sleep(); else { if (sound.ctx) sound.unlock(); if (stage) { stage.last = 0; stage.wake(); } } });
+document.addEventListener('visibilitychange', () => { signs.nap(); if (document.visibilityState === 'hidden') sound.sleep(); else { if (sound.ctx) sound.unlock(); if (stage) { stage.last = 0; stage.wake(); } } });
 
 // ---------- облако и полки ----------
 let other_ = null, asking = '', passed = '', whichTm = 0, stale = false; // other_ — партия с другого устройства, которая разошлась с этой: выбирает человек; passed — закрыл вопрос, не ответив: до следующего запуска о той же не спрашиваем
@@ -678,7 +678,7 @@ function openGames() {
 async function openReview(o, at, from = '') {
   if (!stage || figs.done || !o) return; back = from; figs.shut = new Promise((r) => { figs.done = r; });
   while (playing) { stage.hurry = true; await new Promise((r) => setTimeout(r, 30)); } await stage.calm(); choose(null);
-  if (!rev) rev = new Review({ stage, sound, engine: () => new Engine(), notes, san: ruSan, still: calm, drawn, shut: shutReview, more, seen: (id) => { const k = shelves.get(shelves.on, 'signs', null); return k && k.id === id && k.l || {}; } });
+  if (!rev) rev = new Review({ stage, sound, engine: () => new Engine(), notes, san: ruSan, still: calm, drawn, shut: shutReview, more, seen: (id) => { const k = shelves.get(shelves.on, 'signs', null); return k && k.id === id && k.l || {}; }, signed: (i, id) => { const b = $(`#moves [data-n="${i + 1}"]`); if (!reviewing() || !$('#dlgMoves').open) return; if (b && !b.querySelector('.sign')) b.insertAdjacentHTML('beforeend', mark_(id)); listInfo(); } });
   const v = stage.view(), top = stage.isTop; stage.hush(true); rev.open(o, at); if (reviewing()) { seen = v; stage.look({ top, az: o.mode === 'friend' || o.me === 'w' ? 0 : Math.PI, zoom: 1, sec: 0 }); layout(); stage.touch(); } // доска целиком и ровно, даже если в партии вид приближен: ошибка бывает и у края
 }
 // Вторая кнопка просмотра, одним касанием: партия на доске не кончена — к ней, кончена — сразу новая, с тем же соперником
@@ -692,10 +692,11 @@ function shutReview() {
 }
 $('#openGames').onclick = () => { leave(); openGames(); };
 $('#toReview').onclick = () => { $('#dlgEnd').close(); openReview(album().find((x) => x.id === game.id), undefined, 'end'); };
+const mark_ = (id) => sign(id, id && MARKS[id].name.toLowerCase()), listInfo = () => { $('#gameInfo').textContent = `${rev.o.title}, ${rev.o.info.replace(' · ', ', ')}.${rev.res && rev.eng ? ' Знаки ещё считаются.' : ''}`; };
 $('#revList').onclick = () => { // запись партии: коснулись хода — доска на нём
-  const m = rev.mv, bad = new Set(rev.items.map((x) => x.ply)), b = (i) => `<button type="button" data-n="${i + 1}" class="${i + 1 === rev.at ? 'now' : ''}${bad.has(i) ? ' bad' : ''}">${ruSan(m[i])}${sign(rev.signs[i], rev.signs[i] && MARKS[rev.signs[i]].name.toLowerCase())}</button>`; let s = '';
+  const m = rev.mv, bad = new Set(rev.items.map((x) => x.ply)), b = (i) => `<button type="button" data-n="${i + 1}" class="${i + 1 === rev.at ? 'now' : ''}${bad.has(i) ? ' bad' : ''}">${ruSan(m[i])}${mark_(rev.signs[i])}</button>`; let s = '';
   for (let i = 0; i < m.length; i += 2) s += `<span>${i / 2 + 1}. ${b(i)}${m[i + 1] ? b(i + 1) : ''}</span>`;
-  $('#gameInfo').textContent = `${rev.o.title}, ${rev.o.info.replace(' · ', ', ')}.`; $('#moves').innerHTML = s; $('#moves').onclick = (e) => { const q = e.target.closest('[data-n]'); if (q) { $('#dlgMoves').close(); rev.step(+q.dataset.n); } };
+  listInfo(); $('#moves').innerHTML = s; $('#moves').onclick = (e) => { const q = e.target.closest('[data-n]'); if (q) { $('#dlgMoves').close(); rev.step(+q.dataset.n); } };
   open_('#dlgMoves'); const now = $('#moves .now'); if (now) now.scrollIntoView({ block: 'center' });
 };
 

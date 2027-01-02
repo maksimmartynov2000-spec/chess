@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2027-01-02·87558571">
+<meta name="app-build" content="2027-01-02·459580b0">
 <meta name="app-version" content="37">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
@@ -237,6 +237,9 @@
   .apart { margin-top: 18px; padding-top: 6px; border-top: 1px solid var(--line); } /* «Сдаться» — в стороне от остальных: случайно не нажать */
   #moves { font: 20px/1.3 var(--serif); color: var(--muted); } #moves span { display: grid; grid-template-columns: 2.6em 1fr 1fr; padding: 7px 4px; border-bottom: 1px solid rgba(201, 160, 90, .16); }
   @media (max-width: 349px) { #moves span { grid-template-columns: 2em 1fr 1fr; } #moves { font-size: 18px; } #moves .sign { width: 17px; height: 17px; margin-left: 4px; } } /* узкий экран: ход и знак — в одну строку */
+  #marksKey:not([hidden]) { display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, auto); justify-content: start; gap: 9px 26px; margin: 12px 0 0; font-size: 17px; } #marksKey span { display: flex; align-items: center; gap: 9px; } #marksKey .sign { width: 24px; height: 24px; flex: none; }
+  @media (max-width: 375px) { #marksKey:not([hidden]) { gap: 8px 12px; font-size: 16px; } #marksKey span { gap: 6px; } #marksKey .sign { width: 20px; height: 20px; } }
+  @media (max-width: 349px) { #marksKey:not([hidden]) { column-gap: 8px; font-size: 14.5px; letter-spacing: -.01em; } #marksKey .sign { width: 18px; height: 18px; } }
   #moves b { color: var(--text); font-weight: 400; } #moves b.now { color: var(--gold2); }
   .line { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 54px; margin-top: 18px; padding: 0; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; } .line b { font: 600 19px/1.2 var(--serif); } .line b { flex: none; margin-right: auto; } .line span { display: flex; min-width: 0; white-space: pre; color: var(--gold2); font-size: 17px; } .line em { font-style: normal; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .line::after { content: "›"; margin-left: -4px; color: var(--muted); }
   .line + details summary { margin-top: 0; } .bad, .line span.bad { color: var(--danger); } #cloudLine { color: var(--gold2); } #cloudLine.bad { color: var(--danger); }
@@ -372,6 +375,7 @@
   <h3>Оценка ходов</h3>
   <div class="seg" data-set="marks"><button type="button" data-v="off">Нет</button><button type="button" data-v="mine">Мои</button><button type="button" data-v="all">Все</button></div>
   <p class="hint" id="marksHint"></p>
+  <div id="marksKey" hidden></div>
   <h3>Звуки</h3>
   <div class="seg" data-set="sound"><button type="button" data-v="on">Включены</button><button type="button" data-v="off">Выключены</button></div>
   <h3>Музыка</h3>

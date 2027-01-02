@@ -108,21 +108,23 @@ export class Watch {
 }
 
 // ---------- в просмотре ----------
-// Вся партия, обе стороны, по порядку. moves — ходы uci, known — mistakes из review (там посчитано глубже), seen — { полуход: знак, который человек видел в партии }.
-// onMark(полуход, ключ) — по мере расчёта, onProgress(0…1), signal — отмена. → [ключ или '' на каждый полуход]
-export async function marks(eye, { moves, known = [], seen = {} }, { onMark = () => {}, onProgress = () => {}, signal = null } = {}) {
-  const c = new Chess(), n = moves.length, res = [], look = (fen) => ask(eye, fen, { depth: 12, pv: 3, ms: 600 }, signal), halt = () => { if (signal && signal.aborted) throw stopped(); }; let S = null, prev = null;
-  for (let i = 0; i < n; i++) {
-    halt(); const uci = moves[i], end = ended(c, uci), weak = known.find((x) => x.ply === i); let id = '', N = null;
+// Вся партия, обе стороны: сначала ходы из known — их человеку показывают первыми, — потом остальные по порядку. moves — ходы uci, known — mistakes из review (там посчитано глубже), seen — { полуход: знак, который человек видел в партии },
+// done — посчитанное в прошлый раз: done[i] — ключ или '', undefined — ещё нет. Такие ходы не считаем, отдаём как есть. onMark(полуход, ключ) — только новые, по мере расчёта, onProgress(0…1) — вместе с готовыми, signal — отмена. → [ключ или '' на каждый полуход]
+export async function marks(eye, { moves, known = [], seen = {}, done = [] }, { onMark = () => {}, onProgress = () => {}, signal = null } = {}) {
+  const c = play(moves), his = c.history({ verbose: true }), n = moves.length, res = moves.map((u, i) => done[i] ?? undefined), halt = () => { if (signal && signal.aborted) throw stopped(); }, eyed = []; let at = n;
+  const to = (i) => { for (; at > i; at--) c.undo(); for (; at < i; at++) go(c, moves[at]); }, look = async (i) => (eyed[i] = eyed[i] || await ask(eye, i < n ? his[i].before : his[n - 1].after, { depth: 12, pv: 3, ms: 600 }, signal)); // позиция перед ходом i; каждую смотрим один раз, в каком бы порядке ни шли
+  const first = new Set(known.map((x) => x.ply)), all = moves.map((u, i) => i), list = [...all.filter((i) => first.has(i)), ...all.filter((i) => !first.has(i))].filter((i) => res[i] === undefined); let left = list.length;
+  for (const i of list) {
+    halt(); to(i); const uci = moves[i], prev = i ? his[i - 1] : null, end = ended(c, uci), weak = known.find((x) => x.ply === i); let id = '';
     if (c.moves().length > 1) {
-      S = S || await look(c.fen()); halt(); if (!end) { const d = new Chess(c.fen()); go(d, uci); N = await look(d.fen()); halt(); }
+      const S = await look(i); halt(); const N = end ? null : await look(i + 1); halt();
       if (end === 'mate') id = 'best'; else if (S.lines.length) {
         const lines = fix(c, S.lines), own = end ? 0 : third(c, uci) ? 0 : (lines.find((x) => x.uci === uci) || { cp: N.lines[0] ? -N.lines[0].cp : lines[0].cp }).cp, o = { c, uci, lines, own, prev, ply: i, depth: S.depth }, w = weigh(o); id = w.id;
         if (weak) { id = weak.loss >= BLUNDER && weak.after < EASY ? 'blunder' : weak.loss >= SOLID ? 'error' : 'slip'; w.loss = weak.loss; } const sure = id === 'blunder' && proven(w.loss, o.depth), deep = id === 'blunder' || (!weak && (step(id) < 0 || step(id) > 1 || Math.abs(step(seen[i])) > 1));
         if (!end && !sure && deep) { const q = await again(eye, o, id ? { ...w, id } : { id: seen[i] }, id === 'blunder' ? { depth: PROOF.depth, ms: 2500 } : { depth: 16, ms: id === 'slip' ? 600 : 1200 }, signal); halt(); if (id === 'blunder' && !(q && q.id === 'blunder')) id = weak || !q ? 'error' : q.id; else if (q && !weak) id = q.id; else if (!q && id === 'error' && w.loss < SOLID) id = 'slip'; }
       }
     }
-    res.push(id); onMark(i, id); onProgress((i + 1) / n); prev = go(c, uci); S = N;
+    res[i] = id; onMark(i, id); onProgress(1 - --left / n);
   }
   return res;
 }
