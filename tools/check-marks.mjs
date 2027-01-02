@@ -1,7 +1,7 @@
 // Знаки ходов (js/marks.js): верные ли, одинаковые ли в партии и в просмотре, успевают ли.
 // Запуск: node tools/check-marks.mjs — закреплённые случаи, до минуты.
-//         node tools/check-marks.mjs 40 [файл с партиями, по умолчанию .work/bots.jsonl] — ещё и сверка на 40 партиях соперников: каждый «??» и «!!» заново на глубине 20.
-// SLOW=150 — сколько тысяч позиций в секунду у «телефона» в партии (время меряется узлами, поэтому итог не зависит от загрузки машины), FAST=600 — в просмотре, PART=0/2 — половина партий, OUT=файл — куда складывать (по умолчанию .work/marks.jsonl; посчитанное заново не считается), DEEP=20.
+//         node tools/check-marks.mjs 40 [файл с партиями, по умолчанию .work/bots.jsonl] — ещё и сверка на 40 партиях соперников: каждый «??», «?», «!» и «!!» и каждая четвёртая «?!» заново на глубине 20.
+// SLOW=150 — сколько тысяч позиций в секунду у «телефона» в партии (время меряется узлами, поэтому итог не зависит от загрузки машины), FAST=600 — в просмотре, LIVE=4 — каждую четвёртую партию смотреть и «за игрой» (это втрое дольше), PART=0/2 — половина партий, OUT=файл — куда складывать (по умолчанию .work/marks.jsonl; посчитанное заново не считается), DEEP=20.
 import { MARKS, Eye, Watch, marks, weigh, odds } from '../js/marks.js';
 import { review } from '../js/judge.js';
 import { Chess } from '../lib/chess.js';
@@ -24,7 +24,7 @@ const FISCHER = line('Nf3 Nf6 c4 g6 Nc3 Bg7 d4 O-O Bf4 d5 Qb3 dxc4 Qxc4 c6 e4 Nb
 function rules() {
   const START = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3', t = (name, want, fen, u, lines, own, o = {}) => { const r = weigh({ c: new Chess(fen), uci: u, lines: lines.map(([x, cp]) => ({ uci: x, cp })), own, ...o }); ok(r.id === want, `${name} — ${sg(want)}${r.id === want ? '' : `, а вышло ${sg(r.id)}`}`); };
   const two = [['f1b5', 0], ['f1c4', 0]], bad = (name, want, best, own, o) => t(name, want, START, 'a2a3', [['f1b5', best], ['f1c4', best]], own, o);
-  bad('отнял 4 из ста', '', 0, -53); bad('отнял 5', 'slip', 0, -68); bad('отнял 10', 'error', 0, -136); bad('отнял 20', 'blunder', 0, -283); bad('неточность в первых ходах', '', 0, -68, { ply: 4 }); bad('ошибка в первых ходах', 'error', 0, -136, { ply: 4 });
+  bad('отнял 4 из ста', '', 0, -53); bad('отнял 5', 'slip', 0, -68); bad('отнял 10', 'error', 0, -136); bad('отнял 20', 'blunder', 0, -283); bad('отнял 5 в первых ходах', '', 0, -68, { ply: 4 }); bad('отнял 9 в первых ходах', 'slip', 0, -122, { ply: 4 }); bad('ошибка в первых ходах', 'error', 0, -136, { ply: 4 });
   bad('было 95, стало 91', '', 1000, 780); bad('был мат, осталось +8', '', 9950, 800); bad('был мат, осталось +5', 'error', 9950, 500); bad('был мат, стало поровну', 'blunder', 9950, 0); bad('и так проиграно', '', -800, -9900); bad('мат себе на ровном месте', 'blunder', 0, -9980);
   t('единственный ход по правилам', '', 'k7/8/1K6/8/8/8/8/7R b - - 0 1', 'a8b8', [['a8b8', -9980]], -9980);
   t('взял в ответ на той же клетке', '', 'r1bqkb1r/ppp2ppp/2n2n2/3P4/8/5N2/PPPP1PPP/RNBQKB1R b KQkq - 0 5', 'f6d5', [['f6d5', 30], ['d8d5', -300]], 30, { prev: { to: 'd5', captured: 'p' } });
@@ -51,24 +51,48 @@ async function queue() {
 }
 await queue();
 
-// ---------- 3. сверка на партиях ----------
+// ---------- 3. закреплённые партии: знак один и тот же на глубинах 12, 14, 18 и 20 ----------
+// [ходы, { полуход: знак }] — партии наших соперников и две знаменитые
+const FIXED = [
+  ['h2h4 g7g6 e2e4 f8g7 b2b3 g7d4 b1c3 h7h5 g1f3 b7b5 f3d4 c8b7 c3b5 a7a6 b5c3 g8f6 c1a3 f6g8 f2f4 c7c5 a3c5 b7d5', { 5: 'blunder', 9: 'blunder', 21: 'slip' }],
+  ['c2c4 b8c6 e2e3 e7e5 d2d4 f8b4 c1d2 d7d6 d2b4 c6b4 d1a4 b4c6 d4d5', { 8: 'best', 10: 'strong', 12: 'strong' }],
+  ['e2e4 c7c5 g1f3 d7d6 d2d4 b8d7 f1b5 d8a5 b1c3 c5d4 d1d4 e7e5 d4d5 a5c7 f3g5 g8h6 g5e6', { 8: '', 16: 'brill' }],
+  ['e2e4 g8f6 e4e5 f6d5 b1c3 e7e6 h2h3 b8c6 d1e2 d5b4 e2d1 c6d4', { 11: 'strong' }],
+  ['d2d4 g8f6 e2e3 d7d5 c1d2 f6e4 f1b5 b8d7 c2c4 e4d6 b5a4 d6c4 a4b3 b7b5 a2a3 c4b2 d1c1 b2d3', { 17: 'strong' }],
+  ['e2e4 e7e5 g1f3 f7f5 f3e5 d7d6 d1h5 g7g6 f1b5 c7c6 e5g6 g8f6', { 5: 'error', 7: '', 11: 'strong' }],
+  ['h2h3 b8c6 c2c4 e7e6 e2e4 f8e7 a2a3 h7h5 d1f3 e7f6 f3f6', { 8: 'error', 10: 'blunder' }],
+  ['e2e4 e7e5 g1f3 c7c6 b2b4 a7a5 f3e5 d8e7 c1b2 h7h5 d1g4', { 4: 'error', 10: 'blunder' }],
+  ['e2e4 e7e5 d2d4 e5d4 c1d2 g8f6 d2g5 b7b6 d1d2 f8c5 f2f3 f6g4 g5d8 e8d8 d2d3', { 8: 'error', 12: 'best', 14: 'error' }],
+  ['e2e4 e7e5 g1f3 b8c6 f1e2 h7h5 h2h3 a7a6 e2d3 f8d6 b1a3', { 2: '', 10: 'slip' }],
+  [line('e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Qd3 e5 dxe5 Qa5+ Bd2 Qxe5 O-O-O Nxe4 Qd8+').join(' '), { 14: 'best', 16: 'brill' }], // Рети — Тартаковер, 1910
+  [FISCHER.join(' '), { 21: 'brill', 25: 'best', 33: 'brill' }]
+];
+async function fixed() {
+  const a = await slow(150), b = await slow(600); let far = [], late = 0, n = 0;
+  for (const [h, want] of FIXED) { const l = h.split(' '); b.fresh(); const got = await marks(b, { moves: l }); for (const i in want) { const c = before(l, +i), m = c.move({ from: l[i].slice(0, 2), to: l[i].slice(2, 4), promotion: l[i][4] }); ok(got[i] === want[i], `${Math.floor(i / 2) + 1}${i % 2 ? '…' : '.'} ${m.san} — ${sg(want[i])}${got[i] === want[i] ? '' : `, а вышло ${sg(got[i])}, ${m.before}`}`);
+    if (want[i] && Math.abs(step(want[i])) < 3) continue; n++; a.fresh(); const w = new Watch(a); w.look(l.slice(0, +i)); if (w.run) await w.run.job; const id = await w.mark(l.slice(0, +i + 1)); if (id === null) late++; else if (Math.abs(step(id) - step(got[i])) > 1) far.push(`${m.san} ${sg(id)} → ${sg(got[i])}`); } }
+  ok(!far.length && !late, `за игрой на медленном телефоне — тот же знак или соседний: ${n}${late ? `, не успели ${late}` : ''}${far.length ? ', разошлись ' + far.join(', ') : ''}`); a.stop(); b.stop();
+}
+if (process.argv[2] !== 'total') await fixed();
+
+// ---------- 4. сверка на партиях ----------
 // Одна партия: live — знаки за игрой (у каждого хода 3 секунды на размышление), quick — человек ходит не думая, done — в просмотре
-async function whole(h, a, b) {
+async function whole(h, a, b, play) {
   const row = { live: [], quick: [], ms: { live: [], quick: [] } }, side = async (key, think) => { a.fresh(); const w = new Watch(a); for (let i = 0; i < h.length; i++) { w.look(h.slice(0, i)); if (think && w.run) await w.run.job; const t = a.ms(); row[key].push(await w.mark(h.slice(0, i + 1))); row.ms[key].push(a.ms() - t); } };
-  await side('live', true); await side('quick', false); b.fresh(); let t = b.ms(); const r = await review(b, { moves: h, me: 'w', mode: 'friend' }); row.ms.review = b.ms() - t; t = b.ms(); row.weak = r.mistakes.map((x) => [x.ply, Math.round(x.loss), x.drop ? 1 : 0]);
+  if (play) { await side('live', true); await side('quick', false); } b.fresh(); let t = b.ms(); const r = await review(b, { moves: h, me: 'w', mode: 'friend' }); row.ms.review = b.ms() - t; t = b.ms(); row.weak = r.mistakes.map((x) => [x.ply, Math.round(x.loss), x.drop ? 1 : 0]);
   row.done = await marks(b, { moves: h, known: r.mistakes, seen: row.live }); row.ms.done = b.ms() - t; return row;
 }
 // Правда о ходе: чистая память, глубина 20. → { id — знак по этой глубине, loss, gap, after }
-async function truth(e, h, i) {
-  const c = before(h, i), D = Number(process.env.DEEP || 20), pv = 3; e.fresh(); const A = await e.think(c.fen(), { depth: D, pv }), x = A.lines.find((l) => l.uci === h[i]) || (e.fresh(), await e.think(c.fen(), { depth: `${D} searchmoves ${h[i]}`, pv: 1 })).lines[0], p = c.history({ verbose: true }).at(-1) || null, r = weigh({ c, uci: h[i], lines: A.lines, own: x.cp, prev: p, ply: i });
+async function truth(e, h, i, bad) {
+  const c = before(h, i), D = Number(process.env.DEEP || 20), pv = bad ? 1 : 3; e.fresh(); const A = await e.think(c.fen(), { depth: D, pv }), x = A.lines.find((l) => l.uci === h[i]) || (e.fresh(), await e.think(c.fen(), { depth: `${D} searchmoves ${h[i]}`, pv: 1 })).lines[0], p = c.history({ verbose: true }).at(-1) || null, r = weigh({ c, uci: h[i], lines: A.lines, own: x.cp, prev: p, ply: i });
   const d = before(h, i), m = d.move({ from: h[i].slice(0, 2), to: h[i].slice(2, 4), promotion: h[i][4] }); return { id: r.id, loss: +r.loss.toFixed(1), gap: +r.gap.toFixed(1), after: +odds(x.cp).toFixed(1), fen: c.fen(), san: m.san, best: A.lines[0].uci, cp: [A.lines[0].cp, x.cp], depth: A.depth };
 }
 async function long(games, file) {
   const [part, parts] = (process.env.PART || '0/1').split('/').map(Number), out = process.env.OUT || path.join(ROOT, '.work/marks.jsonl'), read = () => (fs.existsSync(out) ? fs.readFileSync(out, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []), all = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((g) => g.n >= 24 && g.n <= 160), k = Math.max(1, all.length / games), list = [...new Set(Array.from({ length: games }, (_, i) => all[Math.floor(i * k)]).filter(Boolean))];
   const old = new Set(read().map((x) => x.h)), a = await slow(Number(process.env.SLOW || 150)), b = await slow(Number(process.env.FAST || 600)), e = new Eye(make); await e.start(); e.fresh = () => e.w.postMessage('ucinewgame');
   for (const [n, g] of list.entries()) {
-    if (n % parts !== part || old.has(g.h)) continue; const h = g.h.split(' '), row = await whole(h, a, b); row.deep = {}; row.w = g.w; row.b = g.b; row.h = g.h;
-    for (let i = 0; i < h.length; i++) { const l = [row.live[i], row.quick[i], row.done[i]], s = l.filter((x) => x !== null).map(step); if (l.some((x) => Math.abs(step(x)) === 3) || Math.max(...s) - Math.min(...s) > 1) row.deep[i] = await truth(e, h, i); }
+    if (n % parts !== part || old.has(g.h)) continue; const h = g.h.split(' '), row = await whole(h, a, b, n % Number(process.env.LIVE || 4) === 0); row.deep = {}; row.w = g.w; row.b = g.b; row.h = g.h;
+    for (let i = 0; i < h.length; i++) { const l = [row.live[i], row.quick[i], row.done[i]].filter((x) => typeof x === 'string'), s = l.map(step); if (l.some((x) => Math.abs(step(x)) > 1 || (x === 'slip' && (i + h.length) % 4 === 0)) || Math.max(...s) - Math.min(...s) > 1) row.deep[i] = await truth(e, h, i, Math.max(...s) < 0); }
     fs.mkdirSync(path.dirname(out), { recursive: true }); fs.appendFileSync(out, JSON.stringify(row) + '\n'); process.stderr.write(`\r${n + 1} из ${list.length}`);
   }
   for (const x of [a, b, e]) x.stop(); console.log(''); total(read());
@@ -78,7 +102,12 @@ function total(R) {
   const ids = Object.keys(MARKS), rate = (s) => Number(s.split(/[@:]/)[1]), group = (r) => (r <= 700 ? 'до 700' : r <= 1300 ? '750–1300' : r <= 1900 ? '1320–1900' : 'от 2000'), T = {}; console.log(`\nПартий ${R.length}, ходов ${R.reduce((s, x) => s + x.done.length, 0)}`);
   for (const x of R) for (const s of ['w', 'b']) { const g = T[group(rate(x[s]))] = T[group(rate(x[s]))] || { n: 0, moves: 0 }; g.n++; x.done.forEach((id, i) => { if ((i % 2 ? 'b' : 'w') !== s) return; g.moves++; if (id) g[id] = (g[id] || 0) + 1; }); }
   console.log('Знаков на партию у одной стороны, в просмотре:'); for (const k of ['до 700', '750–1300', '1320–1900', 'от 2000']) if (T[k]) console.log(`  ${k.padEnd(10)} (${T[k].n}, ходов ${Math.round(T[k].moves / T[k].n)})  ` + ids.map((id) => `${MARKS[id].sign} ${((T[k][id] || 0) / T[k].n).toFixed(2)}`).join('   '));
-  for (const [key, name] of [['live', 'за игрой'], ['quick', 'ходит не думая'], ['done', 'в просмотре']]) for (const id of ['blunder', 'brill']) { let n = 0, bad = []; for (const x of R) x[key].forEach((s, i) => { if (s !== id) return; n++; const d = x.deep[i]; if (id === 'blunder' ? d.loss < 20 : d.id !== 'brill') bad.push([id === 'blunder' ? d.loss : `${sg(d.id)}, отрыв ${d.gap}`, d, i]); }); const gross = bad.filter((y) => id !== 'blunder' || y[0] < 10); console.log(`${MARKS[id].sign} ${name}: ${n}, на глубине не подтвердились ${bad.length}${id === 'blunder' ? `, из них глубже меньше 10 — ${gross.length}` : ''}`); for (const [w, d, i] of bad) console.log(`    ${Math.floor(i / 2) + 1}${i % 2 ? '…' : '.'} ${d.san}  ${d.fen}  глубже: ${w} (лучший ${d.best}, ${d.cp.join(' → ')})`); }
+  // неверный — глубина 20 даёт знак слабее; грубо — ход, который на самом деле отнял вдвое меньше порога («??» — меньше 10, «?» — меньше 5, «?!» — меньше 2,5), или хороший, который не лучший
+  const need = { blunder: 20, error: 10, slip: 5 };
+  for (const [key, name] of [['done', 'в просмотре'], ['live', 'за игрой'], ['quick', 'ходит не думая']]) for (const id of ['blunder', 'error', 'slip', 'strong', 'brill']) {
+    let n = 0; const bad = []; for (const x of R) x[key].forEach((s, i) => { const d = x.deep[i]; if (s !== id || !d) return; n++; if (need[id] ? d.loss < need[id] : step(d.id) < step(id)) bad.push([d, i]); }); const gross = bad.filter(([d]) => (need[id] ? d.loss < need[id] / 2 : d.loss >= 5)).length;
+    console.log(`${MARKS[id].sign} ${name}: проверено ${n}, неверных ${bad.length}, из них грубо ${gross}`); for (const [d, i] of bad) console.log(`    ${Math.floor(i / 2) + 1}${i % 2 ? '…' : '.'} ${d.san}  ${d.fen}  на глубине ${d.depth}: ${sg(d.id)}, потеря ${d.loss}, отрыв ${d.gap} (лучший ${d.best}, ${d.cp.join(' → ')})`);
+  }
   for (const [key, name] of [['live', 'за игрой'], ['quick', 'не думая']]) { const M = {}; let n = 0, far = [], none = 0; for (const x of R) x[key].forEach((s, i) => { n++; if (s === null) { none++; return; } const d = Math.abs(step(s) - step(x.done[i])); M[d] = (M[d] || 0) + 1; if (d > 1) far.push([x, i, s]); }); console.log(`${name} против просмотра: одинаково ${M[0] || 0}, на ступень ${M[1] || 0}, дальше ${far.length}; не успели ${none} из ${n}`); for (const [x, i, s] of far) console.log(`    ${sg(s)} → ${sg(x.done[i])}  ${x.deep[i].san}  ${x.deep[i].fen}  на глубине ${sg(x.deep[i].id)}, потеря ${x.deep[i].loss}, отрыв ${x.deep[i].gap}`); const l = R.flatMap((x) => x.ms[key]); console.log(`    знак готов: обычно ${q(l, .5)} мс, в девяти случаях из десяти — до ${q(l, .9)} мс, дольше всего ${q(l, 1)}`); }
   console.log(`просмотр, на партию: разбор ${(avg(R.map((x) => x.ms.review)) / 1000).toFixed(1)} с, знаки ${(avg(R.map((x) => x.ms.done)) / 1000).toFixed(1)} с, самое долгое ${(q(R.map((x) => x.ms.done), 1) / 1000).toFixed(1)} с — при ${process.env.FAST || 600} тысячах позиций в секунду`);
 }

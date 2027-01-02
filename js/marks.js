@@ -14,9 +14,9 @@ const step = (id) => (id ? MARKS[id].step : 0);
 
 // Пороги — в шансах на победу из ста
 export const SLIP = 5, ERROR = 10, BLUNDER = 20; // столько отнял ход
-export const CLEAR = 35, PROOF = { depth: 18, loss: 24 }; // «??»: столько видно сразу, а меньше — только если на глубине depth осталось не меньше loss. Числа — из сверки с глубиной 20 (docs/marks.md)
+export const CLEAR = 35, PROOF = { depth: 18, loss: 24 }, SOLID = 12; // запас. «??»: CLEAR видно сразу, а меньше — только если на глубине depth осталось не меньше loss; «?» — от SOLID, иначе «?!». Числа — из сверки с глубиной 20 (docs/marks.md)
 export const ONLY = 15, GIFT = 10, BEST = 5;     // на столько второй ход хуже лучшего: «сильный», «блестяще», «лучший»
-const DONE = 90, EASY = 75, BOOK = 10;           // выше DONE и ниже 100 − DONE партия решена; остался с EASY — это ещё не зевок; первые BOOK полуходов — дебют
+const DONE = 90, EASY = 75, BOOK = 10, GAMBIT = 8;           // выше DONE и ниже 100 − DONE партия решена; остался с EASY — это ещё не зевок; первые BOOK полуходов — дебют, там неточность — от GAMBIT
 export const odds = (cp) => chance(Math.max(-1000, Math.min(1000, cp))); // мат и «плюс десять» — одно и то же: выиграно. Поэтому упущенный мат при большом перевесе — не зевок
 
 const uciOf = (m) => m.from + m.to + (m.promotion || ''), go = (c, u) => c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }), worth = (m) => (m.captured ? COST[m.captured] : 0) + (m.promotion ? COST[m.promotion] - 100 : 0);
@@ -42,7 +42,7 @@ export function weigh({ c, uci, lines, own, prev = null, ply = 99 }) {
   const B = odds(lines[0].cp), A = odds(own), loss = B - A;
   if (loss >= SLIP) {
     let id = loss >= BLUNDER ? 'blunder' : loss >= ERROR ? 'error' : 'slip'; if (A >= DONE || B <= 100 - DONE) id = ''; if (id === 'blunder' && A >= EASY) id = 'error';
-    if (id === 'slip' && ply < BOOK) id = ''; return { ...no, id, loss }; // гамбиты в дебюте — не неточность
+    if (loss < GAMBIT && ply < BOOK) id = ''; return { ...no, id, loss }; // пешка за игру в дебюте — ещё не неточность
   }
   const two = lines.find((x) => x.uci !== uci), gap = two ? A - odds(two.cp) : 0, r = { ...no, loss, gap }; if (lines[0].uci !== uci || lines.length < 2 || gap < BEST || B <= 100 - DONE || odds(two.cp) >= 85 || (ply < BOOK && B < 65)) return r;
   const check = c.isCheck(), m = go(c, uci), easy = !!(m.captured || m.promotion) && worth(m) - trade(c, m.to).v >= -50; c.undo(); if (forced(m, prev, legal, check)) return r;
@@ -55,7 +55,7 @@ export const mark = (o) => weigh(o).id;
 export class Eye extends Engine {
   hear(l, res) {
     const j = this.job, d = j && typeof l === 'string' && l.startsWith('info ') && l.includes(' pv ') && !/ (upper|lower)bound/.test(l) && / depth (\d+)/.exec(l);
-    if (j && typeof l === 'string' && l.startsWith('bestmove')) { const by = j.by || {}, all = Math.max(0, ...Object.values(by).map((x) => x.filter(Boolean).length)), k = Object.keys(by).map(Number).filter((x) => by[x].filter(Boolean).length === all).pop() || 0; this.last = { depth: k, lines: by[k] || [] }; }
+    if (j && typeof l === 'string' && l.startsWith('bestmove')) { const by = j.by || {}, all = Math.max(0, ...Object.values(by).map((x) => x.filter(Boolean).length)), k = Object.keys(by).map(Number).filter((x) => by[x].filter(Boolean).length === all).pop() || 0; this.last = { depth: k, lines: by[k] || [], by }; }
     super.hear(l, res); if (d) { const n = Number((/ multipv (\d+)/.exec(l) || [0, 1])[1]) - 1, by = j.by = j.by || {}; (by[d[1]] = by[d[1]] || [])[n] = j.lines[n]; }
   }
   async think(fen, o) { const r = await super.think(fen, o); return { ...r, ...this.last }; }
@@ -80,7 +80,7 @@ const proven = (loss, depth) => (loss >= CLEAR && depth >= LATE.depth) || (loss 
 // Тот же ход глубже. Плохой — вместе с лучшим, одним вопросом: глубина у них одна. Хороший — заново против всех, а «блестяще» — ещё и если соперник фигуру возьмёт
 async function again(eye, o, w, { depth, ms }, signal) {
   const bad = step(w.id) < 0, r = await ask(eye, o.c.fen(), bad ? { depth, pv: 2, ms, only: [o.lines[0].uci, o.uci] } : { depth, pv: 3, ms }, signal), l = fix(o.c, r.lines), own = l.find((x) => x.uci === o.uci); if (r.depth <= o.depth || (!own && bad)) return null;
-  const q = weigh({ ...o, lines: l, own: own ? own.cp : -1e4 }); let id = less(w.id, q.id); if (id === 'blunder' && !proven(q.loss, r.depth)) id = 'error'; if (id !== 'brill') return { ...q, id, depth: r.depth };
+  const q = weigh({ ...o, lines: l, own: own ? own.cp : -1e4 }); let id = less(w.id, q.id); if (id === 'blunder' && !proven(q.loss, r.depth)) id = 'error'; if (id === 'error' && q.loss < SOLID) id = 'slip'; if (id !== 'brill') return { ...q, id, depth: r.depth };
   const c = o.c; go(c, o.uci); const t = go(c, q.gift.take), a = (await ask(eye, c.fen(), { depth: depth - 2, ms }, signal)).lines[0]; let back = 0; if (a) { const m = go(c, a.uci); back = worth(m) - trade(c, m.to).v; c.undo(); } c.undo(); c.undo();
   if (!a || !t || odds(a.cp) < 50 || back >= q.gift.v) id = 'strong'; return { ...q, id, depth: r.depth }; // тут же отыгранная фигура — ещё не жертва
 }
@@ -100,9 +100,10 @@ export class Watch {
     const r = this.run, uci = moves.at(-1), eye = this.eye; this.off(); if (!r || r.key !== moves.slice(0, -1).join(' ')) return null;
     let a = await r.job; const { c } = r, fen = c.fen(), end = ended(c, uci), late = () => !!signal && signal.aborted; if (end === 'mate') return 'best';
     if (!a || a.depth < LATE.depth) a = await ask(eye, fen, { ...LATE, pv: 3 }, signal); if (a.depth < 10) return null;
-    const lines = fix(c, a.lines), own = end ? { cp: 0 } : lines.find((x) => x.uci === uci) || await (async () => { const q = await ask(eye, fen, { depth: a.depth, ms: OWN, only: [uci] }, signal); return q.depth >= a.depth - 2 ? fix(c, q.lines)[0] : null; })(); if (!own) return null;
-    const o = { c, uci, lines, own: own.cp, prev: c.history({ verbose: true }).at(-1) || null, ply: moves.length - 1, depth: a.depth }, w = weigh(o); if (Math.abs(step(w.id)) < 2 || (w.id === 'blunder' && proven(w.loss, a.depth))) return w.id;
-    const soft = { blunder: 'error', error: 'error', strong: 'best', brill: 'best' }[w.id]; if (end || late()) return soft; const q = await again(eye, o, w, { depth: w.id === 'blunder' ? Math.max(PROOF.depth, a.depth + 1) : a.depth + SURE.more, ms: SURE.ms }, signal).catch(() => null); return q ? q.id : soft;
+    let depth = a.depth, lines = fix(c, a.lines), own = end ? { cp: 0 } : lines.find((x) => x.uci === uci); // хода нет среди трёх лучших — досчитываем его одного и сравниваем на той глубине, до которой успели: она должна быть у обоих одна
+    if (!own) { const q = await ask(eye, fen, { depth, ms: OWN, only: [uci] }, signal); if (q.depth < 10) return null; if (q.depth < depth && a.by[q.depth]) { depth = q.depth; lines = fix(c, a.by[depth]); } own = fix(c, q.lines)[0]; }
+    const o = { c, uci, lines, own: own.cp, prev: c.history({ verbose: true }).at(-1) || null, ply: moves.length - 1, depth }, w = weigh(o); if (!w.id && depth < LATE.depth) return null; if (Math.abs(step(w.id)) < 2 || (w.id === 'blunder' && proven(w.loss, depth))) return w.id; // мелко и ничего не видно — это ещё не «обычный ход»
+    const soft = w.id === 'brill' && w.gap >= ONLY ? 'strong' : step(w.id) > 0 ? 'best' : w.loss < SOLID ? 'slip' : 'error'; if (end || late()) return soft; const q = await again(eye, o, w, { depth: w.id === 'blunder' ? Math.max(PROOF.depth, depth + 1) : depth + SURE.more, ms: SURE.ms }, signal).catch(() => null); return q ? q.id : soft;
   }
 }
 
@@ -117,8 +118,8 @@ export async function marks(eye, { moves, known = [], seen = {} }, { onMark = ()
       S = S || await look(c.fen()); halt(); if (!end) { const d = new Chess(c.fen()); go(d, uci); N = await look(d.fen()); halt(); }
       if (end === 'mate') id = 'best'; else if (S.lines.length) {
         const lines = fix(c, S.lines), own = end ? 0 : third(c, uci) ? 0 : (lines.find((x) => x.uci === uci) || { cp: N.lines[0] ? -N.lines[0].cp : lines[0].cp }).cp, o = { c, uci, lines, own, prev, ply: i, depth: S.depth }, w = weigh(o); id = w.id;
-        if (weak) { id = weak.loss >= BLUNDER && weak.after < EASY ? 'blunder' : weak.loss >= ERROR ? 'error' : 'slip'; w.loss = weak.loss; } const sure = id === 'blunder' && proven(w.loss, o.depth), deep = Math.abs(step(id)) > 1 || w.loss > BLUNDER - 5 || Math.abs(step(seen[i])) > 1;
-        if (!end && !sure && deep) { const q = await again(eye, o, id ? { ...w, id } : { id: seen[i] }, id === 'blunder' ? { depth: PROOF.depth, ms: 2500 } : { depth: 16, ms: 1200 }, signal); halt(); if (id === 'blunder' && !(q && q.id === 'blunder')) id = weak || !q ? 'error' : q.id; else if (q && !weak) id = q.id; }
+        if (weak) { id = weak.loss >= BLUNDER && weak.after < EASY ? 'blunder' : weak.loss >= SOLID ? 'error' : 'slip'; w.loss = weak.loss; } const sure = id === 'blunder' && proven(w.loss, o.depth), deep = id === 'blunder' || (!weak && (step(id) < 0 || step(id) > 1 || Math.abs(step(seen[i])) > 1));
+        if (!end && !sure && deep) { const q = await again(eye, o, id ? { ...w, id } : { id: seen[i] }, id === 'blunder' ? { depth: PROOF.depth, ms: 2500 } : { depth: 16, ms: id === 'slip' ? 600 : 1200 }, signal); halt(); if (id === 'blunder' && !(q && q.id === 'blunder')) id = weak || !q ? 'error' : q.id; else if (q && !weak) id = q.id; else if (!q && id === 'error' && w.loss < SOLID) id = 'slip'; }
       }
     }
     res.push(id); onMark(i, id); onProgress((i + 1) / n); prev = go(c, uci); S = N;
