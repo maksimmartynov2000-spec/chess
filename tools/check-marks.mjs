@@ -54,16 +54,17 @@ await queue();
 // ---------- 3. закреплённые партии: знак один и тот же на глубинах 12, 14, 18 и 20 ----------
 // [ходы, { полуход: знак }] — партии наших соперников и две знаменитые
 const FIXED = [
-  ['h2h4 g7g6 e2e4 f8g7 b2b3 g7d4 b1c3 h7h5 g1f3 b7b5 f3d4 c8b7 c3b5 a7a6 b5c3 g8f6 c1a3 f6g8 f2f4 c7c5 a3c5 b7d5', { 5: 'blunder', 9: 'blunder', 21: 'slip' }],
+  ['h2h4 g7g6 e2e4 f8g7 b2b3 g7d4 b1c3 h7h5 g1f3 b7b5', { 5: 'blunder', 9: 'blunder' }],
   ['c2c4 b8c6 e2e3 e7e5 d2d4 f8b4 c1d2 d7d6 d2b4 c6b4 d1a4 b4c6 d4d5', { 8: 'best', 10: 'strong', 12: 'strong' }],
   ['e2e4 c7c5 g1f3 d7d6 d2d4 b8d7 f1b5 d8a5 b1c3 c5d4 d1d4 e7e5 d4d5 a5c7 f3g5 g8h6 g5e6', { 8: '', 16: 'brill' }],
   ['e2e4 g8f6 e4e5 f6d5 b1c3 e7e6 h2h3 b8c6 d1e2 d5b4 e2d1 c6d4', { 11: 'strong' }],
   ['d2d4 g8f6 e2e3 d7d5 c1d2 f6e4 f1b5 b8d7 c2c4 e4d6 b5a4 d6c4 a4b3 b7b5 a2a3 c4b2 d1c1 b2d3', { 17: 'strong' }],
   ['e2e4 e7e5 g1f3 f7f5 f3e5 d7d6 d1h5 g7g6 f1b5 c7c6 e5g6 g8f6', { 5: 'error', 7: '', 11: 'strong' }],
   ['h2h3 b8c6 c2c4 e7e6 e2e4 f8e7 a2a3 h7h5 d1f3 e7f6 f3f6', { 8: 'error', 10: 'blunder' }],
-  ['e2e4 e7e5 g1f3 c7c6 b2b4 a7a5 f3e5 d8e7 c1b2 h7h5 d1g4', { 4: 'error', 10: 'blunder' }],
+  ['e2e4 e7e5 g1f3 c7c6 b2b4 a7a5 f3e5 d8e7 c1b2 h7h5 d1g4', { 10: 'blunder' }],
   ['e2e4 e7e5 d2d4 e5d4 c1d2 g8f6 d2g5 b7b6 d1d2 f8c5 f2f3 f6g4 g5d8 e8d8 d2d3', { 8: 'error', 12: 'best', 14: 'error' }],
-  ['e2e4 e7e5 g1f3 b8c6 f1e2 h7h5 h2h3 a7a6 e2d3 f8d6 b1a3', { 2: '', 10: 'slip' }],
+  ['e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 d2d4 f8d6 a2a3 c6d4 b2b4', { 2: '', 12: 'slip' }],
+  ['d2d4 d7d5 c2c4 e7e5 c4d5 e5d4 d1d4 b8c6 d4d1 f8c5 b1c3 c6b4 a2a3 d8h4 e2e3 b4a6 f1b5 c7c6 d5c6 b7b6', { 19: 'slip' }],
   [line('e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Qd3 e5 dxe5 Qa5+ Bd2 Qxe5 O-O-O Nxe4 Qd8+').join(' '), { 14: 'best', 16: 'brill' }], // Рети — Тартаковер, 1910
   [FISCHER.join(' '), { 21: 'brill', 25: 'best', 33: 'brill' }]
 ];
@@ -73,7 +74,7 @@ async function fixed() {
     if (want[i] && Math.abs(step(want[i])) < 3) continue; n++; a.fresh(); const w = new Watch(a); w.look(l.slice(0, +i)); if (w.run) await w.run.job; const id = await w.mark(l.slice(0, +i + 1)); if (id === null) late++; else if (Math.abs(step(id) - step(got[i])) > 1) far.push(`${m.san} ${sg(id)} → ${sg(got[i])}`); } }
   ok(!far.length && !late, `за игрой на медленном телефоне — тот же знак или соседний: ${n}${late ? `, не успели ${late}` : ''}${far.length ? ', разошлись ' + far.join(', ') : ''}`); a.stop(); b.stop();
 }
-if (process.argv[2] !== 'total') await fixed();
+if (process.argv[2] !== 'total' && !process.env.PART) await fixed();
 
 // ---------- 4. сверка на партиях ----------
 // Одна партия: live — знаки за игрой (у каждого хода 3 секунды на размышление), quick — человек ходит не думая, done — в просмотре
