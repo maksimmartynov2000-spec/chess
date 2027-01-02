@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2027-01-02·d51bd544">
+<meta name="app-build" content="2027-01-02·46fec0b6">
 <meta name="app-version" content="36">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
@@ -179,7 +179,7 @@
   @media (min-aspect-ratio: 4/3) { #dlgEnd { width: clamp(250px, 32vw, 360px); margin: auto calc(10px + env(safe-area-inset-right)) auto auto; } #dlgEnd::backdrop { background: linear-gradient(90deg, transparent 50%, rgba(3, 6, 16, .5)); } }
   @media (max-height: 700px) { #dlgEnd { padding: 10px 14px; } #dlgEnd h2 { font-size: 22px; margin-bottom: 4px; } #dlgEnd p { font-size: 17px; line-height: 1.3; margin-bottom: 4px; } #dlgEnd .btn { min-height: 44px; margin-top: 7px; padding: 6px 10px; font-size: 18px; } }
   @media (max-height: 380px) { #dlgEnd { padding: 6px 14px 7px; } #dlgEnd h2 { margin-bottom: 2px; } #dlgEnd .btn { margin-top: 5px; } } /* маленький телефон лёжа: окно без прокрутки и с третьей кнопкой */
-  #endTalk { display: grid; grid-template-columns: auto 1fr; gap: 7px 13px; align-items: center; margin: 2px 0 9px; } #endTalk.hid { display: none; } #endFace { width: 50px; height: 50px; } #dlgEnd .bub { position: relative; justify-self: start; margin: 0; padding: 8px 14px; } #dlgEnd #endTale { grid-column: 1 / -1; font-size: 17px; } /* последняя фраза — у портрета, рассказ — под ними во всю ширину */
+  #endTalk { display: grid; grid-template-columns: auto 1fr; gap: 7px 13px; align-items: center; margin: 2px 0 9px; } #endTalk.hid { display: none; } #endFace { width: 50px; height: 50px; } #dlgEnd .bub { position: relative; justify-self: start; margin: 0; padding: 8px 14px; } #dlgEnd #endTale { grid-column: 1 / -1; font-size: 17px; } #endSay { text-wrap: balance; } /* последняя фраза — у портрета, рассказ — под ними во всю ширину */
   #endSay::before { left: -5px; top: calc(50% - 7px); border-radius: 0 0 0 3px; } #endTale:empty, #endRate:empty, #endFirst:empty { display: none; } #dlgEnd #endFirst { color: var(--gold2); font-size: 18px; letter-spacing: -.01em; } #endRate { color: var(--muted); } #endRate b { color: var(--gold2); font-size: 22px; }
   @media (min-aspect-ratio: 4/3) and (max-height: 500px) { #dlgEnd:has(#endTale:not(:empty)) { width: clamp(330px, 43vw, 400px); } #endTalk { margin: 0 0 5px; gap: 5px 11px; } #endFace { width: 40px; height: 40px; } #dlgEnd .bub { padding: 5px 11px; font-size: 16px; line-height: 1.28; } #dlgEnd #endTale { font-size: 16px; } #endTalk:has(#endTale:not(:empty)) { margin-bottom: 4px; } #dlgEnd:has(#endTale:not(:empty)) #endWhy { display: none; }
     #dlgEnd[open]:has(#endTale:not(:empty)) { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; } #dlgEnd:has(#endTale:not(:empty)) > * { grid-column: 1 / -1; } #dlgEnd:has(#endTale:not(:empty)) > #again:has(+ #toReview:not(.hid)) { grid-column: 1; } #dlgEnd:has(#endTale:not(:empty)) > #toReview { grid-column: 2; } #dlgEnd:has(#endTale:not(:empty)) .btn { padding: 4px; font-size: 16px; line-height: 1.1; } } /* лёжа с рассказом окно шире, а не выше: кнопки парами */
