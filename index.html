@@ -2,8 +2,8 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2027-01-02·bd431b4a">
-<meta name="app-version" content="35">
+<meta name="app-build" content="2027-01-02·1652ad57">
+<meta name="app-version" content="36">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070d1c">
@@ -17,7 +17,7 @@
 <title>Magic Chess</title>
 <!--
   Экран и стили — здесь, игра — в js/: app.js (партия и окна), stage.js (движение и разрушение), hall.js (зал), stone.js (камень),
-  viewer.js (просмотр фигур), bots.js (соперники), sound.js, foley.js и music.js (звук), icons.js (знаки фигур). Статуи и картинки собирают скрипты из tools/models/.
+  viewer.js (просмотр фигур), bots.js, mind.js (соперники: сила и ходы), people.js, faces.js, talk.js (кто они, портреты, что и когда говорят), sound.js, foley.js и music.js (звук), icons.js (знаки фигур). Статуи и картинки собирают скрипты из tools/models/.
   Метка сборки (app-build) должна оставаться в самом начале файла: её ставит tools/stamp.py — ту же, что в sw.js.
 -->
 <script>
@@ -58,7 +58,7 @@
   .bar { position: fixed; left: 0; right: 0; max-width: 744px; margin: 0 auto; padding: 0 calc(14px + env(safe-area-inset-right)) 0 calc(14px + env(safe-area-inset-left)); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; pointer-events: none; z-index: 2; text-shadow: 0 1px 3px #050a16, 0 0 9px #050a16; }
   #top { top: 0; padding-top: calc(10px + env(safe-area-inset-top)); }
   #bottom { bottom: 0; padding-bottom: calc(10px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: 60px 1fr 60px; gap: 4px 10px; }
-  #bottom .who { max-width: none; text-align: center; } #bottom .who span { color: var(--gold2); font-family: var(--serif); font-size: 17px; }
+  #bottom .who { max-width: none; text-align: center; } #status.long { font-size: 17px; line-height: 24px; } #bottom .who span { color: var(--gold2); font-family: var(--serif); font-size: 17px; }
   .rnd { width: 60px; height: 60px; padding: 0; border-radius: 50%; border: 1px solid var(--gold); background: var(--panel); color: var(--gold2); display: grid; place-items: center; pointer-events: auto; }
   .rnd:disabled { opacity: .42; }
   #anew { display: none; min-width: 0; min-height: 60px; padding: 6px 10px; border: 1px solid var(--gold); border-radius: 30px; background: var(--panel); color: var(--text); font: 18px/1.2 var(--serif); text-shadow: none; pointer-events: auto; } #anew span, #anew b { display: block; } #anew b { color: var(--gold2); font-size: 19px; text-wrap: balance; } /* партия закончена: итог и новая — одной кнопкой, на месте «чей ход» */
@@ -67,6 +67,7 @@
   .face { width: 44px; height: 44px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 27px; border: 2px solid var(--gold); }
   .face.w { background: radial-gradient(circle at 38% 32%, #fff3d8, #d8ba86); color: #2b1a08; }
   .face.b { background: radial-gradient(circle at 38% 32%, #32436f, #111a34); color: #f0c878; }
+  .face:has(.pt) { background: var(--gold); overflow: hidden; } .pt { display: block; width: 100%; height: 100%; border-radius: 50%; } /* портрет соперника: js/faces.js */
   .who { flex: 1 0 auto; max-width: calc(100% - 60px); min-width: 0; }
   .who b { display: block; font: 600 20px/1.2 var(--serif); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #top .who { position: relative; } #top .who::before { content: ''; position: absolute; z-index: -1; inset: -13px auto -24px -96px; width: 370px; background: radial-gradient(closest-side, rgba(3, 6, 16, .74), rgba(3, 6, 16, .60) 52%, transparent); } /* мягкая тёмная подложка: за именем может оказаться светлое окно или огонь */
@@ -82,8 +83,8 @@
   .icon:active, .btn:active, .rnd:active, #anew:active, .tiles button:active { filter: brightness(1.35); }
 
   #say { position: fixed; z-index: 3; left: 16px; right: 16px; width: fit-content; max-width: 560px; margin: 0 auto; transform: translateY(-8px); padding: 9px 16px; border-radius: 12px; background: rgba(9, 15, 33, .86); color: #f4ead2; font: italic 19px/1.3 var(--serif); text-wrap: balance; opacity: 0; pointer-events: none; transition: opacity .3s, transform .3s; box-shadow: 0 4px 18px rgba(0, 0, 0, .4); border: 1px solid rgba(214, 170, 96, .72); text-align: center; }
-  #say.foe { margin: 0; text-align: left; } /* говорит соперник: плашка под его гербом, хвостик — к гербу */
-  #say.foe::before { content: ''; position: absolute; left: 14px; top: -7px; width: 13px; height: 13px; transform: rotate(45deg); background: linear-gradient(135deg, #0a1022 50%, transparent 50%); border: solid rgba(214, 170, 96, .72); border-width: 1px 0 0 1px; }
+  #say.foe, .bub { background: #f4ead2; color: #1b2340; border: 0; border-radius: 16px; font: 500 18px/1.35 var(--sans); text-align: left; } #say.foe { margin: 0; padding: 9px 16px; } /* говорит соперник: облачко под его портретом, как сообщение; хвостик — к портрету */
+  #say.foe::before { content: ''; position: absolute; left: 15px; top: -6px; width: 14px; height: 14px; border-radius: 3px 0 0 0; transform: rotate(45deg); background: inherit; }
   #foeInfo i { font-style: normal; } #foeInfo u, #status s { text-decoration: none; }
   #say.on { opacity: 1; transform: none; }
   #say.low { top: auto !important; bottom: calc(22px + env(safe-area-inset-bottom)); left: 16px !important; right: 16px !important; width: fit-content !important; max-width: min(560px, 100vw - 32px); margin: 0 auto; text-align: center; } /* совет о пропуске: внизу кадра, лиц там нет */
@@ -120,9 +121,11 @@
   .kino #call { top: 84%; }
   /* первая встреча с соперником: имя, сила и первые слова — внизу кадра, под его лицом */
   #meet { position: fixed; z-index: 3; left: 0; right: 0; bottom: 0; padding: 72px calc(24px + env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left)); text-align: center; color: var(--text); background: linear-gradient(transparent, rgba(3, 6, 16, .66) 42%, rgba(3, 6, 16, .9)); opacity: 0; pointer-events: none; transition: opacity .3s; }
-  #meet.on { opacity: 1; } #meet b { display: block; font: 600 36px/1.15 var(--serif); color: var(--gold2); } #meet span { display: block; margin-top: 4px; font-size: 19px; line-height: 1.3; } #meet i { display: block; margin: 12px auto 0; max-width: 560px; font: italic 22px/1.3 var(--serif); text-wrap: balance; }
-  @media (max-height: 500px) { #meet { padding-top: 48px; padding-bottom: calc(14px + env(safe-area-inset-bottom)); } #meet b { font-size: 30px; } #meet i { margin-top: 4px; font-size: 20px; }
-    #meet.aside { top: 0; right: 50%; padding-right: 3%; text-align: left; display: flex; flex-direction: column; justify-content: flex-end; background: linear-gradient(90deg, rgba(3, 6, 16, .82) 40%, transparent); } #meet.aside i { margin-left: 0; } } /* всадник лёжа: он широкий, конь ниже всадника — слова слева от него, а не поверх */
+  #meet.on { opacity: 1; } #meetCard { display: grid; grid-template-columns: auto 1fr; gap: 0 16px; align-items: center; width: fit-content; max-width: 440px; margin: 0 auto; text-align: left; } /* карточка человека: портрет и слова. Статуя за ней — фигура из его армии, а не он сам */
+  #meetFace { width: 84px; height: 84px; border-width: 3px; grid-row: 1 / 4; } #meetName { align-self: end; font: 600 28px/1.15 var(--serif); color: var(--gold2); } #meetInfo { font-size: 18px; line-height: 1.3; } #meetSide { align-self: start; font-size: 17px; line-height: 1.3; color: var(--muted); }
+  #meetSay { position: relative; grid-column: 1 / -1; justify-self: start; margin: 16px 0 0; padding: 10px 16px; font-size: 19px; } #meetSay::before, #endSay::before { content: ''; position: absolute; left: 35px; top: -6px; width: 14px; height: 14px; border-radius: 3px 0 0 0; transform: rotate(45deg); background: inherit; }
+  @media (max-height: 500px) { #meet { padding-top: 40px; padding-bottom: calc(12px + env(safe-area-inset-bottom)); } #meetFace { width: 66px; height: 66px; } #meetName { font-size: 24px; } #meetInfo { font-size: 16px; } #meetSide { font-size: 16px; } #meetSay { margin-top: 11px; padding: 8px 14px; font-size: 17px; } #meetSay::before { left: 26px; }
+    #meet.aside { top: 0; right: 50%; padding-right: 4.5%; display: flex; flex-direction: column; justify-content: flex-end; background: linear-gradient(90deg, rgba(3, 6, 16, .82) 40%, transparent); } #meet.aside #meetCard { margin-left: 0; } } /* всадник лёжа: он широкий, конь ниже всадника — слова слева от него, а не поверх */
   #call.on { opacity: 1; transform: translate(-50%, -50%) scale(1); transition: opacity .25s, transform .25s; }
 
   #splash { position: fixed; inset: 0; z-index: 10; overflow: hidden; background: radial-gradient(ellipse at 50% 38%, #16234a, #070d1c 62%); text-align: center; transition: opacity .7s; touch-action: none; }
@@ -160,7 +163,7 @@
   #dlgNew #mode { margin-bottom: 12px; }
   #foes { display: flex; gap: 6px; overflow-x: auto; margin: 0 -20px; padding: 2px 20px 8px; scrollbar-width: none; overscroll-behavior-x: contain; } #foes::-webkit-scrollbar { display: none; }
   #foes button { flex: none; width: 62px; padding: 4px 0; border: 0; background: none; color: var(--muted); font-size: 16px; line-height: 1.2; text-align: center; }
-  #foes .face { width: 54px; height: 54px; margin: 0 auto 4px; font-size: 30px; opacity: .72; } #foes button[aria-pressed="true"] { color: var(--gold2); } #foes button[aria-pressed="true"] .face { opacity: 1; box-shadow: 0 0 0 3px #0d1530, 0 0 0 5px var(--gold); }
+  #foes .face { width: 54px; height: 54px; margin: 0 auto 4px; font-size: 30px; } #foes button[aria-pressed="true"] { color: var(--gold2); } #foes button[aria-pressed="true"] .face { box-shadow: 0 0 0 3px #0d1530, 0 0 0 5px var(--gold); }
   #foeCard { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 14px; align-items: center; min-height: 172px; align-content: center; background: var(--card2); border-radius: 14px; padding: 12px 14px; }
   #foeCard .face { width: 58px; height: 58px; font-size: 34px; } #foeCard b { display: block; font: 600 22px/1.2 var(--serif); } #side { margin-top: 10px; } #foeCard em { display: block; font: normal 16px/1.3 var(--sans); color: var(--gold2); }
   #foeCard strong { font: 600 28px/1 var(--serif); color: var(--gold2); text-align: right; } #foeCard strong i { display: block; margin-top: 5px; max-width: 86px; font: normal 15px/1.2 var(--sans); color: var(--muted); } #foeCard p { grid-column: 1 / -1; margin: 6px 0 0; font-size: 17px; line-height: 1.4; color: var(--text); }
@@ -176,9 +179,14 @@
   @media (min-aspect-ratio: 4/3) { #dlgEnd { width: clamp(250px, 32vw, 360px); margin: auto calc(10px + env(safe-area-inset-right)) auto auto; } #dlgEnd::backdrop { background: linear-gradient(90deg, transparent 50%, rgba(3, 6, 16, .5)); } }
   @media (max-height: 700px) { #dlgEnd { padding: 10px 14px; } #dlgEnd h2 { font-size: 22px; margin-bottom: 4px; } #dlgEnd p { font-size: 17px; line-height: 1.3; margin-bottom: 4px; } #dlgEnd .btn { min-height: 44px; margin-top: 7px; padding: 6px 10px; font-size: 18px; } }
   @media (max-height: 380px) { #dlgEnd { padding: 6px 14px 7px; } #dlgEnd h2 { margin-bottom: 2px; } #dlgEnd .btn { margin-top: 5px; } } /* маленький телефон лёжа: окно без прокрутки и с третьей кнопкой */
-  @media (max-height: 340px) and (min-aspect-ratio: 4/3) { #dlgEnd[open] { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; } #dlgEnd > * { grid-column: 1 / -1; } #dlgEnd > #other, #dlgEnd > [data-close], #dlgEnd > #toReview, #dlgEnd > #again:has(+ #toReview) { grid-column: auto; } #dlgEnd > #again:has(+ #toReview) { padding: 4px; font-size: 16px; line-height: 1.1; } #dlgEnd p { margin-bottom: 2px; font-size: 16px; } #dlgEnd .sec { padding: 4px; font-size: 16px; line-height: 1.1; } } /* самый маленький: кнопки по две в ряд; toReview — «Посмотреть партию» */
-  #endRate:empty, #endFirst:empty { display: none; } #dlgEnd #endFirst { color: var(--gold2); font-size: 18px; letter-spacing: -.01em; } #endRate { color: var(--muted); } #endRate b { color: var(--gold2); font-size: 22px; }
-  @media (max-height: 480px) { #dlgEnd #endFirst { font-size: 16px; letter-spacing: -.03em; } #endFirst:not(:empty) ~ #endText #endWhy { display: none; } } /* телефон лёжа: строка о первой победе — вместо «король под ударом» */
+  #endTalk { display: grid; grid-template-columns: auto 1fr; gap: 7px 13px; align-items: center; margin: 2px 0 9px; } #endTalk.hid { display: none; } #endFace { width: 50px; height: 50px; } #dlgEnd .bub { position: relative; justify-self: start; margin: 0; padding: 8px 14px; } #dlgEnd #endTale { grid-column: 1 / -1; font-size: 17px; } #endSay { text-wrap: balance; } /* последняя фраза — у портрета, рассказ — под ними во всю ширину */
+  #endSay::before { left: -5px; top: calc(50% - 7px); border-radius: 0 0 0 3px; } #endTale:empty, #endRate:empty, #endFirst:empty { display: none; } #dlgEnd #endFirst { color: var(--gold2); font-size: 18px; letter-spacing: -.01em; } #endRate { color: var(--muted); } #endRate b { color: var(--gold2); font-size: 22px; }
+  @media (min-aspect-ratio: 4/3) and (max-height: 500px) { #dlgEnd.vs { width: clamp(330px, 43vw, 400px); } #endTalk { margin: 0 0 5px; gap: 5px 11px; } #endFace { width: 40px; height: 40px; } #dlgEnd .bub { padding: 5px 11px; font-size: 16px; line-height: 1.28; } #dlgEnd #endTale { font-size: 16px; } #endTalk:has(#endTale:not(:empty)) { margin-bottom: 4px; } #dlgEnd.tale #endWhy { display: none; }
+    #dlgEnd.vs[open] { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; } #dlgEnd.vs > * { grid-column: 1 / -1; } #dlgEnd.vs > #again:has(+ #toReview:not(.hid)) { grid-column: 1; } #dlgEnd.vs > #toReview { grid-column: 2; } #dlgEnd.vs .btn { padding: 4px; font-size: 16px; line-height: 1.1; } } /* лёжа окно с соперником шире, а не выше: кнопки парами */
+  @media (max-height: 600px) and (max-aspect-ratio: 4/3) { #dlgEnd .bub { padding: 6px 11px; } #dlgEnd #endTale { font-size: 16px; line-height: 1.28; } #endFace { width: 44px; height: 44px; } #dlgEnd.tale #endFirst:not(:empty) ~ #endWhy { display: none; } #dlgEnd.tale .btn { margin-top: 5px; } }
+  @media (max-height: 380px) { #dlgEnd.tale :is(h2, #endRate b) { font-size: 20px; } #dlgEnd #endTale { font-size: 15px; line-height: 1.25; } }
+  @media (max-height: 340px) and (min-aspect-ratio: 4/3) { #dlgEnd.vs { width: 58vw; max-height: calc(100dvh - 6px); padding-top: 4px; padding-bottom: 5px; } #dlgEnd.tale :is(h2, #endRate b) { font-size: 19px; } #dlgEnd.tale #endFirst { display: none; } #dlgEnd[open] { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; } #dlgEnd > * { grid-column: 1 / -1; } #dlgEnd > #other, #dlgEnd > [data-close], #dlgEnd > #toReview, #dlgEnd > #again:has(+ #toReview) { grid-column: auto; } #dlgEnd > #again:has(+ #toReview) { padding: 4px; font-size: 16px; line-height: 1.1; } #dlgEnd p { margin-bottom: 2px; font-size: 16px; } #dlgEnd .sec { padding: 4px; font-size: 16px; line-height: 1.1; } } /* самый маленький: кнопки по две в ряд; toReview — «Посмотреть партию» */
+  @media (max-height: 480px) { #dlgEnd #endFirst { font-size: 16px; letter-spacing: -.03em; } #endFirst:not(:empty) ~ #endWhy { display: none; } } /* телефон лёжа: строка о первой победе — вместо «король под ударом» */
   .chip { flex: none; min-height: 44px; padding: 6px 16px; border-radius: 22px; border: 1px solid var(--gold); background: none; color: var(--gold2); font-size: 17px; } .chip[aria-pressed="true"] { background: var(--ribbon); }
   @media (max-height: 700px) and (max-aspect-ratio: 4/3) { #dlgNew .head { margin-bottom: 6px; } #dlgNew #mode { margin-bottom: 6px; } #foes { padding-bottom: 4px; } #foeCard { min-height: 140px; padding: 8px 14px; gap: 2px 14px; } #foeCard p { margin-top: 2px; font-size: 16px; line-height: 1.3; } #side { margin-top: 8px; } #rateBox { margin-top: 2px; } #dlgNew:has(#oldNote:not(:empty)) #fitBox p { display: none; } } /* Safari стоя: цвет и сила видны без прокрутки */
   @media (max-height: 480px) and (min-width: 620px) and (max-width: 720px) { #foeCard p { display: none; } #dlgNew .head h2 { font-size: 22px; } }
@@ -188,6 +196,7 @@
     #foes { grid-row: 2; grid-column: 1 / -1; padding-bottom: 0; } #foeCard { grid-row: 3 / 5; min-height: 0; padding: 4px 14px; } #foeCard p { margin-top: 2px; font-size: 16px; line-height: 1.3; }
     #rateBox { margin: 0; } :is(#rate, #revAt) { height: 44px; min-height: 0; } #fitBox { min-height: 44px; } #dlgNew .stick { display: contents; } #oldNote, #goOn { grid-row: 4; grid-column: 2; margin: 0; } #start { grid-row: 5; grid-column: 2; margin: 0; } #pairBox { grid-row: 2 / 4; grid-column: 1 / -1; }
   }
+  @media (max-height: 400px) and (min-width: 721px) { #dlgNew .head { padding: 9px 20px 2px; } #dlgNew .x { top: 4px; } #dlgNew #mode { margin-top: 2px; } #foes { padding-top: 5px; } #foes button { padding: 0; } #foes .face { width: 46px; height: 46px; margin-bottom: 3px; } #foeCard { gap: 0 12px; padding: 3px 14px 4px; } #foeCard .face { width: 44px; height: 44px; } #foeCard em { white-space: nowrap; letter-spacing: -.015em; } #foeCard strong { font-size: 24px; } #foeCard strong i { margin-top: 2px; } #foeCard p { line-height: 1.25; } #dlgNew[open] { gap: 3px 18px; padding-bottom: 9px; } } /* iPhone лёжа в Safari: самая длинная карточка видна вместе с «Начать» */
   /* игра на двух экранах: два способа, цифры, карточка друга, список (js/pair.js) */
   .abc { font: 600 .92em/1 var(--serif); text-decoration: none; text-shadow: none; } .mid { text-align: center; } #pairWin p { text-wrap: balance; } .p-msg:empty { display: none; } .hint.p-msg, #dlgEnd .p-msg { color: var(--gold2); }
   .ways { display: grid; gap: 12px; } .way { display: flex; gap: 16px; align-items: center; width: 100%; min-height: 100px; padding: 12px 16px; text-align: left; border: 1px solid var(--gold); border-radius: 16px; background: var(--card2); }
@@ -270,7 +279,7 @@
   <div class="won" id="foeWon"></div>
 </div>
 <div id="say" role="status" aria-live="polite"></div>
-<div id="meet" aria-hidden="true"><b></b><span></span><i></i></div>
+<div id="meet" aria-hidden="true"><div id="meetCard"><span class="face" id="meetFace"></span><b id="meetName"></b><span id="meetInfo"></span><span id="meetSide"></span><p class="bub" id="meetSay"></p></div></div>
 <div id="call" class="ribbon" role="status" aria-live="assertive"></div>
 
 <div id="bottom" class="bar">
@@ -410,7 +419,8 @@
 <dialog id="dlgEnd" aria-labelledby="hEnd">
   <h2 id="hEnd" tabindex="-1" autofocus></h2>
   <p id="endFirst"></p>
-  <p id="endText"><span id="endWhy"></span><span id="endSay"></span></p>
+  <p id="endWhy"></p>
+  <div id="endTalk"><span class="face" id="endFace"></span><p class="bub" id="endSay"></p><p class="bub" id="endTale"></p></div>
   <p id="endRate"></p>
   <p class="p-msg" role="status"></p>
   <button type="button" class="btn" id="again">Сыграть ещё</button>
@@ -422,8 +432,9 @@
   <div class="head"><h2 id="hAbout" tabindex="-1" autofocus>О приложении</h2>
   <button type="button" class="icon x" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="txt">
+    <p>Соперники — программы. Имена, портреты и истории выдуманы.</p>
     <p>Статуи, зал и звуки сделаны для этого приложения. Партии хранятся на вашем устройстве, а с личным кодом — ещё и в облаке, без имён. Ходы партии с другом на двух экранах идут через сервер игры, тоже без имён.</p>
-    <p><b>Соперник</b> — Stockfish 19, сборка Stockfish.js 19.0.2 (lite, один поток), без изменений. Лицензия GNU GPL версии 3: <a href="licenses/stockfish-GPL-3.0.txt" target="_blank" rel="noopener">текст</a>. Исходный код: <a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noopener">stockfish.js</a> и <a href="https://github.com/official-stockfish/Stockfish" target="_blank" rel="noopener">Stockfish</a>.</p>
+    <p><b>Движок</b> — Stockfish 19, сборка Stockfish.js 19.0.2 (lite, один поток), без изменений. Лицензия GNU GPL версии 3: <a href="licenses/stockfish-GPL-3.0.txt" target="_blank" rel="noopener">текст</a>. Исходный код: <a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noopener">stockfish.js</a> и <a href="https://github.com/official-stockfish/Stockfish" target="_blank" rel="noopener">Stockfish</a>.</p>
     <p><b>Правила</b> — chess.js 1.4.0, лицензия BSD-2-Clause: <a href="licenses/chess.js-BSD-2.txt" target="_blank" rel="noopener">текст</a>.</p>
     <p><b>Трёхмерная графика</b> — three.js 0.188.0, лицензия MIT: <a href="licenses/three-MIT.txt" target="_blank" rel="noopener">текст</a>.</p>
   </div>
