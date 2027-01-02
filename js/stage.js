@@ -2,7 +2,7 @@
 import * as T from '../lib/three.js';
 import { loadPieces, shared, own, raw, LETTER, GROW } from './stone.js';
 import { buildHall, makeEnv, soft, FLOOR, EDGE, NUMS } from './hall.js';
-import { drawIcon } from './icons.js';
+import { drawIcon, drawSign, SIGN } from './icons.js';
 import { Film, GLIMPSE, skull } from './film.js';
 import { Rubble, Gather, Crown, CLOSE, warm, waist, wide, ground } from './rubble.js';
 import { Heft, HEFT } from './heft.js';
@@ -218,16 +218,20 @@ export class Stage {
     this.markKind.alarm = mk((x, n) => { ringOf('rgba(255,46,24,1)', .40, .485, 12)(x, n); }, 1); // шах: кольцо шире жетона, видно и сверху
     const aim = mk((x, n) => { x.fillStyle = 'rgba(255,205,110,.34)'; x.fillRect(5, 5, n - 10, n - 10); x.strokeStyle = 'rgba(255,226,150,1)'; x.shadowColor = 'rgba(255,190,80,1)'; x.shadowBlur = 8; x.lineWidth = 8; x.strokeRect(9, 9, n - 18, n - 18); }, 1);
     this.aim = new T.Mesh(aim.geo, aim.mat); this.aim.renderOrder = 6; this.aim.visible = false; this.scene.add(this.aim); const halo = mk((x, n) => { ringOf('rgba(255,222,150,.95)', .435, .465, 9)(x, n); }, 1); this.halo = new T.Mesh(halo.geo, halo.mat); this.halo.scale.setScalar(2.3); this.halo.position.y = .004; this.halo.renderOrder = 6; this.halo.visible = false; this.aim.add(this.halo); // клетка, куда встанет фигура под пальцем
-    this.marks = new T.Group(); this.scene.add(this.marks);
+    this.marks = new T.Group(); this.scene.add(this.marks); this.signs = {}; this.tags = [];
     // тень в месте касания: у самого края постамента плита почти чёрная, дальше быстро светлеет
     this.blobs = new T.InstancedMesh(new T.PlaneGeometry(1.36, 1.36).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: canvasTex(128, (x, n) => { const g = x.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n * .5); for (const [o, a] of [[0, .88], [.50, .88], [.56, .70], [.64, .40], [.74, .19], [.86, .06], [1, 0]]) g.addColorStop(o, `rgba(2,3,8,${a})`); x.fillStyle = g; x.fillRect(0, 0, n, n); }), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 120);
     this.blobs.frustumCulled = false; this.blobs.renderOrder = -1; this.scene.add(this.blobs);
   }
 
   setMarks(list) { // [[вид, клетка], …]
-    this.marks.clear(); this.marked = list; this.behind = [];
+    this.marks.clear(); this.marked = list; this.behind = []; this.tags = [];
     const o = { last: 1, check: 2, alarm: 5, sel: 3, dot: 4, hit: 4, dot2: 4, hit2: 4, best: 5, late: 7 };
     for (const [kind, sq] of list) {
+      if (SIGN[kind]) { // знак хода: кружок в ближнем правом углу клетки, всегда лицом к зрителю, статуи его не закрывают
+        const m = this.signs[kind] = this.signs[kind] || new T.SpriteMaterial({ map: canvasTex(128, (x, n) => drawSign(x, kind, n)), transparent: true, depthWrite: false, depthTest: false, fog: false, toneMapped: false }), q = new T.Sprite(m), s = Math.cos(this.az) < 0 ? -1 : 1;
+        q.position.copy(at(sq)); q.position.x += Math.min(.37, 3.75 - q.position.x * s) * s; /* у края доски — ближе к фигуре: на телефоне там край экрана */ q.position.z += .37 * s; q.position.y = .05; q.scale.setScalar(.5); q.renderOrder = 8; q.visible = !this.film; this.marks.add(q); this.tags.push(q); continue;
+      }
       const k = this.markKind[kind], white = (sq.charCodeAt(0) + Number(sq[1])) % 2, m = new T.Mesh(k.geo, white && k.lit || k.mat); m.position.copy(at(sq)); m.position.y = .004; m.renderOrder = o[kind]; if (kind === 'late' && Math.cos(this.az) < 0) m.rotation.y = Math.PI; /* циферблат — к тому, кто играет */ this.marks.add(m);
       if (k.back) { const b = new T.Mesh(k.geo, k.back); b.renderOrder = 6; b.visible = kind[0] === 'd'; if (!b.visible) this.behind.push([sq, b]); m.add(b); } // та же отметка поверх статуи, которая её закрыла
     }
@@ -1456,7 +1460,7 @@ export class Stage {
     for (const p of [...this.limbs]) this.flush(p); if (this.held) this.sway(wall);
     if (this.heft.busy) { if (this.heft.stirs) this.shadows = true; this.heft.step(rush > 1 ? 9 : real); } // качка и дрожь замедления не ждут
     if (this.debris.size) { const t0 = performance.now(); for (const d of [...this.debris]) { d.step(dt); if (this.film) this.film.tidy(d, dt); } this.cost = performance.now() - t0; for (const p of this.all) (p.was || (p.was = new V3())).copy(p.g.position); } // was — где статуя была в прошлом кадре: обломкам важно, кто и куда едет
-    if (this.film) { this.film.step(real); this.dark(this.film.fade); if (this.film.over) this.film = null; } else if (!this.debris.size) { this.easy = false; this.late = 0; }
+    if (this.film) { this.film.step(real); this.dark(this.film.fade); if (this.film.over) this.film = null; } else if (!this.debris.size) { this.easy = false; this.late = 0; } for (const q of this.tags) q.visible = !this.film; /* в кино знаков ходов нет */
     if (Math.abs(this.vAz) + Math.abs(this.vPol) > .01) { const g = dt / beat; this.az += this.vAz * g; this.pol = clamp(this.pol + this.vPol * g, POL_MIN, POL_MAX); const k = Math.exp(-g * 5.5); this.vAz *= k; this.vPol *= k; }
     else if (this.moved && !this.fingers) { this.moved = false; if (this.pol > LOW + .01) this.fly({ ...this.view(), pol: LOW }, .5).then(() => { if (!this.fingers && this.onView) { this.onView(); this.glass(); } }); else { if (this.onView) this.onView(); this.glass(); } } // вид повернули пальцем, и он успокоился
     this.shake *= Math.exp(-real * 7);

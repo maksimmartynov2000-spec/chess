@@ -14,3 +14,17 @@ export function drawIcon(x, k, cx, cy, size, fill, light) {
   if (light) { x.save(); x.translate(0, .55); x.fillStyle = light; x.fill(p, 'evenodd'); x.restore(); }
   x.fillStyle = fill; x.fill(p, 'evenodd'); x.restore();
 }
+
+// Знаки ходов: рисунок свой, поле 24×24 вокруг нуля, линии толщиной 3.4. Один и тот же на доске, в просмотре и в списке ходов. Слова и смысл — MARKS в js/marks.js
+const BANG = 'M0 -7V1.2', HOOK = 'M-3.5 -4.1A3.7 3.7 0 1 1 1.700 -.6C.5 .2 0 .7 0 2', SPOT = 'M0 6.600V6.610'; // палочка, крючок, точка
+const two = (a, b, x = -4.1, y = 4.1, k = .86) => [[a, x, k], [b, y, k]], one = (a) => [[a, 0, 1.08]];
+export const SIGN = {
+  brill: { bg: '#12a594', fg: '#fff', p: two(BANG, BANG) }, strong: { bg: '#2f74d0', fg: '#fff', p: one(BANG) }, best: { bg: '#4f9a34', fg: '#fff', star: true },
+  slip: { bg: '#f2c230', fg: '#33230a', p: two(HOOK, BANG, -3.5, 5) }, error: { bg: '#ee8122', fg: '#fff', p: one(HOOK) }, blunder: { bg: '#d4302b', fg: '#fff', p: two(HOOK, HOOK, -4.5, 4.9, .8) }
+};
+const STAR = 'M0 -8.2L2.3 -2.9L8 -2.4L3.7 1.400L5 7L0 4L-5 7L-3.7 1.400L-8 -2.4L-2.3 -2.9Z';
+export const sign = (id, label = '') => { const s = SIGN[id]; if (!s) return ''; return `<svg class="sign" viewBox="-12 -12 24 24" ${label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"'}><circle r="11.500" fill="${s.bg}"/>${s.star ? `<path d="${STAR}" fill="${s.fg}"/>` : `<g fill="none" stroke="${s.fg}" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">${s.p.map(([d, x, k]) => `<path transform="translate(${x}) scale(${k})" d="${d}${SPOT}"/>`).join('')}</g>`}</svg>`; };
+export function drawSign(x, id, n) { // на доску: круг с тёмным ободком, чтобы читался и на светлой клетке
+  const s = SIGN[id], k = n / 27; x.save(); x.translate(n / 2, n / 2); x.scale(k, k); x.fillStyle = 'rgba(8,13,30,.92)'; x.beginPath(); x.arc(0, 0, 13.2, 0, 7); x.fill(); x.fillStyle = s.bg; x.beginPath(); x.arc(0, 0, 11.6, 0, 7); x.fill();
+  if (s.star) { x.fillStyle = s.fg; x.fill(new Path2D(STAR)); } else { x.strokeStyle = s.fg; x.lineWidth = 3.4; x.lineCap = x.lineJoin = 'round'; for (const [d, dx, z] of s.p) { x.save(); x.translate(dx, 0); x.scale(z, z); x.stroke(new Path2D(d + SPOT)); x.restore(); } } x.restore();
+}
