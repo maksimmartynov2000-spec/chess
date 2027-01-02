@@ -866,7 +866,7 @@ const hand = (h) => { // палец: касание настоящее, и то,
         h.ok(!r.length, `${w}×${H}: две кнопки, надписи и доска целиком, меню без прокрутки ${r.join('; ')}`);
       }
       await h.p.setViewportSize({ width: 393, height: 852 }); await h.p.waitForTimeout(60); await h.menu('#openSet');
-      const v = await h.p.evaluate(() => [...document.querySelectorAll('#dlgSet h3, #dlgSet summary')].filter((e) => e.checkVisibility()).map((e) => e.textContent)); h.ok(v.join() === 'Кино во время хода,Скорость ходов и боёв,Звуки,Музыка,Ещё', 'в настройках сверху только частое: ' + v.join(', '));
+      const v = await h.p.evaluate(() => [...document.querySelectorAll('#dlgSet h3, #dlgSet summary')].filter((e) => e.checkVisibility()).map((e) => e.textContent)); h.ok(v.join() === 'Кино во время хода,Скорость ходов и боёв,Оценка ходов,Звуки,Музыка,Ещё', 'в настройках сверху только частое: ' + v.join(', '));
       await h.p.click('#more summary'); h.ok(await h.p.evaluate(() => ['#smash', '[data-set=pic]', '[data-set=spin]', '#openAbout'].every((q) => document.querySelector(q).checkVisibility())), 'остальное — в «Ещё»'); await h.shot('more'); await h.p.click('#dlgSet [data-close]');
       await h.p.setViewportSize({ width: 852, height: 393 }); await h.p.waitForTimeout(60); await h.menu('#openSet'); await h.p.click('#more summary'); await h.p.waitForTimeout(200);
       h.ok(await h.p.evaluate(() => document.querySelector('#more summary').getBoundingClientRect().top >= document.querySelector('#dlgSet .head').getBoundingClientRect().bottom - 1), 'открыли «Ещё» — его строка не под заголовком');

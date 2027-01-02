@@ -140,8 +140,8 @@ export class Shelves {
         const g = d.g ? readGame(d.g) : null; return { ...d, g: g && g.whole && g.game.id ? g.game : null, p: (Array.isArray(d.p) ? d.p : []).filter(cleanRec).sort(byTime), o: cleanOld(d.o), s: cleanMine(d.s) };
       },
       text(d) { // одинаковое содержимое — одинаковый текст; поля, которых эта версия не знает, остаются как были
-        const { v, g, p, o, s, ...rest } = d, { id: i, n, t, b, mode, bot, rate, u, me, moves, over, s: tips } = g || {};
-        return JSON.stringify({ v, g: g ? { id: i, n: sorted(n), t, b, mode, bot, rate, u, me, moves, over, ...(tips ? { s: tips } : {}) } : null, p: p.map(sorted), o, s, ...sorted(rest) });
+        const { v, g, p, o, s, ...rest } = d, { id: i, n, t, b, mode, bot, rate, u, me, moves, over, s: tips, o: saw } = g || {};
+        return JSON.stringify({ v, g: g ? { id: i, n: sorted(n), t, b, mode, bot, rate, u, me, moves, over, ...(tips ? { s: tips } : {}), ...(saw ? { o: 1 } : {}) } : null, p: p.map(sorted), o, s, ...sorted(rest) });
       },
       join(d) { const m = mix(d); return { ...(d || {}), v: DOC, g: m.q.ask ? d.g : m.q.g && (m.q.g.id && (!idle(m.q.g) || Object.keys(m.q.g.n).length)) ? m.q.g : null, p: m.p, o: m.o, s: m.s }; }, // спросим человека — до ответа в облаке остаётся то, что там было
       take(d) {
