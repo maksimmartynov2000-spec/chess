@@ -141,7 +141,7 @@ export class Review {
     else if (this.fail) { if (!this.moved) { cap = ''; h = 'Не получилось посмотреть'; t = 'Закройте и откройте ещё раз.'; } b = 'Готово'; }
     else if (!this.items.length) { if (!this.moved || this.at === this.n) { cap = ''; h = 'Крупных ошибок не вижу'; t = 'Ходы можно полистать.'; } b = 'Готово'; }
     else b = 'К слабому ходу';
-    $('#revCap').textContent = cap; $('#revHead').textContent = h; $('#revText').textContent = t; $('#revSteps').innerHTML = x ? x.steps.map((q, i) => `<i class="s-${q.who}${i <= this.k ? ' on' : ''}"></i>`).join('') : '';
+    { const [a, b] = cap.split(' · '); $('#revCap').textContent = a; if (b) { const e = document.createElement('span'); e.textContent = ' · ' + b; $('#revCap').append(e); } /* название знака — только если помещается в ту же строку */ } $('#revHead').textContent = h; $('#revText').textContent = t; $('#revSteps').innerHTML = x ? x.steps.map((q, i) => `<i class="s-${q.who}${i <= this.k ? ' on' : ''}"></i>`).join('') : '';
     const plain = $('#revHead').textContent === (id && MARKS[id].name), who = x && x.steps[this.k].who; /* знак — только когда карточка говорит об этом ходе */ $('#revMark').className = who ? 's-' + who : ''; // в показе: знак хода, стрелка ответа, галочка — как сильнее
     $('#revMark').innerHTML = who ? { own: own ? sign(own) : '?', foe: ARROW, best: TICK }[who] : id && plain ? sign(id) : '';
     $('#revMain').textContent = b; $('#revMain').classList.toggle('hid', !b); $('#revLoad').classList.toggle('hid', !busy || !!b); this.bar();

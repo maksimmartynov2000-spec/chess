@@ -16,7 +16,7 @@ const step = (id) => (id ? MARKS[id].step : 0);
 export const SLIP = 5, ERROR = 10, BLUNDER = 20; // столько отнял ход
 export const CLEAR = 35, PROOF = { depth: 18, loss: 24 }, SOLID = 12, WELL = 55; // запас. «!!» — только если после жертвы не меньше WELL, хотя «не хуже» — это 50. «??»: CLEAR видно сразу, а меньше — только если на глубине depth осталось не меньше loss; «?» — от SOLID, иначе «?!». Числа — из сверки с глубиной 20 (docs/marks.md)
 export const ONLY = 15, GIFT = 10, BEST = 5;     // на столько второй ход хуже лучшего: «сильный», «блестяще», «лучший»
-const DONE = 90, EASY = 75, BOOK = 10, GAMBIT = 8;           // выше DONE и ниже 100 − DONE партия решена; остался с EASY — это ещё не зевок; первые BOOK полуходов — дебют, там неточность — от GAMBIT
+const DONE = 90, EASY = 65, BOOK = 10, GAMBIT = 8;           // выше DONE и ниже 100 − DONE партия решена; остался с EASY — это ещё не зевок; первые BOOK полуходов — дебют, там неточность — от GAMBIT
 export const odds = (cp) => chance(Math.max(-1000, Math.min(1000, cp))); // мат и «плюс десять» — одно и то же: выиграно. Поэтому упущенный мат при большом перевесе — не зевок
 
 const uciOf = (m) => m.from + m.to + (m.promotion || ''), go = (c, u) => c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }), worth = (m) => (m.captured ? COST[m.captured] : 0) + (m.promotion ? COST[m.promotion] - 100 : 0);
