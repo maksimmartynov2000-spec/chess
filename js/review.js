@@ -137,7 +137,7 @@ export class Review {
     else if (!this.items.length) { if (!this.moved || this.at === this.n) { cap = ''; h = 'Крупных ошибок не вижу'; t = 'Ходы можно полистать.'; } b = 'Готово'; }
     else b = 'К слабому ходу';
     $('#revCap').textContent = cap; $('#revHead').textContent = h; $('#revText').textContent = t; $('#revSteps').innerHTML = x ? x.steps.map((q, i) => `<i class="s-${q.who}${i <= this.k ? ' on' : ''}"></i>`).join('') : '';
-    const plain = $('#revHead').textContent === (id && MARKS[id].name), who = x && x.steps[this.k].who; /* знак — только когда карточка говорит об этом ходе */ $('#revMark').className = who ? (who === 'own' && own ? '' : 's-' + who) : ''; // в показе: знак хода, стрелка ответа, галочка — как сильнее
+    const plain = $('#revHead').textContent === (id && MARKS[id].name), who = x && x.steps[this.k].who; /* знак — только когда карточка говорит об этом ходе */ $('#revMark').className = who ? 's-' + who : ''; // в показе: знак хода, стрелка ответа, галочка — как сильнее
     $('#revMark').innerHTML = who ? { own: own ? sign(own) : '?', foe: ARROW, best: TICK }[who] : id && plain ? sign(id) : '';
     $('#revMain').textContent = b; $('#revMain').classList.toggle('hid', !b); $('#revLoad').classList.toggle('hid', !busy || !!b); this.bar();
     const r = $('#revAt'); r.value = this.at; r.setAttribute('aria-valuetext', m ? this.label(this.at - 1) : 'начало'); $('#revPrev').disabled = !this.at && !(x && this.k); $('#revNext').disabled = this.at === this.n;
