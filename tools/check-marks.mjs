@@ -33,7 +33,7 @@ function rules() {
   t('провёл ферзя', 'best', '8/P6k/8/8/8/8/5r2/K7 w - - 0 1', 'a7a8q', [['a7a8q', 600], ['a1b1', -400]], 600);
   t('единственный спокойный ход', 'strong', START, 'f1b5', [['f1b5', 0], ['f1c4', -250]], 0, { ply: 20 }); t('второй чуть хуже', 'best', START, 'f1b5', [['f1b5', 0], ['f1c4', -80]], 0, { ply: 20 }); t('второй не хуже', '', START, 'f1b5', two, 0, { ply: 20 }); t('то же в дебюте', '', START, 'f1b5', [['f1b5', 0], ['f1c4', -250]], 0, { ply: 4 }); t('и второй ход выигрывает', '', START, 'f1b5', [['f1b5', 1000], ['f1c4', 650]], 1000, { ply: 20 });
   // «Партия века», 17… Сe6: ферзь отдан. То же, но чёрным после этого хуже; и ход, который фигуру не отдаёт
-  const c = before(FISCHER, 33), fen = c.fen(); t('отдал ферзя и стоит лучше', 'brill', fen, 'g4e6', [['g4e6', 300], ['g4f3', 0]], 300, { ply: 33 }); t('отдал ферзя, а стоит едва лучше', 'strong', fen, 'g4e6', [['g4e6', 50], ['g4f3', -300]], 50, { ply: 33 }); t('отдал ферзя, но стоит хуже', 'strong', fen, 'g4e6', [['g4e6', -40], ['g4f3', -400]], -40, { ply: 33 }); t('отдал, но и без того было так же', '', fen, 'g4e6', [['g4e6', 300], ['g4f3', 290]], 300, { ply: 33 });
+  const c = before(FISCHER, 33), fen = c.fen(); t('отдал ферзя и стоит лучше', 'brill', fen, 'g4e6', [['g4e6', 300], ['g4f3', 0]], 300, { ply: 33 }); t('отдал ферзя, а второй ход хуже только на 12', 'best', fen, 'g4e6', [['g4e6', 300], ['g4f3', 123]], 300, { ply: 33 }); t('отдал ферзя, а стоит едва лучше', 'strong', fen, 'g4e6', [['g4e6', 50], ['g4f3', -300]], 50, { ply: 33 }); t('отдал ферзя, но стоит хуже', 'strong', fen, 'g4e6', [['g4e6', -40], ['g4f3', -400]], -40, { ply: 33 }); t('отдал, но и без того было так же', '', fen, 'g4e6', [['g4e6', 300], ['g4f3', 290]], 300, { ply: 33 });
 }
 rules();
 
@@ -48,6 +48,10 @@ async function queue() {
   w.depth = 14; s.look([]); await rest(); const held = s.mark(['a2a3']).catch((x) => x.name); await rest(); e.stop(); const k = log.length; ok(await held === 'AbortError' && await rest() === undefined && log.length === k, 'движок остановили посреди счёта — ждать некого, и снова он не включился');
   s.look(['e2e4']); await rest(); ok(log.slice(k).includes('uci') && log.slice(k).some((x) => x.startsWith('go')), 'и после этого работает заново'); s.off(); await rest(); e.stop();
   const g = new AbortController(), m = marks(new Eye(() => w), { moves: ['e2e4', 'e7e5'] }, { signal: g.signal }).catch((x) => x.name); await rest(); g.abort(); ok(await m === 'AbortError', 'просмотр закрыли посреди расчёта — AbortError'); ok((await marks(null, { moves: [] })).length === 0, 'пустая партия — пусто');
+  // «?» за игрой — только после проверки глубже. Движок отвечает сразу, глубже cap не умеет; a2a3 он оценивает в bad
+  let cap = 20, bad = -200, sealed = null; const v = { onmessage: null, terminate: () => {}, postMessage: (s) => { const say = (l) => setTimeout(() => v.onmessage && v.onmessage(l)), m = /^go depth (\d+)(?:.*searchmoves (.*?))?(?: movetime \d+)?$/.exec(s); if (s === 'uci') say('uciok'); if (s === 'isready') say('readyok'); if (!m) return; if (m[2] && m[2].includes(' ') && sealed) sealed.abort(); const cp = { e2e4: 0, d2d4: -5, g1f3: -10, a2a3: bad }; (m[2] ? m[2].trim().split(' ') : ['e2e4', 'd2d4', 'g1f3']).forEach((u, i) => say(`info depth ${Math.min(cap, +m[1])} multipv ${i + 1} score cp ${cp[u]} nodes 10 pv ${u}`)); say('bestmove e2e4'); } };
+  const play = async (c, b) => { cap = c; bad = b; const t = new Watch(new Eye(() => v)); t.look([]); await rest(); return t.mark(['a2a3'], sealed && sealed.signal); };
+  ok(await play(20, -200) === 'error' && await play(20, -400) === 'blunder', 'проверили глубже и подтвердилось — «?» и «??»'); ok(await play(16, -200) === 'slip' && await play(16, -400) === 'slip', 'глубже не успели — только «?!»'); ok(await play(16, -700) === 'blunder', 'отнял почти 40 — «??» видно и без проверки');
   // порядок и продолжение: движок отвечает сразу, все ходы у него почти равны
   const asked = [], y = { onmessage: null, terminate: () => {}, postMessage: (s) => { const say = (l) => setTimeout(() => y.onmessage && y.onmessage(l)); if (s === 'uci') say('uciok'); if (s === 'isready') say('readyok'); if (s.startsWith('position fen ')) { y.fen = s.slice(13); asked.push(y.fen); } if (s.startsWith('go ')) { new Chess(y.fen).moves({ verbose: true }).slice(0, 3).forEach((m, i) => say(`info depth 12 multipv ${i + 1} score cp ${10 - i} nodes 10 pv ${uci(m)}`)); say('bestmove e2e4'); } } };
   const l = line('e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6'), run = async (o) => { const order = [], part = []; asked.length = 0; const got = await marks(new Eye(() => y), { moves: l, ...o }, { onMark: (i) => order.push(i), onProgress: (v) => part.push(v) }); return { got, order: order.join(' '), part }; }, known = [{ ply: 5, loss: 40, after: 20 }, { ply: 2, loss: 13, after: 40 }];
@@ -71,7 +75,7 @@ const FIXED = [
   ['e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 d2d4 f8d6 a2a3 c6d4 b2b4', { 2: '', 12: 'slip' }],
   ['d2d4 d7d5 c2c4 e7e5 c4d5 e5d4 d1d4 b8c6 d4d1 f8c5 b1c3 c6b4 a2a3 d8h4 e2e3 b4a6 f1b5 c7c6 d5c6 b7b6', { 19: 'slip' }],
   [line('e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Qd3 e5 dxe5 Qa5+ Bd2 Qxe5 O-O-O Nxe4 Qd8+').join(' '), { 14: 'best', 16: 'brill' }], // Рети — Тартаковер, 1910
-  [FISCHER.join(' '), { 21: 'brill', 25: 'best', 33: 'brill' }]
+  [FISCHER.join(' '), { 25: 'best', 33: 'brill' }]
 ];
 async function fixed() {
   const a = await slow(150), b = await slow(600); let far = [], late = 0, n = 0;

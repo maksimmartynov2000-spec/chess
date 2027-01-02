@@ -14,7 +14,7 @@ const step = (id) => (id ? MARKS[id].step : 0);
 
 // Пороги — в шансах на победу из ста
 export const SLIP = 5, ERROR = 10, BLUNDER = 20; // столько отнял ход
-export const CLEAR = 35, PROOF = { depth: 18, loss: 24 }, SOLID = 12, WELL = 55; // запас. «!!» — только если после жертвы не меньше WELL, хотя «не хуже» — это 50. «??»: CLEAR видно сразу, а меньше — только если на глубине depth осталось не меньше loss; «?» — от SOLID, иначе «?!». Числа — из сверки с глубиной 20 (docs/marks.md)
+export const CLEAR = 35, PROOF = { depth: 18, loss: 24 }, SOLID = 12, WELL = 55; // запас. «!!» — только если после жертвы не меньше WELL, хотя «не хуже» — это 50, и отрыв не меньше ONLY, как у «!», хотя верной жертве хватает GIFT. «??»: CLEAR видно сразу, а меньше — только если на глубине depth осталось не меньше loss; «?» — от SOLID, иначе «?!». Числа — из сверки с глубиной 20 (docs/marks.md)
 export const ONLY = 15, GIFT = 10, BEST = 5;     // на столько второй ход хуже лучшего: «сильный», «блестяще», «лучший»
 const DONE = 90, EASY = 65, BOOK = 10, GAMBIT = 8;           // выше DONE и ниже 100 − DONE партия решена; остался с EASY — это ещё не зевок; первые BOOK полуходов — дебют, там неточность — от GAMBIT
 export const odds = (cp) => chance(Math.max(-1000, Math.min(1000, cp))); // мат и «плюс десять» — одно и то же: выиграно. Поэтому упущенный мат при большом перевесе — не зевок
@@ -46,7 +46,7 @@ export function weigh({ c, uci, lines, own, prev = null, ply = 99 }) {
   }
   const two = lines.find((x) => x.uci !== uci), gap = two ? A - odds(two.cp) : 0, r = { ...no, loss, gap }; if (lines[0].uci !== uci || lines.length < 2 || gap < BEST || B <= 100 - DONE || odds(two.cp) >= 85 || (ply < BOOK && B < 65)) return r;
   const check = c.isCheck(), m = go(c, uci), easy = !!(m.captured || m.promotion) && worth(m) - trade(c, m.to).v >= -50; c.undo(); if (forced(m, prev, legal, check)) return r;
-  if (gap >= GIFT && A >= 50) r.gift = gift(c, uci); r.id = r.gift && A >= WELL ? 'brill' : gap >= ONLY && A >= 45 && !easy ? 'strong' : 'best'; return r; // взять даром, разменяться поровну, провести пешку — лучший ход, но не подвиг
+  if (gap >= GIFT && A >= 50) r.gift = gift(c, uci); r.id = r.gift && A >= WELL && gap >= ONLY ? 'brill' : gap >= ONLY && A >= 45 && !easy ? 'strong' : 'best'; return r; // взять даром, разменяться поровну, провести пешку — лучший ход, но не подвиг
 }
 export const mark = (o) => weigh(o).id;
 
@@ -103,7 +103,7 @@ export class Watch {
     let depth = a.depth, lines = fix(c, a.lines), own = end ? { cp: 0 } : lines.find((x) => x.uci === uci); // хода нет среди трёх лучших — досчитываем его одного и сравниваем на той глубине, до которой успели: она должна быть у обоих одна
     if (!own) { const q = await ask(eye, fen, { depth, ms: OWN, only: [uci] }, signal); if (q.depth < 10) return null; if (q.depth < depth && a.by[q.depth]) { depth = q.depth; lines = fix(c, a.by[depth]); } own = fix(c, q.lines)[0]; }
     const o = { c, uci, lines, own: own.cp, prev: c.history({ verbose: true }).at(-1) || null, ply: moves.length - 1, depth }, w = weigh(o); if (!w.id && depth < LATE.depth) return null; if (Math.abs(step(w.id)) < 2 || (w.id === 'blunder' && proven(w.loss, depth))) return w.id; // мелко и ничего не видно — это ещё не «обычный ход»
-    const soft = w.id === 'brill' && w.gap >= ONLY ? 'strong' : step(w.id) > 0 ? 'best' : w.loss < SOLID ? 'slip' : 'error'; if (end || late()) return soft; const q = await again(eye, o, w, { depth: w.id === 'blunder' ? Math.max(PROOF.depth, depth + 1) : depth + SURE.more, ms: SURE.ms }, signal).catch(() => null); return q ? q.id : soft;
+    const soft = { brill: 'strong', strong: 'best' }[w.id] || 'slip'; if (end || late()) return soft; const q = await again(eye, o, w, { depth: w.id === 'blunder' ? Math.max(PROOF.depth, depth + 1) : depth + SURE.more, ms: SURE.ms }, signal).catch(() => null); return q ? q.id : soft; // soft — глубже не посмотрели: «?» без проверки не говорим
   }
 }
 
