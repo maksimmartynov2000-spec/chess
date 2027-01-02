@@ -5,7 +5,7 @@ import { Chess } from '../lib/chess.js';
 import { chance, COST, stopped } from './judge.js';
 import { Engine } from './bots.js';
 
-// step — ступень: в партии и в просмотре знак может отличаться самое большее на одну
+// step — ступень: насколько один знак дальше другого. Как часто знаки за игрой и в просмотре расходятся — docs/marks.md
 export const MARKS = {
   brill: { sign: '!!', name: 'Блестяще', step: 3 }, strong: { sign: '!', name: 'Сильный ход', step: 2 }, best: { sign: '★', name: 'Лучший ход', step: 1 },
   slip: { sign: '?!', name: 'Неточность', step: -1 }, error: { sign: '?', name: 'Ошибка', step: -2 }, blunder: { sign: '??', name: 'Зевок', step: -3 }
@@ -103,7 +103,7 @@ export class Watch {
     let depth = a.depth, lines = fix(c, a.lines), own = end ? { cp: 0 } : lines.find((x) => x.uci === uci); // хода нет среди трёх лучших — досчитываем его одного и сравниваем на той глубине, до которой успели: она должна быть у обоих одна
     if (!own) { const q = await ask(eye, fen, { depth, ms: OWN, only: [uci] }, signal); if (q.depth < 10) return null; if (q.depth < depth && a.by[q.depth]) { depth = q.depth; lines = fix(c, a.by[depth]); } own = fix(c, q.lines)[0]; }
     const o = { c, uci, lines, own: own.cp, prev: c.history({ verbose: true }).at(-1) || null, ply: moves.length - 1, depth }, w = weigh(o); if (!w.id && depth < LATE.depth) return null; if (Math.abs(step(w.id)) < 2 || (w.id === 'blunder' && proven(w.loss, depth))) return w.id; // мелко и ничего не видно — это ещё не «обычный ход»
-    const soft = { brill: 'strong', strong: 'best' }[w.id] || 'slip'; if (end || late()) return soft; const q = await again(eye, o, w, { depth: w.id === 'blunder' ? Math.max(PROOF.depth, depth + 1) : depth + SURE.more, ms: SURE.ms }, signal).catch(() => null); return q ? q.id : soft; // soft — глубже не посмотрели: «?» без проверки не говорим
+    const soft = { brill: 'strong', strong: 'best', error: 'slip', blunder: 'error' }[w.id]; if (end || late()) return soft; const q = await again(eye, o, w, { depth: w.id === 'blunder' ? Math.max(PROOF.depth, depth + 1) : depth + SURE.more, ms: SURE.ms }, signal).catch(() => null); return q ? q.id : soft; // soft — глубже не посмотрели: знак на ступень слабее
   }
 }
 
