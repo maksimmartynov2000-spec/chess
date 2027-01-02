@@ -4,15 +4,19 @@
 import * as T from '../lib/three.js';
 import { Chess } from '../lib/chess.js';
 import { review, LIMIT, WORDS } from './judge.js'; // WORDS — можно ли говорить причины словами
+import { marks, MARKS, Eye } from './marks.js';
+import { sign } from './icons.js';
 
-const RULES = 2, KEEP = 30, MOST = 3; // RULES — вид записи: поменялся расчёт — поднять, и партии посмотрятся заново; KEEP — сколько последних помним; MOST — слабых ходов за партию, не больше
+const RULES = 2, SIGNS = 1, KEEP = 30, MOST = 3; // RULES и SIGNS — вид записи слабых ходов и знаков: поменялся расчёт — поднять, и партии посмотрятся заново; KEEP — сколько последних помним; MOST — слабых ходов за партию, не больше
 const $ = (s) => document.querySelector(s), X = (sq) => sq.charCodeAt(0) - 100.5, Z = (sq) => 4.5 - sq[1], foe = (c) => (c === 'w' ? 'b' : 'w');
 const mapOf = (c) => { const m = {}; for (const r of c.board()) for (const p of r) if (p) m[p.square] = p.color + p.type; return m; };
 const go = (c, u) => { try { return c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); } catch (e) { return null; } };
+const draw_ = (d) => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`, TICK = draw_('M5 13l5 5L19.500 7'), ARROW = draw_('M4 12H19M13 5.500L19.500 12L13 18.500');
+const CODE = { brill: 'b', strong: 's', best: 't', slip: 'i', error: 'e', blunder: 'x' }, pack = (l) => l.map((id) => CODE[id] || '-').join(''), unpack = (t) => [...t].map((c) => Object.keys(CODE).find((k) => CODE[k] === c) || ''); // знаки всех ходов — одной строкой
 const kingOf = (c, side) => c.board().flat().find((p) => p && p.type === 'k' && p.color === side).square;
 
 export class Review {
-  // app: { stage, sound, engine: () => новый движок, notes: { get, set }, san, still, drawn, shut, more } — drawn(доска) → чем кончилась вничью, { key, why }, или null; shut зовём, когда закрыли; more(o) → { text, go } — вторая кнопка: сыграть ещё или вернуться к партии
+  // app: { stage, sound, engine: () => новый движок, notes: { get, set }, san, still, drawn, shut, more } — drawn(доска) → чем кончилась вничью, { key, why }, или null; shut зовём, когда закрыли; more(o) → { text, go } — вторая кнопка: сыграть ещё или вернуться к партии; seen(номер партии) → какие знаки человек уже видел за игрой
   constructor(app) { // going — статуя идёт или вот-вот пойдёт
     this.a = app; this.s = app.stage; this.on = false; this.run = 0;
     this.arrows = new T.Group(); this.arrows.visible = false; this.s.scene.add(this.arrows);
@@ -28,7 +32,7 @@ export class Review {
   open(o, at) {
     const c = new Chess(); this.o = o; this.maps = [mapOf(c)]; this.mv = [];
     for (const u of o.moves) { this.mv.push(go(c, u)); this.maps.push(mapOf(c)); }
-    this.on = true; this.n = this.mv.length; this.items = []; this.res = null; this.focus = null; this.k = 0; this.moved = false; this.pct = 0; this.fail = false; this.seen = new Set(); this.t0 = performance.now(); this.more = this.a.more(o);
+    this.on = true; this.n = this.mv.length; this.items = []; this.res = null; this.focus = null; this.k = 0; this.moved = false; this.pct = 0; this.fail = false; this.signs = []; this.seen = new Set(); this.t0 = performance.now(); this.more = this.a.more(o);
     this.fx = this.s.effects; this.beat = this.s.tempo; this.kino = this.s.kino; this.s.kino = 'off';
     $('#revName').textContent = o.title; $('#revInfo').innerHTML = o.info.split(' · ').map((t) => `<i>${t}</i>`).join('<i class="dot"> · </i>'); $('#revAt').max = this.n; $('#revMore').textContent = this.more.text; document.body.classList.add('rev'); $('#revName').focus({ preventScroll: true });
     this.stand(at === undefined ? this.n : Math.min(this.n, Math.max(0, at))); if (at !== undefined) this.moved = true;
@@ -42,13 +46,21 @@ export class Review {
 
   // ---------- расчёт ----------
   async study() {
-    const o = this.o, mine = this.a.notes.get().filter((x) => x.i === o.id), kept = mine.find((x) => x.v === RULES), old = mine.find((x) => x !== kept); if (kept) { this.done(kept.r); return; } // old — запись прежнего расчёта: считаем заново, а не вышло — покажем её
+    const o = this.o, mine = this.a.notes.get().filter((x) => x.i === o.id), kept = mine.find((x) => x.v === RULES), old = mine.find((x) => x !== kept); if (kept) { this.done(kept.r); if (kept.w === SIGNS && kept.m) { this.signs = unpack(kept.m); this.draw(); } else this.tell(kept.r); return; } // old — запись прежнего расчёта: считаем заново, а не вышло — покажем её
     const stop = this.stop = new AbortController(), e = this.eng = this.a.engine();
     try {
       const r = await review(e, { moves: o.moves, me: o.me, mode: o.mode, won: o.won }, { signal: stop.signal, onProgress: (k) => { if (this.stop === stop) { this.pct = k; this.bar(); } }, onFirst: (m) => { if (this.stop === stop) this.found([m]); } });
       if (this.stop !== stop) return; e.stop(); this.stop = this.eng = null;
-      this.a.notes.set([...this.a.notes.get().filter((x) => x.i !== o.id), { v: RULES, i: o.id, r }].slice(-KEEP)); this.done(r);
+      this.a.notes.set([...this.a.notes.get().filter((x) => x.i !== o.id), { v: RULES, i: o.id, r }].slice(-KEEP)); this.done(r); this.tell(r);
     } catch (err) { if (this.stop !== stop) return; e.stop(); this.stop = this.eng = null; if (old) { this.done(old.r); return; } this.fail = true; this.draw(); } // движок отказал: листать ходы это не мешает
+  }
+  // Знаки — после слабых ходов и с оглядкой на них, у обеих сторон, по порядку партии. Появляются по мере расчёта; не вышло — партию смотрят без них
+  async tell(r) {
+    const o = this.o, stop = this.stop = new AbortController(), e = this.eng = new Eye();
+    try {
+      const l = await marks(e, { moves: o.moves, known: r.mistakes, seen: this.a.seen(o.id) }, { signal: stop.signal, onMark: (i, id) => { if (this.stop === stop) { this.signs[i] = id; if (id && i === this.at - 1) this.draw(); } } });
+      if (this.stop === stop) this.a.notes.set(this.a.notes.get().map((x) => (x.i === o.id && x.v === RULES ? { ...x, w: SIGNS, m: pack(l) } : x)));
+    } catch (err) { /* закрыли или движок отказал */ } e.stop(); if (this.stop === stop) this.stop = this.eng = null;
   }
   found(l) { // слабые ходы — по порядку партии; первый показываем сразу, если человек ещё не листает сам. Ход, который почти не уступал лучшему, слабым не зовём; drop — шансы упали мало (стояли уже плохо), но отдана фигура: такие — на свободные места
     this.items = l.filter((m) => m && (m.drop || !(m.loss < LIMIT))).sort((a, b) => !!a.drop - !!b.drop || b.loss - a.loss).slice(0, MOST).sort((a, b) => a.ply - b.ply).map((m) => ({ ...m, steps: this.steps(m) })).filter((x) => x.steps.length); if (this.focus) { this.focus = this.items.find((x) => x.ply === this.focus.ply) || null; if (this.focus) this.k = Math.min(this.k, this.focus.steps.length - 1); else { this.k = 0; this.stand(this.at); } } // перепроверка могла ход и отменить: тогда показ прерываем
@@ -115,8 +127,9 @@ export class Review {
   draw() {
     if (!this.on) return; const o = this.o, x = this.focus, duo = o.mode === 'friend', busy = o.won !== null && !this.res && !this.fail, next = this.next(), last = x && this.k === x.steps.length - 1, m = this.at ? this.mv[this.at - 1] : null;
     let cap = !this.at ? '' : this.at === this.n && o.won !== null ? 'Конец партии' : `Ход ${(this.at + 1) >> 1} из ${(this.n + 1) >> 1}`, h = m ? (duo ? (m.color === 'w' ? 'Ход белых' : 'Ход чёрных') : m.color === o.me ? 'Ваш ход' : 'Ход соперника') : 'Начало партии', t = m ? this.label(this.at - 1) : '', b = '';
+    const id = m && !x && this.signs[this.at - 1]; if (id) { t = `${h}: ${t}`; h = MARKS[id].name; } const own = x && this.signs[x.ply];
     if (x) { // номер — по порядку просмотра
-      const l = [...this.seen].filter((p) => this.items.some((q) => q.ply === p)), i = (l.includes(x.ply) ? l.indexOf(x.ply) : l.length) + 1, q = x.steps[this.k]; cap = `Слабый ход${duo ? (x.side === 'w' ? ' белых' : ' чёрных') : ''}${busy || this.items.length < 2 ? '' : ` ${i} из ${this.items.length}`}`;
+      const l = [...this.seen].filter((p) => this.items.some((q) => q.ply === p)), i = (l.includes(x.ply) ? l.indexOf(x.ply) : l.length) + 1, q = x.steps[this.k]; cap = `Слабый ход${duo ? (x.side === 'w' ? ' белых' : ' чёрных') : ''}${busy || this.items.length < 2 ? '' : ` ${i} из ${this.items.length}`}${own && MARKS[own].step < 0 ? ` · ${MARKS[own].name.toLowerCase()}` : ''}`;
       h = q.name; if (q.fact) cap = ''; t = q.fact || (WORDS && q.text && `${q.text}.`.replace(/([.!?…])\.$/, '$1')) || (this.now ? this.now.t : this.label(x.ply)); b = !last || next ? 'Дальше' : busy ? '' : 'Готово';
     } else if (o.won === null) { if (!this.moved) { cap = ''; h = 'Партия ещё идёт'; t = 'Слабые ходы покажу, когда она закончится.'; } }
     else if (busy) { if (!this.moved) { cap = ''; h = 'Смотрю партию…'; t = 'Ходы уже можно листать.'; } }
@@ -124,7 +137,8 @@ export class Review {
     else if (!this.items.length) { if (!this.moved || this.at === this.n) { cap = ''; h = 'Крупных ошибок не вижу'; t = 'Ходы можно полистать.'; } b = 'Готово'; }
     else b = 'К слабому ходу';
     $('#revCap').textContent = cap; $('#revHead').textContent = h; $('#revText').textContent = t; $('#revSteps').innerHTML = x ? x.steps.map((q, i) => `<i class="s-${q.who}${i <= this.k ? ' on' : ''}"></i>`).join('') : '';
-    $('#revMark').className = x ? 's-' + x.steps[this.k].who : ''; $('#revMark').innerHTML = x ? { own: '?', foe: '!', best: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l5 5L19.500 7"/></svg>' }[x.steps[this.k].who] : '';
+    const plain = $('#revHead').textContent === (id && MARKS[id].name), who = x && x.steps[this.k].who; /* знак — только когда карточка говорит об этом ходе */ $('#revMark').className = who ? (who === 'own' && own ? '' : 's-' + who) : ''; // в показе: знак хода, стрелка ответа, галочка — как сильнее
+    $('#revMark').innerHTML = who ? { own: own ? sign(own) : '?', foe: ARROW, best: TICK }[who] : id && plain ? sign(id) : '';
     $('#revMain').textContent = b; $('#revMain').classList.toggle('hid', !b); $('#revLoad').classList.toggle('hid', !busy || !!b); this.bar();
     const r = $('#revAt'); r.value = this.at; r.setAttribute('aria-valuetext', m ? this.label(this.at - 1) : 'начало'); $('#revPrev').disabled = !this.at && !(x && this.k); $('#revNext').disabled = this.at === this.n;
     $('#revTicks').innerHTML = this.items.map((q) => `<i${q === x ? ' class="on"' : ''} style="left:${(q.ply + 1) / this.n * 100}%"></i>`).join('');
@@ -132,6 +146,7 @@ export class Review {
   }
   light() { // ход на доске и стрелка по нему, в показе — цветом шага; шах — красным под королём
     const x = this.focus, w = this.now, m = w ? w.m : this.at ? this.mv[this.at - 1] : null, who = w ? w.who : x ? 'own' : '', k = who === 'best' ? 'best' : 'last', l = m ? [[k, m.from], [k, m.to]] : [];
+    const id = !this.going && m && (w ? w.who === 'own' && !(this.k) && this.signs[x.ply] : this.signs[this.at - 1]); if (id) l.push([id, m.to]); // знак — когда фигура уже на клетке
     if (w && w.check) l.push(['check', w.check]); this.s.setMarks(l); this.arrow(who && m ? [who, m.from, m.to] : null);
   }
   arrow(a) {

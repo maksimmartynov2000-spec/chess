@@ -5,7 +5,7 @@
 //   game — партия: { v, mode, bot, rate, u, me, moves, over, counted, id, n, t, b }; rate — сила соперника, u — ход отменяли, n — сколько раз её меняло каждое устройство, t — когда меняли, b — когда начали
 // Рейтинг человека нигде не хранится: rating считает его заново из законченных партий, поэтому два устройства не разойдутся.
 //   past — { v: 1, o: прежний счёт { устройство: { бот: [побед, ничьих, поражений] } }, p: законченные партии (rec в js/app.js) }
-//   mine — свои настройки: { t — когда меняли, kino, tempo, spin, wreck }
+//   mine — свои настройки: { t — когда меняли, kino, tempo, spin, marks, wreck }
 //   cloud — код и состояние облака (js/cloud-common.js)
 // Запись в облаке — { v: 1, g: партия, p, o, s: mine }. Имён, звука, вида доски и экономного режима в ней нет.
 import { Chess } from '../lib/chess.js';
@@ -24,7 +24,7 @@ export function readGame(g) { // { game, chess, whole } или null; испор�
   const chess = new Chess(), ok = [];
   for (const u of g.moves) { try { chess.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); ok.push(u); } catch (e) { break; } }
   const whole = ok.length === g.moves.length, foe = botById(g.bot);
-  return { chess, whole, game: { v: 1, mode: g.mode === 'friend' ? 'friend' : 'bot', bot: foe.id, rate: okRate(g.rate) || foe.rate, u: okRate(g.rate) ? !!g.u : ok.length > 0, me: g.me === 'b' ? 'b' : 'w', moves: ok, over: whole && ['w', 'b', 'd'].includes(g.over) ? g.over : null, counted: !!g.counted, ...(num(g.s) ? { s: num(g.s) } : {}), id: ID.test(g.id) ? g.id : '', n: cleanClock(g.n), t: num(g.t), b: num(g.b) } };
+  return { chess, whole, game: { v: 1, mode: g.mode === 'friend' ? 'friend' : 'bot', bot: foe.id, rate: okRate(g.rate) || foe.rate, u: okRate(g.rate) ? !!g.u : ok.length > 0, me: g.me === 'b' ? 'b' : 'w', moves: ok, over: whole && ['w', 'b', 'd'].includes(g.over) ? g.over : null, counted: !!g.counted, ...(num(g.s) ? { s: num(g.s) } : {}), ...(g.o ? { o: 1 } : {}), id: ID.test(g.id) ? g.id : '', n: cleanClock(g.n), t: num(g.t), b: num(g.b) } };
 }
 const idle = (g) => !g.moves.length && !g.over;
 const ended = (g) => !!g.over || !!(readGame(g) || { chess: new Chess() }).chess.isGameOver();
@@ -86,12 +86,12 @@ export function rating(past) { // → { r, n, sure, by: { номер парти�
 }
 
 // ---------- свои настройки ----------
-const MINE = { kino: ['all', 'hits', 'off'], tempo: ['slow', 'norm', 'fast'], spin: ['on', 'off'], wreck: ['on', 'off'] };
+const MINE = { kino: ['all', 'hits', 'off'], tempo: ['slow', 'norm', 'fast'], spin: ['on', 'off'], marks: ['off', 'mine', 'all'], wreck: ['on', 'off'] };
 export const cleanMine = (m) => { if (!isObj(m)) return null; const o = { t: num(m.t) }; for (const k in MINE) if (MINE[k].includes(m[k])) o[k] = m[k]; return o; };
 const joinMine = (a, b) => (!a || !b ? a || b || null : a.t !== b.t ? (a.t > b.t ? a : b) : JSON.stringify(a) >= JSON.stringify(b) ? a : b);
 
 // ---------- полки ----------
-const KEYS = ['game', 'past', 'mine', 'cloud', 'notes', 'two']; // notes — разборы партий (js/review.js), two — друзья и партии на двух экранах (js/pair.js): оба только на этом устройстве
+const KEYS = ['game', 'past', 'mine', 'cloud', 'notes', 'signs', 'two']; // notes — разборы партий (js/review.js), signs — знаки ходов в партии на доске (js/signs.js), two — друзья и партии на двух экранах (js/pair.js): все три только на этом устройстве
 export class Shelves {
   constructor(store) {
     this.store = store; const s = store.get('shelves', null);
