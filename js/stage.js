@@ -230,7 +230,7 @@ export class Stage {
     for (const [kind, sq] of list) {
       if (SIGN[kind]) { // знак хода: кружок в ближнем правом углу клетки, всегда лицом к зрителю, статуи его не закрывают
         const m = this.signs[kind] = this.signs[kind] || new T.SpriteMaterial({ map: canvasTex(128, (x, n) => drawSign(x, kind, n)), transparent: true, depthWrite: false, depthTest: false, fog: false, toneMapped: false }), q = new T.Sprite(m), s = Math.cos(this.az) < 0 ? -1 : 1;
-        q.position.copy(at(sq)); q.position.x += Math.min(.36, 3.78 - q.position.x * s) * s; /* у края доски — ближе к фигуре: на телефоне там край экрана */ q.position.z += .36 * s; q.position.y = .05; q.scale.setScalar(.44); q.renderOrder = 8; q.visible = !this.film; this.marks.add(q); this.tags.push(q); continue;
+        q.position.copy(at(sq)); q.position.x += Math.min(.37, 3.75 - q.position.x * s) * s; /* у края доски — ближе к фигуре: на телефоне там край экрана */ q.position.z += .37 * s; q.position.y = .05; q.scale.setScalar(.5); q.renderOrder = 8; q.visible = !this.film; this.marks.add(q); this.tags.push(q); continue;
       }
       const k = this.markKind[kind], white = (sq.charCodeAt(0) + Number(sq[1])) % 2, m = new T.Mesh(k.geo, white && k.lit || k.mat); m.position.copy(at(sq)); m.position.y = .004; m.renderOrder = o[kind]; if (kind === 'late' && Math.cos(this.az) < 0) m.rotation.y = Math.PI; /* циферблат — к тому, кто играет */ this.marks.add(m);
       if (k.back) { const b = new T.Mesh(k.geo, k.back); b.renderOrder = 6; b.visible = kind[0] === 'd'; if (!b.visible) this.behind.push([sq, b]); m.add(b); } // та же отметка поверх статуи, которая её закрыла

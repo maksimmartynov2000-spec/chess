@@ -140,7 +140,7 @@ let callTm = 0;
 function call(t, ms = 1300) { const e = $('#call'); e.textContent = t; e.classList.add('on'); clearTimeout(callTm); callTm = setTimeout(() => e.classList.remove('on'), ms); }
 // Реплики соперника: о чём и когда — js/talk.js. Приходят, как сообщение: не в тот же миг, а через 0,6–1,2 с после хода, и не посреди показа
 // Знаки ходов (настройка «Оценка ходов»): вдвоём их нет ни на одном экране, ни на двух. Оценка хода соперника — та же подсказка: партия дальше без рейтинга
-const signs = new Signs({ level: () => (game.mode === 'bot' ? set.marks : 'off'), id: () => game.id, moves: () => game.moves, over: () => !!over(), mine: (i) => (i % 2 ? 'b' : 'w') === game.me, free: () => !over() && !playing && !thinking && !splash && myTurn(), at: (q) => (chess.get(q) || {}).color, show: marks,
+const signs = new Signs({ level: () => (game.mode === 'bot' ? set.marks : 'off'), id: () => game.id, moves: () => game.moves, over: () => !!over(), mine: (i) => (i % 2 ? 'b' : 'w') === game.me, free: () => !over() && !playing && !thinking && !splash && myTurn(), at: (q) => (chess.get(q) || {}).color, quiet: () => !stage || !stage.pace.due || set.pic !== 'auto' || !(stage.prep.plan || stage.prep.timer || stage.prep.more), show: marks,
   hint: () => { if (!over() && !game.o) { game.o = 1; save(); } }, store: { get: () => shelves.get(shelves.on, 'signs', null), set: (v) => shelves.set(shelves.on, 'signs', v) } });
 const talk = new Talk(), hailed = new Set(); // hailed — с кем уже знакомились, пока открыто приложение: партию могли и не закончить
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), utter = (t) => toast(t, 2400 + t.length * 55, true); // длинное читают дольше

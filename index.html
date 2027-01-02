@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2027-01-02·e9c4d426">
+<meta name="app-build" content="2027-01-02·8e634208">
 <meta name="app-version" content="37">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
@@ -189,6 +189,8 @@
   @media (max-height: 480px) { #dlgEnd #endFirst { font-size: 16px; letter-spacing: -.03em; } #endFirst:not(:empty) ~ #endWhy { display: none; } } /* телефон лёжа: строка о первой победе — вместо «король под ударом» */
   .chip { flex: none; min-height: 44px; padding: 6px 16px; border-radius: 22px; border: 1px solid var(--gold); background: none; color: var(--gold2); font-size: 17px; } .chip[aria-pressed="true"] { background: var(--ribbon); }
   @media (max-height: 700px) and (max-aspect-ratio: 4/3) { #dlgNew .head { margin-bottom: 6px; } #dlgNew #mode { margin-bottom: 6px; } #foes { padding-bottom: 4px; } #foeCard { min-height: 140px; padding: 8px 14px; gap: 2px 14px; } #foeCard p { margin-top: 2px; font-size: 16px; line-height: 1.3; } #side { margin-top: 8px; } #rateBox { margin-top: 2px; } #dlgNew:has(#oldNote:not(:empty)) #fitBox p { display: none; } } /* Safari стоя: цвет и сила видны без прокрутки */
+  @media (max-height: 700px) and (max-width: 420px) { #foes { padding-bottom: 0; } #dlgNew #side { margin-top: 6px; } #rateBox { margin-top: 0; } #foeCard { grid-template-columns: auto minmax(0, 1fr) auto; padding: 5px 12px 6px; gap: 0 11px; min-height: 130px; } #foeCard .face { width: 46px; height: 46px; } #foeCard b { font-size: 20px; } #foeCard b { white-space: nowrap; letter-spacing: -.01em; } #foeCard em { line-height: 1.2; } #foeCard strong { font-size: 24px; } #foeCard strong i { display: none; } #foeCard p { line-height: 1.26; } } /* телефон с невысоким экраном: имя и город — в строку, словами сила не повторяется */
+  @media (max-width: 349px) { #foeCard { padding: 5px 9px 6px !important; column-gap: 7px !important; } #foeCard .face { width: 38px !important; height: 38px !important; } #foeCard strong { font-size: 21px !important; } #foeCard b { white-space: normal !important; } #foeCard em { font-size: 15px !important; letter-spacing: -.02em; } }
   @media (max-height: 480px) and (min-width: 620px) and (max-width: 720px) { #foeCard p { display: none; } #dlgNew .head h2 { font-size: 22px; } }
   @media (max-height: 480px) and (min-width: 620px) { /* лежащий телефон: две колонки, всё видно без прокрутки */
     #dlgNew { width: min(800px, calc(100% - 24px)); } #dlgNew[open] { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 18px; align-content: start; padding-bottom: 12px; }
@@ -197,6 +199,7 @@
     #rateBox { margin: 0; } :is(#rate, #revAt) { height: 44px; min-height: 0; } #fitBox { min-height: 44px; } #dlgNew .stick { display: contents; } #oldNote, #goOn { grid-row: 4; grid-column: 2; margin: 0; } #start { grid-row: 5; grid-column: 2; margin: 0; } #pairBox { grid-row: 2 / 4; grid-column: 1 / -1; }
   }
   @media (max-height: 400px) and (min-width: 721px) { #dlgNew .head { padding: 9px 20px 2px; } #dlgNew .x { top: 4px; } #dlgNew #mode { margin-top: 2px; } #foes { padding-top: 5px; } #foes button { padding: 0; } #foes .face { width: 46px; height: 46px; margin-bottom: 3px; } #foeCard { gap: 0 12px; padding: 3px 14px 4px; } #foeCard .face { width: 44px; height: 44px; } #foeCard em { white-space: nowrap; letter-spacing: -.015em; } #foeCard strong { font-size: 24px; } #foeCard strong i { margin-top: 2px; } #foeCard p { line-height: 1.25; } #dlgNew[open] { gap: 3px 18px; padding-bottom: 9px; } } /* iPhone лёжа в Safari: самая длинная карточка видна вместе с «Начать» */
+  @media (max-height: 400px) and (min-width: 721px) and (max-width: 779px) { #foeCard em { white-space: normal; line-height: 1.15; } #foeCard p { font-size: 15px; } }
   /* игра на двух экранах: два способа, цифры, карточка друга, список (js/pair.js) */
   .abc { font: 600 .92em/1 var(--serif); text-decoration: none; text-shadow: none; } .mid { text-align: center; } #pairWin p { text-wrap: balance; } .p-msg:empty { display: none; } .hint.p-msg, #dlgEnd .p-msg { color: var(--gold2); }
   .ways { display: grid; gap: 12px; } .way { display: flex; gap: 16px; align-items: center; width: 100%; min-height: 100px; padding: 12px 16px; text-align: left; border: 1px solid var(--gold); border-radius: 16px; background: var(--card2); }
