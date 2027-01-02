@@ -4,7 +4,7 @@ import { Chess } from '../lib/chess.js';
 import { BOTS, Engine, botMove, skillOf, heroFor, okRate, LOW, HIGH, STEP } from '../js/bots.js';
 import { Desk, read, decide, notice, fromBook } from '../js/mind.js';
 import { rating, rated, CALIB, FIRST } from '../js/progress.js';
-import { ICON, CREST } from '../js/icons.js';
+import { FACES } from '../js/faces.js';
 import { make } from './check-bots.mjs';
 let fails = 0; const ok = (c, t) => { console.log((c ? '✓ ' : '✗ ') + t); if (!c) fails++; };
 const dice = (n) => () => { n = (n * 1103515245 + 12345) % 2147483648; return n / 2147483648; }, uci = (m) => m.from + m.to + (m.promotion || '');
@@ -15,13 +15,10 @@ const dice = (n) => () => { n = (n * 1103515245 + 12345) % 2147483648; return n 
   for (let g = 0; g < 40; g++) { const c = new Chess(), d = new Desk(c.fen()); let k = 0; while (!c.isGameOver() && k++ < 200) { const l = c.moves({ verbose: true }), rare = l.filter((m) => /[eqkp]/.test(m.flags)), m = rare.length && rnd() < .7 ? rare[rnd() * rare.length | 0] : l[rnd() * l.length | 0]; c.move(m); d.move(uci(m)); for (const f of m.flags) kinds[f] = (kinds[f] || 0) + 1; n++; if (!same(d, c)) { bad++; break; } } }
   ok(!bad && kinds.e > 5 && kinds.k > 5 && kinds.q > 5 && kinds.p > 20, `расстановка верна после ${n} ходов: рокировок ${kinds.k + kinds.q}, на проходе ${kinds.e}, превращений ${kinds.p}`);
 }
-// 2. Герои
+// 2. Соперники. Слова и когда их говорят — tools/check-talk.mjs
 {
-  ok(BOTS.length === 11 && BOTS.every((b, i) => b.rate === 400 + i * 200), 'одиннадцать соперников, от 400 до 2400 через 200'); ok(['fitil', 'moh', 'garda', 'obsidian'].every((id) => BOTS.some((b) => b.id === id)), 'прежние четверо на месте: их счёт не потеряется');
-  const keys = { start: 4, again: 3, take: 4, lose: 4, check: 4, fork: 2, sac: 2, long: 2, win: 3, swift: 2, end: 3, stung: 2, draw: 3 }, words = BOTS.flatMap((b) => Object.values(b.say).flat());
-  ok(BOTS.every((b) => /^[a-z]{2,20}$/.test(b.id) && b.name && b.title && b.about.length < 90 && Object.keys(keys).every((k) => b.say[k].length >= keys[k])) && new Set(BOTS.map((b) => b.about)).size === 11, 'у каждого имя, занятие, повадки и реплики на все случаи');
-  ok(new Set(words).size === words.length && words.every((t) => t.length <= 48 && /[.!?…]$/.test(t)), `реплик ${words.length}, ни одной одинаковой, все короткие: ${words.filter((t) => t.length > 48).join(' | ')}`);
-  ok(BOTS.every((b) => CREST[b.id] && !ICON[b.id]) && Object.keys(CREST).length === 11, 'у каждого свой герб'); let wrong = [];
+  ok(BOTS.length === 11 && BOTS.every((b, i) => b.rate === 400 + i * 200), 'одиннадцать соперников, от 400 до 2400 через 200'); ok(['fitil', 'moh', 'garda', 'obsidian'].every((id) => BOTS.some((b) => b.id === id)), 'номера прежние: счёт не потеряется');
+  ok(BOTS.every((b) => /^[a-z]{2,20}$/.test(b.id) && b.name && b.place && b.about.length < 140) && new Set(BOTS.map((b) => b.about)).size === 11, 'у каждого имя, откуда и рассказ о себе'); ok(Object.keys(FACES).join() === BOTS.map((b) => b.id).join(), 'у каждого свой портрет'); let wrong = [];
   for (const b of BOTS) for (const side of ['w', 'b']) for (const l of b.book[side]) { const c = new Chess(); try { for (const u of l.split(' ')) c.move({ from: u.slice(0, 2), to: u.slice(2, 4) }); } catch (e) { wrong.push(b.id + ' ' + l); } if (l.split(' ').length < 2) wrong.push(b.id + ' коротко'); }
   ok(!wrong.length, `дебюты без ошибок: ${BOTS.reduce((s, b) => s + b.book.w.length + b.book.b.length, 0)} линий ${wrong.join()}`);
   let up = true; for (const b of BOTS) for (let r = LOW + STEP; r <= HIGH; r += STEP) if (skillOf(b, r) <= skillOf(b, r - STEP)) up = false; ok(up && BOTS.every((b) => skillOf(b, b.rate) === b.skill), 'ползунок: сильнее — всегда сильнее'); ok(heroFor(400).id === 'fitil' && heroFor(950).id === 'moh' && heroFor(2400).id === 'obsidian' && okRate(40) === 400 && okRate(9999) === 2400 && okRate(NaN) === 0, 'ползунок находит ближайшего соперника');
@@ -54,10 +51,10 @@ const dice = (n) => () => { n = (n * 1103515245 + 12345) % 2147483648; return n 
   for (const [i, id] of weak.entries()) { const [q, r] = mates[i]; ok(q[0] >= .8 && r[0] >= .5, `${by(id).name}: мат ферзём ${q[2]}, в среднем за ${q[1]} ходов; ладьёй ${r[2]}, за ${r[1]}`); }
   // Старую угрозу замечают всё вернее: слон под боем пешки первый, второй и третий ход подряд
   { const fen = 'rnbqkbnr/2p2ppp/p2p4/1p2p3/B3P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 5', r = await e.think(fen, { depth: 6, pv: 40 }), see = (past) => { const rnd = dice(17); let k = 0; for (let i = 0; i < 400; i++) if (decide(plain, 380, fen, r.lines, undefined, rnd, past).uci.startsWith('a4')) k++; return Math.round(k / 4); }, a = see([]), b = see([fen]), c = see([fen, fen]); ok(b > a + 8 && c > b && c > 80, `слон под боем замечен на первом ходу в ${a} %, на втором в ${b} %, на третьем в ${c} %`); }
-  // Слабость Обсидиана можно найти: он берёт ладью конём или слоном, даже когда жертва качества верна
+  // Слабость Раджива можно найти: он берёт ладью конём или слоном, даже когда жертва качества верна
   { const at = ['r2q2k1/1p4p1/1bp1pr1p/p2n4/PnBPN3/5NB1/1P1Q1PPP/R5K1 w - - 2 18 e4f6', '3q1rk1/1bpnb1pp/rp2p3/p2pNp2/3P1P2/PPnBPQ2/3N2PP/R1B2RK1 w - - 6 16 d3a6', 'rr6/3b2kp/7b/pp3pNP/2pP1Bn1/P1N5/2P3P1/R4RK1 w - - 2 26 f4b8'], v = [0, 0];
     for (const l of at) { const i = l.lastIndexOf(' '), fen = l.slice(0, i), u = l.slice(i + 1), r = await e.think(fen, { depth: 7, pv: 40 }); [by('obsidian'), plain].forEach((b, k) => { const rnd = dice(5); for (let j = 0; j < 200; j++) if (decide(b, skillOf(b, 2400), fen, r.lines, undefined, rnd).uci === u) v[k]++; }); }
-    ok(v[0] > v[1] * 1.5 && v[0] > 180 && v[0] < 390, /* заметно, но не каждый раз: иначе его ловили бы на одно и то же */ `Обсидиан верит, что ладья дороже: берёт на жертву качества в ${Math.round(v[0] / 6)} % случаев, без характера — в ${Math.round(v[1] / 6)} %`); }
+    ok(v[0] > v[1] * 1.5 && v[0] > 180 && v[0] < 390, /* заметно, но не каждый раз: иначе его ловили бы на одно и то же */ `Раджив верит, что ладья дороже: берёт на жертву качества в ${Math.round(v[0] / 6)} % случаев, без характера — в ${Math.round(v[1] / 6)} %`); }
   // Характер: одни и те же позиции, все на силе 1200 — меняется только герой
   const seen = [], g = new Chess(), rnd = dice(21); while (seen.length < 60) { const l = g.moves({ verbose: true }); if (!l.length || g.history().length > 50) { g.reset(); continue; } const fen = g.fen(), r = await e.think(fen, { depth: 5, pv: 40 }); if (g.history().length > 7) seen.push({ fen, lines: r.lines, info: Object.fromEntries(l.map((m) => [uci(m), m])) }); const n = r.lines[Math.min(r.lines.length - 1, rnd() * 5 | 0)].uci; g.move({ from: n.slice(0, 2), to: n.slice(2, 4), promotion: n[4] }); }
   const habit = (b, hit) => { let k = 0, n = 0; const r = dice(9); for (const p of seen) for (let i = 0; i < 25; i++) { n++; if (hit(p.info[decide(b, skillOf(b, 1200), p.fen, p.lines, undefined, r).uci])) k++; } return Math.round(k / n * 100); }, more = (id, t, hit, by_) => { const a = habit(by(id), hit), z = habit(plain, hit); ok((a - z) * Math.sign(by_) >= Math.abs(by_), `${by(id).name} ${t}: ${a} % ходов, без характера ${z} %`); };

@@ -21,9 +21,10 @@ export const last = (r, me, quick) => (r.win === null ? 'draw' : r.win === me ? 
 // ---------- что случилось на доске ----------
 export const men = (fen, c) => { let s = 0; for (const x of fen.split(' ')[0]) { const v = VAL[x.toLowerCase()]; if (v) s += (x < 'a') === (c === 'w') ? v : -v; } return s; }; // на сколько у стороны c фигур больше
 function settled(fen, pv, c) { // то же, когда размен закончится: идём по варианту и берём последнюю доску, где дальше не бьют
-  const b = new Chess(fen); let s = men(fen, c);
-  for (let i = 0; i < 5; i++) { const u = pv[i]; if (!u || !b.get(u.slice(2, 4))) s = men(b.fen(), c); if (!u) break; try { b.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); } catch (e) { break; } }
-  return s;
+  const b = new Chess(fen); let s = null;
+  for (let i = 0; i < 5 || (s === null && i < 14); i++) { const u = pv[i]; if (!u || !b.get(u.slice(2, 4))) s = men(b.fen(), c); if (!u) break; // бьют без остановки — идём, пока не закончат
+    try { b.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); } catch (e) { break; } }
+  return s === null ? men(b.fen(), c) : s;
 }
 const piece = (m, won) => (VAL[m.captured] >= 3 && won >= (VAL[m.captured] === 3 ? 2 : 3) ? won : 0); // фигура за пешку — ещё подарок, ладья за коня — уже размен
 // Последним ходом взяли фигуру: правда ли тот, у кого её взяли, остался без неё и ему от этого хуже. h — ходы партии (history из chess.js, verbose). Ответ — сколько потеряно, в пешках; 0 — размен, жертва или не о чем говорить.

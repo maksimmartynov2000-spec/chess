@@ -59,7 +59,7 @@ let kept = ''; const mark = () => JSON.stringify([game.id, game.moves, game.over
 const duo = () => game.mode === 'two'; // на доске партия с другом на двух экранах
 function load() {
   if (pair.pal) { const d = pair.board(); chess = after(d.moves); game = { ...blank(), mode: 'two', ...d, counted: shelves.past(shelves.on).p.some((x) => x.i === d.id) }; kept = mark(); return true; }
-  const r = shelves.game(shelves.on); chess = r ? r.chess : new Chess(); game = r ? r.game : blank(); kept = mark(); return !!r; }
+  const r = shelves.game(shelves.on); chess = r ? r.chess : new Chess(); game = r ? r.game : blank(); kept = mark(); talk.clear(game.moves.length); return !!r; }
 function save() { // партия поменялась: счётчик этого устройства — чтобы облако знало, чья запись новее
   if (duo()) { if (mark() !== kept) { kept = mark(); game.t = Date.now(); } pair.seen(game); store.set('open', !!game.moves.length && !over()); return; }
   const k = mark(); if (k !== kept) { kept = k; const d = shelves.dev(); if (!game.id) game.id = newId(); game.n = { ...game.n, [d]: (game.n[d] || 0) + 1 }; game.t = Date.now(); if (!game.b) game.b = game.t; }
@@ -140,8 +140,8 @@ function call(t, ms = 1300) { const e = $('#call'); e.textContent = t; e.classLi
 const talk = new Talk(), hailed = new Set(); // hailed — с кем уже знакомились, пока открыто приложение: партию могли и не закончить
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), utter = (t) => toast(t, 2400 + t.length * 55, true); // длинное читают дольше
 async function chat(think, free = false) { // think — обещание: [о чём, big] для talk.say; free — начало партии, паузы не ждёт
-  const g = gen, n = game.moves.length, pause = sleep(600 + Math.random() * 600); let k = []; try { k = await think; } catch (e) { return; } if (!k.length) return; await pause;
-  while (g === gen && playing) await sleep(90); await figs.shut; const e = $('#say').classList; if (g !== gen || over() || game.moves.length > n + 1 || (e.contains('on') && !e.contains('foe'))) return; // ходить уже дальше или на экране совет игры — поздно
+  const g = gen, n = game.moves.length, wait = 600 + Math.random() * 600; let k = []; try { k = await think; } catch (e) { return; } if (!k.length) return;
+  do await sleep(60); while (g === gen && (playing || performance.now() - stir < wait)); await figs.shut; const e = $('#say').classList; if (g !== gen || over() || game.moves.length > n + 1 || (e.contains('on') && !e.contains('foe'))) return; // ходить уже дальше или на экране совет игры — поздно
   const t = free ? talk.line(bot(), k[0], true) : talk.say(bot(), n, ...k); if (t) utter(t);
 }
 

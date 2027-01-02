@@ -45,7 +45,7 @@ if (process.argv[2] === 'games') {
   ok(all.every(([k, t]) => t.length <= (k === 'tales' ? 125 : 72) && /[.!?…]$/.test(t) && !/[«»]/.test(t)), 'реплики не длиннее 72 знаков, рассказы — 125');
   ok(BOTS.filter((b) => b.say.sac).map((b) => b.id).join() === 'bubenec' && BOTS.filter((b) => b.say.late).map((b) => b.id).join() === 'svitok,ineya', 'нарочно отдаёт только Горан, об эндшпиле говорят Давид и Ингрид');
   const OLD = /Фитил|Кориц[аеуы]|Скрип[аоу]?\b|Дед[а-я]* Мох|Сорок[аиуео]й?\b|Свит(ок|к)|Гард[аойуы]|Бубен(ец|ц)|Алембик|Ине[яйию]|Обсидиан|обитател|повариха|привратник|оруженосец|летописец|алхимик|стражи\b|хранитель зала/; // прежние имена и слова замка
-  const left = ['index.html', 'README.md', ...fs.readdirSync(new URL('../js/', import.meta.url)).map((f) => 'js/' + f)].filter((f) => OLD.test(fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8').replace(/\/\/ Скрежет[^\n]*/g, ''))); ok(!left.length, 'прежних имён и слов замка нигде не осталось: ' + left.join(', '));
+  const left = ['index.html', 'README.md', 'docs/kino.md', ...fs.readdirSync(new URL('../js/', import.meta.url)).map((f) => 'js/' + f)].filter((f) => OLD.test(fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8').replace(/\/\/ Скрежет[^\n]*/g, ''))); ok(!left.length, 'прежних имён и слов замка нигде не осталось: ' + left.join(', '));
 }
 // ---------- начало, конец, рассказы ----------
 {
@@ -58,14 +58,13 @@ if (process.argv[2] === 'games') {
 }
 // ---------- когда говорить ----------
 {
-  const L = (cp, pv) => [{ cp, uci: pv.split(' ')[0], pv: pv.split(' ') }], O = (moves, cp, pv, was = 0) => oops(hist(moves), L(cp, pv), was);
-  ok(O('e2e4 e7e5 g1f3 d8g5 f3g5', -900, 'g8f6 g5f3') === 9, 'отдал ферзя — «ой»'); ok(!O('e2e4 d7d5 e4d5 d8d5 b1c3 d5e5 f1e2 c8g4 d2d4 g4e2 g1e2', 0, 'e5a5 e1g1'), 'размен слонов — молчит'); ok(!O('e2e4 e7e5 g1f3 b8c6 f3e5 c6e5', 0, 'd2d4 e5c6'), 'взяли не вы — не его потеря') ;
-  ok(!O('e2e4 e7e5 f1c4 g8f6 c4f7', 350, 'e8f7 d2d4'), 'взяли пешку — молчит'); ok(!O('e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5c6', 20, 'd7c6 e1g1'), 'взяли коня, он берёт в ответ — молчит'); ok(!O('e2e4 e7e5 g1f3 d8g5 f3g5', 300, 'g8f6 g5f3'), 'отдал, но ему не хуже — не «ой»');
-  ok(O('e2e4 b8c6 d2d4 c6e5 d4e5', -300, 'e7e6 g1f3') === 3, 'отдал коня ни за что'); ok(!O('e2e4 e7e5 g1f3 f7f5 f3e5 d8f6 e5c4', 0, 'f5e4 b1c3'), 'вы ушли конём — молчит');
-  const G = (moves, cp, pv, was = 0) => gift(hist(moves), { cp, uci: pv.split(' ')[0], pv: pv.split(' ') }, was); ok(G('e2e4 e7e5 d1h5 g8f6 a2a3 f6h5', 900, 'f6h5 b1c3 b8c6') === 9, 'вы отдали ферзя — «беру»'); ok(!G('e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5c6 d7c6', 0, 'd7c6 e1g1'), 'взял в ответ — молчит'); ok(!G('e2e4 e7e5 f1c4 g8f6 c4f7 e8f7', 20, 'e8f7 d2d4 e5d4'), 'жертва, от которой ему не легче, — молчит');
-  const pl = (l, fen) => plain(hist(l, fen)), K = '8/pp3kpp/4n3/8/3R4/2N5/PP3KPP/8 b - - 0 20';
-  ok(pl('e2e4 e7e5') && pl('e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5c6 d7c6') && pl('e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 e1g1 g8f6 d2d3 d7d6 c1g5 c5f2 f1f2'), 'не хвалит за начало и за взятие в ответ'); ok(pl('e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 b7b5 a4b3'), 'не хвалит за то, что увели фигуру из-под боя'); ok(!pl('e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5 h7h6 g5f7'), 'жертва на f7 — не простой ход');
-  const e = new Engine(make), th = async (l, fen) => good(e, hist(l, fen)); // ПРИМЕРЫ
+  const e = new Engine(make); await e.start(); const L = (l) => lost(e, hist(l)), no = async (l, t) => ok(!await L(l), t), is = async (l, v, t) => { const r = await L(l); ok(r === v, `${t} (${r})`); }; // примеры — из сыгранных ботами партий
+  await is('g1h3 d7d5 a2a3 d8d7 c2c3 d7a4 d1a4', 9, 'отдал ферзя ни за что'); await is('d2d4 g8f6 e2e3 c7c5 g1f3 h7h5 f1c4 d7d5 h2h4 d5c4', 2, 'зевнул слона под пешку, пешку потом вернёт'); await is('e2e4 b8c6 b1c3 g8f6 g1h3 d7d5 e4d5 c6b4 a2a3 b4d5 c3d5 f6d5 d2d3 e7e6 c1g5 d8f6 g5f6', 9, 'ферзь ушёл под слона');
+  await no('e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5c6', 'слон взял коня, его возьмут — размен, молчит'); await no('e2e4 e7e5 f1c4 g8f6 c4f7', 'взяли пешку — молчит'); await no('e2e4 d7d5 e4d5 d8d5 b1c3 d5e5 f1e2 c8g4 d2d4 g4e2 g1e2', 'размен слонов — молчит');
+  await no('d2d4 g8f6 c2c4 b8c6 g2g3 d7d5 f1g2 f6e4 c4d5 d8d5 d1d2 e4d2', 'взял ферзя, но тут же отдаёт своего — размен ферзей, молчит'); await no('e2e4 e7e5 g1f3 g8f6 f3e5 d7d6 e5f7 e8f7', 'конь за две пешки и раскрытого короля — жертва, молчит'); await no('e2e4 e7e5 g1f3 b8c6', 'никто никого не взял');
+  const pl = (l) => plain(hist(l)); ok(pl('e2e4 e7e5') && pl('e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5c6 d7c6') && pl('e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 e1g1 g8f6 d2d3 d7d6 c1g5 c5f2 f1f2'), 'не хвалит за начало и за взятие в ответ'); ok(pl('e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 b7b5 a4b3'), 'не хвалит за то, что увели фигуру из-под боя'); ok(!pl('e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5 h7h6 g5f7'), 'жертва на f7 — не простой ход');
+  const G = (l) => good(e, hist(l)), A = 'b1c3 b8c6 e2e4 e7e5 g1f3 g8f6 f1b5 f8b4 c3d5 b4c5 d5f6 d8f6 b5e2 f6e6 a2a4 e6h6 ', B = 'd2d4 b8c6 b1a3 e7e5 d4e5 c6e5 g1f3 e5f3 g2f3 c7c6 d1d4 g8e7 c2c3 e7f5 d4e5 f5e7 ', C = 'd2d4 d7d5 c2c4 e7e5 d4e5 d5d4 g2g3 b8d7 d1d4 f8c5 d4c3 d8e7 c1d2 d7e5 f1g2 a8b8 c3c1 '; // единственный ход найден глубоким расчётом: d4, Kc4, Kd3+
+  ok(await G(A + 'd2d4') && await G(B + 'a3c4') && await G(C + 'e5d3'), 'хвалит за единственный сильный ход'); ok(!await G(A + 'e1g1') && !await G(B + 'c1f4') && !await G(C + 'c8f5'), 'за другой ход в той же позиции — нет'); ok(!await G('e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 c2c3 g8f6 d2d3'), 'обычный ход — молчит');
   const t = new Talk(), b = botById('fitil'); t.clear(); let n = 0; for (let i = 1; i <= 200; i++) if (t.say(b, i, i % 2 ? 'oops' : 'good')) n++; ok(n >= 3 && n <= 6, `за сто ходов одних событий — ${n} реплик, не больше, и без повторов`); t.clear(); ok(!t.say(b, 2 * GAP - 1, 'oops') && t.say(b, 2 * GAP, 'oops') && !t.say(b, 2 * GAP + 3, 'oops', true) && t.say(b, 2 * GAP + 4, 'oops', true), 'пауза — пять его ходов, потерянный ферзь — раньше');
   e.stop();
 }
